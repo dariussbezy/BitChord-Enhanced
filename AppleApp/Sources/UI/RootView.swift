@@ -87,6 +87,13 @@ struct RootView: View {
     /// The welcome led to the Customize page: the offer comes once that is left.
     @State private var offersModelsAfterSettings = false
 
+    #if os(iOS)
+    private func updateMessage(_ release: AppReleaseUpdate) -> Text {
+        guard updateChecker.sample == nil else { return Text("This is only a test. There is no such update.") }
+        return Text("BitChord \(release.identity.label) is available. Use the same signing team and bundle ID to keep your data.")
+    }
+    #endif
+
     var body: some View {
         shell
         #if os(iOS)
@@ -126,14 +133,7 @@ struct RootView: View {
                 onboardingPresented = false
             }
         }
-        .onChange(of: appModel.settingsPresented) { _, shown in
-            guard !shown, offersModelsAfterSettings else { return }
-            offersModelsAfterSettings = false
-            Task {
-                try? await Task.sleep(for: .seconds(0.7))
-                appModel.offerAutomixModelsIfNeeded()
-            }
-        }
+        .modifier(ModelsAfterSettings(due: $offersModelsAfterSettings))
         .onChange(of: appModel.requestedTab) { _, requested in
             guard let requested else { return }
             selection = resolvedTab(requested).rawValue
@@ -239,8 +239,7 @@ struct RootView: View {
             Button("View Update") { updateDetails = release }
             Button("Later", role: .cancel) {}
         } message: { release in
-            Text("BitChord \(release.identity.label) is available. Use the same signing team and bundle ID to keep your data.")
-                + Text(verbatim: updateChecker.sample == nil ? "" : "\n\n" + String(localized: "This is only a test."))
+            updateMessage(release)
         }
         .sheet(item: $updateDetails) { release in UpdateSheet(release: release) }
         .modifier(RenewalPrompts(ready: onboardingDone && !onboardingPresented && whatsNew.entries.isEmpty))
@@ -1598,5 +1597,22 @@ private struct PlaybackWatcher: View {
                 guard let message, !message.isEmpty else { return }
                 toast.show(message, kind: .failure)
             }
+    }
+}
+
+/// Offers the models once Settings, opened by the welcome, is closed.
+private struct ModelsAfterSettings: ViewModifier {
+    @Environment(AppModel.self) private var appModel
+    @Binding var due: Bool
+
+    func body(content: Content) -> some View {
+        content.onChange(of: appModel.settingsPresented) { _, shown in
+            guard !shown, due else { return }
+            due = false
+            Task {
+                try? await Task.sleep(for: .seconds(0.7))
+                appModel.offerAutomixModelsIfNeeded()
+            }
+        }
     }
 }
