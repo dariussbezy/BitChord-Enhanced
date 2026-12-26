@@ -227,14 +227,17 @@ actor LyricListener {
     }
 
     /// Waits while iOS has the app in the background, where the song is not
-    /// listened to, and on a warm phone while no lyric is on screen: lit words
-    /// are for whoever is looking. False when the work was given up meanwhile.
+    /// listened to, and while the player is closed: lit words are for whoever is
+    /// looking, and a listener who only browses was paying for every song. The
+    /// opening of each is heard all the same, and the half minute they come back
+    /// in the middle of takes about a second. False when the work was given up
+    /// meanwhile.
     private static func inFront() async -> Bool {
         while !Task.isCancelled {
             await AppInFront.shared.wait()
-            guard warm, !Task.isCancelled else { break }
+            if Task.isCancelled { break }
             if await playerShown() { break }
-            try? await Task.sleep(for: .seconds(0.5))
+            try? await Task.sleep(for: .seconds(0.4))
         }
         return !Task.isCancelled
     }
@@ -264,7 +267,9 @@ actor LyricListener {
     }
 
     /// What has been heard of a few songs, so that no part of one is heard
-    /// twice: the next song's opening, or a song returned to half way.
+    /// twice: the next song's opening, a song returned to half way, or one whose
+    /// lyric was another song's and is looked for again. For that every letter
+    /// of the alphabet is kept, not only those the first lyric had.
     private struct Heard {
         let song: String
         let seconds: Int
@@ -274,7 +279,39 @@ actor LyricListener {
     private var heard: [Heard] = []
 
     private func known(_ window: Int, columns: [[Int]], song: String?, seconds: Int) -> Data? {
-        heard.first { $0.song == song && $0.seconds == seconds && $0.columns == columns }?.parts[window]
+        for entry in heard where entry.song == song && entry.seconds == seconds {
+            guard let part = entry.parts[window], let found = Self.choose(columns, from: part, of: entry.columns) else { continue }
+            return found
+        }
+        return nil
+    }
+
+    /// The lyric's letters, and with a lyric in Latin letters all of those.
+    private func widened(_ columns: [[Int]]) -> [[Int]] {
+        guard let alphabet else { return columns }
+        if latin.isEmpty { latin = alphabet.letters(of: "abcdefghijklmnopqrstuvwxyz") }
+        let asked = Set(columns)
+        guard latin.contains(where: asked.contains) else { return columns }
+        return columns + latin.filter { !asked.contains($0) }
+    }
+    private var latin: [[Int]] = []
+
+    /// The columns asked for out of rows that have more of them. Nil when one is
+    /// missing.
+    private static func choose(_ columns: [[Int]], from part: Data, of had: [[Int]]) -> Data? {
+        if columns == had { return part }
+        let places = Dictionary(had.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        let from = columns.compactMap { places[$0] }
+        guard from.count == columns.count, !had.isEmpty else { return nil }
+        return part.withUnsafeBytes { raw -> Data in
+            let values = raw.bindMemory(to: Float.self)
+            let rows = values.count / had.count
+            var out = [Float](repeating: 0, count: rows * columns.count)
+            for row in 0..<rows {
+                for (index, column) in from.enumerated() { out[row * columns.count + index] = values[row * had.count + column] }
+            }
+            return out.withUnsafeBufferPointer { Data(buffer: $0) }
+        }
     }
 
     private func remember(_ part: Data, window: Int, columns: [[Int]], song: String?, seconds: Int) {
@@ -303,13 +340,14 @@ actor LyricListener {
         let frames = Self.frames(in: window, of: seconds)
         guard frames > 0 else { return nil }
         if let part = known(window, columns: columns, song: song, seconds: seconds) { return part }
+        let wide = song == nil ? columns : widened(columns)
         if let opening, opening.song == song, opening.window == window, opening.frames == frames {
             let made = await opening.heard.value
             if self.opening?.id == opening.id { self.opening = nil }
             if Task.isCancelled, made == nil { return nil }
-            if let made, let part = Self.pick(columns, from: made, frames: frames) {
-                remember(part, window: window, columns: columns, song: song, seconds: seconds)
-                return Task.isCancelled ? nil : part
+            if let made, let part = Self.pick(wide, from: made, frames: frames) {
+                remember(part, window: window, columns: wide, song: song, seconds: seconds)
+                return Task.isCancelled ? nil : Self.choose(columns, from: part, of: wide)
             }
         }
         let reading = reading ?? Task {
@@ -318,9 +356,9 @@ actor LyricListener {
         guard let audio = await withTaskCancellationHandler(
             operation: { await reading.value }, onCancel: { reading.cancel() }
         ), !Task.isCancelled else { return nil }
-        guard let part = await listened(audio, columns: columns, frames: frames, soon: soon, gently: gently) else { return nil }
-        remember(part, window: window, columns: columns, song: song, seconds: seconds)
-        return Task.isCancelled ? nil : part
+        guard let part = await listened(audio, columns: wide, frames: frames, soon: soon, gently: gently) else { return nil }
+        remember(part, window: window, columns: wide, song: song, seconds: seconds)
+        return Task.isCancelled ? nil : Self.choose(columns, from: part, of: wide)
     }
 
     private func listened(_ audio: [Float], columns: [[Int]], frames: Int, soon: Bool, gently: Bool) async -> Data? {

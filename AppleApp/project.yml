@@ -56,6 +56,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.bitchord.BitChord
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
+        # The names of the functions stay in the app: without them the energy
+        # report could only give addresses.
+        STRIP_STYLE: debugging
+        STRIP_SWIFT_SYMBOLS: NO
         # The Mac executable lives in Contents/MacOS while embedded frameworks
         # live in Contents/Frameworks; the iOS default runpath omits this parent.
         LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]: "$(inherited) @executable_path/../Frameworks"
@@ -170,6 +174,9 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UILaunchScreen: {}
+        # The player follows the finger at the screen's own rate. What runs all
+        # the time asks for less by itself.
+        CADisableMinimumFrameDurationOnPhone: true
         NSMotionUsageDescription: BitChord uses headphone motion to keep its spatial effect anchored when you turn your head.
         NSPhotoLibraryAddUsageDescription: BitChord saves the lyric share cards you choose to add to Photos.
         NSSpeechRecognitionUsageDescription: BitChord uses on-device speech recognition to align fetched lyrics with the playing audio. Audio is not sent to a server for alignment.

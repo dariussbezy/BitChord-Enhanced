@@ -71,7 +71,7 @@ fn dynamic_compressor_reduces_hot_mix_peak() {
     voice.dynamic = true;
     voice.loudness_db = Some(-7.0); // asks for +7 dB, capped at +3 dB
     voice.normalization_mode = LoudnessMode::Track;
-    voice.arm_transition_match(None, true);
+    voice.arm_transition_match(None, true, 0.0);
 
     let frames = voice.pull(48000, 48000);
     let mut out = vec![0.0f32; frames.len()];
@@ -101,7 +101,7 @@ fn dynamic_output_never_exceeds_limiter_ceiling() {
     voice.dynamic = true;
     voice.loudness_db = Some(-7.0);
     voice.normalization_mode = LoudnessMode::Track;
-    voice.arm_transition_match(None, true);
+    voice.arm_transition_match(None, true, 0.0);
 
     let mut protector = crate::sound::Protector::new(48000);
     let frames = voice.pull(48000, 48000);

@@ -8,6 +8,7 @@ use super::deck::{
     MAX_SILENCE_KEEP_SECS, MIN_SILENCE_SECS, MIN_VOLUME_TO_KEEP,
 };
 use super::types::{TrackInfo, TrackSource};
+use super::deck::{MAX_TRANSITION_BOOST_DB, MAX_TRANSITION_MATCH_DB};
 use super::DeckLoudness;
 use crate::decode::resampler::StreamResampler;
 use crate::decode::{SourceKind, SymphoniaDecoder};
@@ -108,6 +109,8 @@ pub(super) struct Voice {
     /// True while the correction is being walked back after the blend, which
     /// uses a slower ramp than arming it does.
     pub(super) match_releasing: bool,
+    /// Part of the correction comes from the plan's ride.
+    pub(super) riding: bool,
     /// Bypass all source/device resampling and voice DSP when rates match.
     pub(super) bit_perfect: bool,
     /// F's loop bridge: one measured, vocal-free unit of the outro captured as
@@ -339,6 +342,7 @@ impl Voice {
             measured_loudness: None,
             smoothed_normalization: 1.0,
             match_db: 0.0,
+            riding: false,
             smoothed_match: 1.0,
             match_releasing: false,
             bit_perfect: false,
@@ -371,7 +375,9 @@ impl Voice {
     /// fade gain is zero at the first audible frame and the incoming's own
     /// normalization is settled at the same time, so setting the targets here
     /// has no step to click — there is nothing audible yet to step.
-    pub(super) fn arm_transition_match(&mut self, outgoing: Option<&Voice>, normalization: bool) {
+    ///
+    /// `ride` is what the plan adds because of where in the songs they meet.
+    pub(super) fn arm_transition_match(&mut self, outgoing: Option<&Voice>, normalization: bool, ride: f64) {
         // The incoming's own normalization also ramps for 50 ms inside
         // `mix_into`; the first audible frame must already carry it.
         self.smoothed_normalization = normalization_gain(self, normalization).0;
@@ -381,6 +387,12 @@ impl Voice {
                 outgoing.deck_loudness(normalization),
             )
         });
+        let ride = if ride.is_finite() { ride } else { 0.0 };
+        // A boost has to keep to what the match itself is held to.
+        let whole = db.unwrap_or(0.0) + ride;
+        let most = db.map_or(MAX_TRANSITION_BOOST_DB, |db| db.max(0.0).max(MAX_TRANSITION_BOOST_DB));
+        self.riding = ride.abs() >= 0.05;
+        let db = Some(whole.clamp(-MAX_TRANSITION_MATCH_DB - 2.0, most));
         match db.filter(|db| db.abs() >= 0.05) {
             Some(db) => {
                 if (db as f32 - self.match_db).abs() >= 0.05 || self.match_releasing {
@@ -428,7 +440,13 @@ impl Voice {
         // 0.4 s to put the match in place, 1.5 s to take it away: a boost that
         // appeared instantly would click, and one that vanished instantly would
         // be a step at the end of the mix.
-        let match_seconds = if self.match_releasing { 1.5 } else { 0.4 };
+        // A ride goes home over some ten seconds: heard as the song opening up,
+        // not as somebody at the volume.
+        let match_seconds = match (self.match_releasing, self.riding) {
+            (true, true) => 4.0,
+            (true, false) => 1.5,
+            (false, _) => 0.4,
+        };
         let alpha_match = 1.0 - (-1.0 / (self.device_rate as f32 * match_seconds)).exp();
         let target_match = db_to_gain(self.match_db as f64) as f32;
         // The caller recomputes the fade target once per 512-frame chunk, so

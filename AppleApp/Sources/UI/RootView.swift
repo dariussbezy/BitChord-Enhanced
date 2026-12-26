@@ -68,6 +68,19 @@ struct RootView: View {
     @Environment(\.openURL) private var openUpdateURL
     @State private var updateDetails: AppReleaseUpdate?
 
+    /// The covers have parted: on to the Customize page, or to the offer of the
+    /// models, which waited for the welcome.
+    private func welcomed(customize: Bool) {
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            guard customize else { return appModel.offerAutomixModelsIfNeeded() }
+            guard let page = URL(string: "bitchord://settings/customize"), SettingsDeepLink.handle(page) else { return }
+            #if os(iOS)
+            appModel.settingsPresented = true
+            #endif
+        }
+    }
+
     var body: some View {
         shell
         #if os(iOS)
@@ -81,9 +94,10 @@ struct RootView: View {
         .accessibilityHidden(onboardingPresented)
         .overlay {
             if onboardingPresented {
-                OnboardingView {
+                OnboardingView { customize in
                     onboardingDone = true
                     withAnimation(.smooth(duration: reduceMotion ? 0.25 : 0.75)) { onboardingPresented = false }
+                    welcomed(customize: customize)
                 }
                 .transition(WelcomeParting.transition(reduceMotion))
             }
@@ -92,6 +106,9 @@ struct RootView: View {
             // Before the first frame, so a new install opens on the welcome
             // rather than on a glimpse of Home.
             if !onboardingDone, !auth.signedIn { onboardingPresented = true }
+            #if os(iOS)
+            SwitcherPicture.shared.start()
+            #endif
         }
         .task {
             // First run only. Someone upgrading — signed in, or with a queue
@@ -154,7 +171,6 @@ struct RootView: View {
             PartyMembersSheet()
                 .environment(PartyStore.shared)
         }
-        .modifier(EnhancedWelcome(ready: onboardingDone && !onboardingPresented && whatsNew.entries.isEmpty))
         // The first-run model offer. Its own sheet at the root, because it is the
         // one question the app asks before it has been used at all and it must not
         // be attached to a screen the listener might never open.

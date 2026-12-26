@@ -240,6 +240,33 @@ pub(super) fn first_vocal_onset(analysis: &Analysis, from: f64) -> Option<f64> {
 /// On the incoming side a vocal entry or hook is never skipped: a cue past the
 /// first sustained vocal is pulled back to it. A gapless album join is
 /// untouched, and DropCut keeps its deliberate short swap.
+/// How much of the difference between the levels two songs meet at is taken
+/// out, and the most it may come to either way.
+const RIDE_SHARE: f64 = 0.6;
+const MAX_RIDE_CUT_DB: f64 = 4.0;
+const MAX_RIDE_BOOST_DB: f64 = 2.0;
+
+/// What the incoming should start out softer or louder by, so that it takes over
+/// near the level the outgoing leaves at. Each song's level is measured against
+/// its own loud passages: that the songs as wholes are as loud as each other is
+/// seen to elsewhere.
+pub(super) fn level_ride(outgoing: &Analysis, incoming: &Analysis, plan: &crate::mixer::TransitionPlan) -> f64 {
+    let end = if plan.transition_end_seconds > 0.0 { plan.transition_end_seconds } else { content_end_of(outgoing) };
+    let start = end - plan.fade_seconds;
+    // What is on its way out in the last seconds of a fade says little: it is
+    // the level before the blend that the listener has in the ear.
+    let left = super::choose::energy_between(outgoing, (start - 6.0).max(0.0), start + 1.0);
+    let arrives = plan.cue_seconds + plan.fade_seconds;
+    let met = super::choose::energy_between(incoming, arrives - 2.0, arrives + 6.0);
+    let (Some(left), Some(met), Some(out_loud), Some(in_loud)) =
+        (left, met, super::technique::loud_reference(outgoing), super::technique::loud_reference(incoming))
+    else { return 0.0 };
+    if left <= 0.0 || met <= 0.0 || out_loud <= 0.0 || in_loud <= 0.0 { return 0.0 }
+    let apart = 20.0 * ((left / out_loud) / (met / in_loud)).log10();
+    let ride = (apart * RIDE_SHARE).clamp(-MAX_RIDE_CUT_DB, MAX_RIDE_BOOST_DB);
+    if ride.abs() < 0.8 { 0.0 } else { ride }
+}
+
 pub(super) fn respect_music_edges(
     outgoing: &Analysis,
     incoming: &Analysis,

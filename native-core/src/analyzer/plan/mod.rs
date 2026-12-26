@@ -297,6 +297,7 @@ pub fn plan_pair_with_phrase_bars(
                 dip_width: 0.0,
                 post_glide_seconds: 0.0,
                 outgoing_duration_seconds: outgoing_duration,
+                ride_db: 0.0,
                 beat_seconds: 0.0,
                 reason: String::new(),
             };
@@ -362,6 +363,8 @@ pub fn plan_pair_with_phrase_bars(
             );
         }
     }
+    // An album is mastered to run on as it is.
+    if !album_sequential { plan.ride_db = edges::level_ride(&out, &inc, &plan) }
     record_transition_edges(&out, &inc, &plan);
     log_plan(&out, &inc, &plan, tier_label);
     plan
@@ -555,6 +558,7 @@ fn plain_fallback(fade: f64, outgoing: &Analysis) -> TransitionPlan {
         dip_width: 0.0,
         post_glide_seconds: 0.0,
         outgoing_duration_seconds: outgoing.duration,
+        ride_db: 0.0,
         beat_seconds: 0.0,
         reason: String::new(),
     }

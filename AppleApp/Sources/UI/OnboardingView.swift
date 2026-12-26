@@ -1,9 +1,10 @@
 import SwiftUI
 import BitChordShared
 
-/// The welcome: a wall of the covers being played now, and two short pages over
-/// it — what to call the listener, then the account. Shown once; both pages can
-/// be passed over and both choices changed later in Settings.
+/// The welcome: a wall of the covers being played now, and three short pages
+/// over it — what to call the listener, the account, and what this version is.
+/// Shown once; every page can be passed over and every choice changed later in
+/// Settings.
 ///
 /// It lies over the app itself rather than in a sheet, so it is the first thing
 /// on screen, the sign-in opens over it, and when it is done the covers come
@@ -27,10 +28,11 @@ struct OnboardingView: View {
     /// Long enough for a full name.
     private static let nameLimit = 40
 
-    /// Called once the welcome is over, however it ended.
-    let onFinish: () -> Void
+    /// Called once the welcome is over, however it ended. True when the
+    /// listener goes on to the Customize page.
+    let onFinish: (_ customize: Bool) -> Void
 
-    private enum Step: Int { case name, account }
+    private enum Step: Int { case name, account, enhanced }
 
     /// How the two groups — the heading, and the page's form — are placed.
     private enum Arrangement {
@@ -59,7 +61,7 @@ struct OnboardingView: View {
             .scrollDismissesKeyboard(.interactively)
             #endif
             .overlay(alignment: .topLeading) {
-                if arrangement != .tall, step == .account {
+                if arrangement != .tall, step != .name {
                     backButton
                         .padding(.leading, 24)
                         .padding(.top, 16)
@@ -73,7 +75,7 @@ struct OnboardingView: View {
         #endif
         .background {
             ZStack {
-                WelcomeArtworkWall(turned: step == .account)
+                WelcomeArtworkWall(turned: step != .name)
                 // Holds the brightest covers down a little everywhere.
                 Color.black.opacity(0.1)
             }
@@ -92,12 +94,12 @@ struct OnboardingView: View {
             if value.count > Self.nameLimit { name = String(value.prefix(Self.nameLimit)) }
         }
         .onChange(of: auth.signedIn) { _, signedIn in
-            // The account landing is what ends the welcome.
+            // The account landing is what ends its page.
             guard signedIn, step == .account else { return }
             Task {
-                // The sign-in goes down first, then the covers part.
+                // The sign-in goes down first.
                 try? await Task.sleep(for: .milliseconds(450))
-                onFinish()
+                show(.enhanced)
             }
         }
     }
@@ -190,14 +192,15 @@ struct OnboardingView: View {
 
     private var headline: AttributedString {
         let text: String = switch step {
-        case .name: String(localized: "Welcome to BitChord")
+        case .name: String(localized: "Welcome to BitChord Enhanced")
         case .account: trimmedName.isEmpty
             ? String(localized: "Connect your YouTube Music account")
             : String(localized: "Welcome, \(trimmedName)")
+        case .enhanced: String(localized: "What is BitChord Enhanced?")
         }
         var line = AttributedString(text)
         // The app's name in its own colour, wherever a translation puts it.
-        if step == .name, let range = line.range(of: "BitChord") { line[range].foregroundColor = WelcomeColor.rose }
+        if step != .account, let range = line.range(of: "BitChord Enhanced") { line[range].foregroundColor = WelcomeColor.rose }
         return line
     }
 
@@ -206,6 +209,7 @@ struct OnboardingView: View {
             switch step {
             case .name: nameForm(alignment)
             case .account: accountForm(alignment)
+            case .enhanced: enhancedForm(alignment)
             }
         }
         .id(step)
@@ -315,7 +319,7 @@ struct OnboardingView: View {
             smallPrint("Bring your library, playlists and mixes with you.", alignment)
             Button { signIn() } label: {
                 if auth.signedIn {
-                    Text("Start Listening")
+                    Text("Continue")
                 } else {
                     HStack(spacing: 11) {
                         Image(.googleG)
@@ -332,7 +336,7 @@ struct OnboardingView: View {
             #endif
             .padding(.top, 26)
             if !auth.signedIn {
-                quietButton("Continue as Guest", action: onFinish)
+                quietButton("Continue as Guest") { show(.enhanced) }
                     .accessibilityHint("You can sign in later from Settings")
             }
         }
@@ -340,7 +344,60 @@ struct OnboardingView: View {
     }
 
     private func signIn() {
-        if auth.signedIn { onFinish() } else { auth.loginPresented = true }
+        if auth.signedIn { show(.enhanced) } else { auth.loginPresented = true }
+    }
+
+    // MARK: - What this version is
+
+    private func enhancedForm(_ alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 18) {
+                point("sparkles", "Less on the screen", "BitChord does a lot, but it was ugly and too crowded. Here the music comes first.")
+                point("tray.full", "Nothing is missing", "Every feature of the original is still here. You choose what shows, what waits in the menu and what is off.")
+                point("quote.bubble", "Made for lyrics", "Words light up as they are sung, and follow you to the Dynamic Island.")
+            }
+            Button { onFinish(true) } label: {
+                HStack {
+                    CustomizeEntry()
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .artworkGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous), interactive: true, tint: .white.opacity(0.12))
+                .contentShape(.rect(cornerRadius: 20, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 24)
+            Button("Start Listening") { onFinish(false) }
+                .buttonStyle(WelcomePill())
+                #if os(macOS)
+                .keyboardShortcut(.defaultAction)
+                #endif
+                .padding(.top, 16)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func point(_ symbol: String, _ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 19, weight: .semibold))
+                .frame(width: 30)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.78))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Parts
@@ -367,7 +424,7 @@ struct OnboardingView: View {
     }
 
     private var backButton: some View {
-        Button { show(.name) } label: {
+        Button { show(step == .enhanced ? .account : .name) } label: {
             Image(systemName: "chevron.backward")
                 .font(.system(size: 17, weight: .semibold))
                 .frame(width: 44, height: 44)

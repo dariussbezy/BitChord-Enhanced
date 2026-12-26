@@ -19,7 +19,14 @@ enum LyricFitter {
     /// was put. A line kept near its own time by the lyric has little room to
     /// be wrong; one placed by ear alone has the whole song.
     private static let heardGuided: Float = -7
-    private static let heardAlone: Float = -4.5
+    /// Over 38 songs whose word times are known, with lyrics that had a verse
+    /// too many or too few, one line in 23 was lit more than 0.7 s off when a
+    /// line only had to be heard at -4.5 itself. With these two it is one in 50,
+    /// and one good line in 30 lights as a whole instead of word by word.
+    private static let heardAlone: Float = -3.5
+    /// And this, on average with the two lines before it and the two after. By
+    /// itself a line in the wrong place can sound right.
+    private static let heardAround: Float = -2.7
     /// For words shown before the whole song was heard: a line is rather lit at
     /// the song's pace than by letters that were guessed.
     private static let heardEarly: Float = -5
@@ -256,14 +263,22 @@ enum LyricFitter {
         var words: [[LyricWordFitRec]] = Array(repeating: [], count: letters.lines.count)
         for (index, line) in letters.wordLines.enumerated() { words[Int(line)].append(fit.words[index]) }
 
-        let sure = zip(letters.lines, words).map { slot, line -> Bool in
+        let scores = zip(letters.lines, words).map { slot, line -> Float? in
             // A Korean, Chinese or Japanese letter is a whole syllable, two or
             // three sounds that each cost something, and right ones score lower.
             let room: Float = slot.words.contains { $0.unicodeScalars.contains(where: LyricLetters.isSyllable) } ? 1.6 : 1
             let heard = line.map(\.confidence).filter { !$0.isNaN }
-            guard !heard.isEmpty, line.allSatisfy({ $0.startMs >= 0 }) else { return false }
-            let least = max(fit.guided ? heardGuided : heardAlone, asked ?? -.infinity)
-            return heard.reduce(0, +) / Float(heard.count) >= least * room
+            guard !heard.isEmpty, line.allSatisfy({ $0.startMs >= 0 }) else { return nil }
+            return heard.reduce(0, +) / Float(heard.count) / room
+        }
+        let least = max(fit.guided ? heardGuided : heardAlone, asked ?? -.infinity)
+        let sung = scores.indices.filter { scores[$0] != nil }
+        var sure = scores.map { $0.map { $0 >= least } ?? false }
+        if !fit.guided {
+            for (place, slot) in sung.enumerated() {
+                let around = sung[max(0, place - 2)...min(sung.count - 1, place + 2)].compactMap { scores[$0] }
+                if around.reduce(0, +) / Float(around.count) < heardAround { sure[slot] = false }
+            }
         }
         return (words, sure)
     }

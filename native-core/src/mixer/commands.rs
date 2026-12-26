@@ -45,7 +45,7 @@ pub(super) fn handle_command(state: &mut MixerState, cmd: Command, ring: &mut Pr
                     voice.dynamic = state.sound_mode == SoundMode::Dynamic;
                     // A fresh track must enter at its selected level, rather
                     // than spend its first 50 ms driving an unneeded limiter.
-                    voice.arm_transition_match(None, state.loudness_enabled);
+                    voice.arm_transition_match(None, state.loudness_enabled, 0.0);
                     voice.bit_perfect = state.bit_perfect
                         && crate::output::is_lossless_pcm_codec(&voice.info.codec)
                         && voice.info.sample_rate == state.device_rate
@@ -245,7 +245,7 @@ pub(super) fn handle_command(state: &mut MixerState, cmd: Command, ring: &mut Pr
                     Ok(mut voice) => {
                         voice.normalization_mode = state.loudness_mode;
                         voice.dynamic = state.sound_mode == SoundMode::Dynamic;
-                        voice.arm_transition_match(None, state.loudness_enabled);
+                        voice.arm_transition_match(None, state.loudness_enabled, 0.0);
                         // Same landing as a Load: ramp out the backlog, drop
                         // every straggler, start the new voice at the top.
                         state.hard_cut();

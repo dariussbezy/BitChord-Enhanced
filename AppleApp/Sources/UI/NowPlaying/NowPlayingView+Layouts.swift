@@ -88,7 +88,7 @@ extension NowPlayingView {
                     // whatever its transition asks for.
                     CanvasBackdrop(
                         entry: controller.current,
-                        canvasURL: controller.canvasBackdropURL,
+                        canvasURL: landed ? controller.canvasBackdropURL : nil,
                         fallbackURL: controller.canvasFallbackURL,
                         isPlaying: controller.isPlaying,
                         blurRadius: canvasBackdropBlur,

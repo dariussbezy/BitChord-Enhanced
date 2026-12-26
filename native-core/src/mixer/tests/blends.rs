@@ -137,7 +137,7 @@ fn a_transition_match_is_settled_before_the_first_audible_frame() {
         Voice::open(&outgoing_source, false, 0.0, 48_000, 1.0, 0.0, false, false).unwrap();
     let mut incoming =
         Voice::open(&incoming_source, false, 0.0, 48_000, 1.0, 0.0, false, false).unwrap();
-    incoming.arm_transition_match(Some(&outgoing), false);
+    incoming.arm_transition_match(Some(&outgoing), false, 0.0);
     assert!(
         (incoming.match_db + 6.0).abs() < 1e-6,
         "expected a -6 dB match, got {}",

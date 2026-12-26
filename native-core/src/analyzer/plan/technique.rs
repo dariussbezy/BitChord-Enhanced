@@ -277,6 +277,7 @@ pub(super) fn clean_crossfade(
         dip_width: 0.0,
         post_glide_seconds: 0.0,
         outgoing_duration_seconds: outgoing.duration,
+        ride_db: 0.0,
         beat_seconds: 0.0,
         reason: if extended {
             format!(
@@ -598,6 +599,7 @@ pub(super) fn technique_plan(
         dip_width: 0.0,
         post_glide_seconds: 0.0,
         outgoing_duration_seconds: outgoing.duration,
+        ride_db: 0.0,
         beat_seconds: beat,
         reason: format!(
             "{why} (clash; {blend_fade:.1}s blend with the next record in at {intro_db:.0} dB, \

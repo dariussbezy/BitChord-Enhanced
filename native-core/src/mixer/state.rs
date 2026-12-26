@@ -445,7 +445,7 @@ impl MixerState {
             Ok(mut voice) => {
                 voice.normalization_mode = self.loudness_mode;
                 voice.dynamic = self.sound_mode == SoundMode::Dynamic;
-                voice.arm_transition_match(None, self.loudness_enabled);
+                voice.arm_transition_match(None, self.loudness_enabled, 0.0);
                 voice.gain = 1.0;
                 voice.release_plan_stretch(self.playback_speed, self.device_rate);
                 let info = voice.info.clone();

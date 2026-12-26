@@ -187,6 +187,12 @@ pub struct TransitionPlan {
     /// mix-out anchor — so it travels with the plan rather than being asked for
     /// again.
     pub outgoing_duration_seconds: f64,
+    /// What the incoming starts out louder or softer by, in dB, on top of the
+    /// match of the two songs as wholes. The walk home takes some ten seconds.
+    ///
+    /// Two songs of one loudness still meet at different levels: one ends on a
+    /// whisper and the next begins with its band, or the other way round.
+    pub ride_db: f64,
     /// One beat of the outgoing record, in seconds; 0 = unknown. The effect
     /// techniques are measured in beats.
     pub beat_seconds: f64,
@@ -288,6 +294,7 @@ impl Default for TransitionPlan {
             dip_width: 0.0,
             post_glide_seconds: 0.0,
             outgoing_duration_seconds: 0.0,
+            ride_db: 0.0,
             beat_seconds: 0.0,
             reason: String::new(),
             loopmix_out_loop_start: 0.0,

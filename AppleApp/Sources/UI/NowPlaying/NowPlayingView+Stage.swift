@@ -222,7 +222,7 @@ extension NowPlayingView {
             } label: {
                 SleeveArt(
                     entry: controller.current,
-                    canvasURL: controller.canvasURL,
+                    canvasURL: landed ? controller.canvasURL : nil,
                     fallbackURL: controller.canvasFallbackURL,
                     isPlaying: controller.isPlaying,
                     side: side
@@ -327,7 +327,7 @@ extension NowPlayingView {
         if hero {
             HeroArtwork(
                 entry: controller.current,
-                canvasURL: controller.canvasURL,
+                canvasURL: landed ? controller.canvasURL : nil,
                 fallbackURL: controller.canvasFallbackURL,
                 isPlaying: controller.isPlaying,
                 canvasActive: moves,
@@ -342,7 +342,7 @@ extension NowPlayingView {
         } else {
             SleeveArt(
                 entry: controller.current,
-                canvasURL: controller.canvasURL,
+                canvasURL: landed ? controller.canvasURL : nil,
                 fallbackURL: controller.canvasFallbackURL,
                 isPlaying: controller.isPlaying || up,
                 canvasActive: moves,

@@ -355,8 +355,23 @@ final class PreparedLyrics {
 
 /// Holds the prepared document between renders. Not observable: it is a memo,
 /// and replacing its contents is never itself a reason to redraw.
+///
+/// What was made last outlives the view that asked for it: opening the player
+/// again finds the lines measured and broken, where it used to stop for that on
+/// its way up.
 final class LyricsDocumentCache {
+    private static var last: [Bool: (current: PreparedLyrics?, broken: (ObjectIdentifier, LyricSetting, [LyricRow])?)] = [:]
+    private let strip: Bool
     private var current: PreparedLyrics?
+
+    init(strip: Bool = false) {
+        self.strip = strip
+        guard let last = Self.last[strip] else { return }
+        current = last.current
+        broken = last.broken
+    }
+
+    private func keep() { Self.last[strip] = (current, broken) }
 
     func document(for lines: [LyricLineDto]) -> PreparedLyrics {
         if let current, current.identity.count == lines.count,
@@ -365,19 +380,22 @@ final class LyricsDocumentCache {
         }
         let prepared = PreparedLyrics(lines: lines)
         current = prepared
+        broken = nil
+        keep()
         return prepared
     }
 
-    private var broken: (document: ObjectIdentifier, setting: LyricSetting, rows: [LyricRow])?
+    private var broken: (ObjectIdentifier, LyricSetting, [LyricRow])?
 
     /// The document's rows with their lines broken for the page, made once for
     /// each lyric and width. As they came while the page has no width yet.
     func rows(of document: PreparedLyrics, for setting: LyricSetting?) -> [LyricRow] {
         guard let setting else { return document.rows }
         let id = ObjectIdentifier(document)
-        if let broken, broken.document == id, broken.setting == setting { return broken.rows }
+        if let broken, broken.0 == id, broken.1 == setting { return broken.2 }
         let rows = document.rows.map { $0.set(for: setting) }
         broken = (id, setting, rows)
+        keep()
         return rows
     }
 }

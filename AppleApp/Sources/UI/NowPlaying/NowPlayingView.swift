@@ -43,6 +43,9 @@ struct NowPlayingView: View {
     #endif
     @State var lyricsControlsOpen = true
     @State var queueControlsOpen = true
+    /// The player has arrived. The moving cover waits for that: making a video
+    /// player takes the main thread long enough to be seen in the way up.
+    @State var landed = false
     /// When the controls beside the lyrics were last used.
     @State var controlsRest = ControlsRest()
     @State var lyricsScrubbing = false
@@ -139,6 +142,10 @@ struct NowPlayingView: View {
         .statusBarHidden(hideStatusBarInPlayer)
         #endif
         .modifier(KeepAwakeModifier(enabled: keepScreenOn))
+        .task {
+            try? await Task.sleep(for: .seconds(0.7))
+            landed = true
+        }
         .overlay { MixViewOverlay(isPresented: $mixViewOpen).playerChrome() }
         .sheet(item: $sheet) { PlayerSheetContent(sheet: $0).environment(controller) }
         .sheet(isPresented: $showLyricsOffset) {

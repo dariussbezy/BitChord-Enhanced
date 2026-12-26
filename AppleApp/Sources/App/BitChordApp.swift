@@ -573,8 +573,8 @@ final class AppModel {
     @MainActor
     func offerAutomixModelsIfNeeded() {
         guard !AutomixModelStore.shared.allInstalled else { return }
-        // After the welcome, which asks again once it has been read.
-        guard UserDefaults.standard.bool(forKey: EnhancedWelcomeSheet.seenKey) else { return }
+        // After the welcome, which asks again once it is over.
+        guard UserDefaults.standard.bool(forKey: OnboardingView.doneKey) else { return }
         guard !automixModelsPresented else { return }
         guard !automixModelsAskedThisLaunch else { return }
         // The session flag is spent only when the offer is actually shown. A launch

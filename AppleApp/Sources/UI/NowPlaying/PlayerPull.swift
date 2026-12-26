@@ -11,6 +11,10 @@ import UIKit
 /// Everything on screen is a function of one number, `progress`, whether a
 /// finger or the spring after it is changing it.
 ///
+/// What slides is a picture of the player, taken once the cover has left it.
+/// The player itself, with its glass and its blurred lines, would be drawn from
+/// nothing for every frame it moved, and the pull stuttered.
+///
 /// Where the cover has nowhere to go (video, reduced motion, no pill), the
 /// recognizer does not begin and the system's pull takes over as before.
 @MainActor
@@ -26,8 +30,10 @@ final class PlayerPull: NSObject, UIGestureRecognizerDelegate {
     private var caught: CGFloat = 0
     private var link: CADisplayLink?
     private var closing = false
-    /// The picture of the player that finishes the way down in its place.
+    /// The picture of the player that moves in its place.
     private var standIn: UIView?
+    /// Frames drawn since the pull began.
+    private var frames = 0
     private var active = false
 
     init(player: UIViewController, close: @escaping () -> Void) {
@@ -89,6 +95,7 @@ final class PlayerPull: NSObject, UIGestureRecognizerDelegate {
             if !active {
                 guard ArtworkDock.shared.beginPull(from: root) else { return }
                 active = true
+                frames = 0
                 root.clipsToBounds = true
                 root.layer.cornerCurve = .continuous
             }
@@ -97,6 +104,9 @@ final class PlayerPull: NSObject, UIGestureRecognizerDelegate {
         case .changed:
             guard active else { return }
             progress = min(max(caught + pan.translation(in: window).y / travel, 0), 1)
+            frames += 1
+            // The cover is gone from the player by the frame after next.
+            if standIn == nil, frames >= 3 { swap(root, in: window) }
             draw()
         case .ended, .cancelled, .failed:
             guard active else { return }
@@ -114,17 +124,34 @@ final class PlayerPull: NSObject, UIGestureRecognizerDelegate {
     /// cover would land on nothing. The player goes as soon as it is let go,
     /// and a picture of it slides the rest of the way.
     private func leave(_ root: UIView, in window: UIWindow) {
-        if let picture = root.snapshotView(afterScreenUpdates: false) {
-            picture.isUserInteractionEnabled = false
-            picture.clipsToBounds = true
-            picture.layer.cornerCurve = .continuous
-            picture.frame = window.bounds
-            ArtworkDock.shared.insertUnderCover(picture, in: window)
-            standIn = picture
-        }
+        if standIn == nil { swap(root, in: window) }
+        standIn?.isUserInteractionEnabled = false
         root.isHidden = true
         draw(on: standIn, in: window)
         close()
+    }
+
+    /// Puts a picture of the player where the player is.
+    private func swap(_ root: UIView, in window: UIWindow) {
+        guard let picture = root.snapshotView(afterScreenUpdates: false) else { return }
+        // It also keeps touches from what is under the player meanwhile.
+        picture.isUserInteractionEnabled = true
+        picture.clipsToBounds = true
+        picture.layer.cornerCurve = .continuous
+        picture.frame = window.bounds
+        ArtworkDock.shared.insertUnderCover(picture, in: window)
+        standIn = picture
+        // Not hidden: the finger that pulls belongs to it.
+        root.alpha = 0
+    }
+
+    private func putBack() {
+        standIn?.removeFromSuperview()
+        standIn = nil
+        guard let root = player?.viewIfLoaded else { return }
+        root.alpha = 1
+        root.transform = .identity
+        root.layer.cornerRadius = 0
     }
 
     private func settle(to end: CGFloat, speed: CGFloat) {
@@ -171,8 +198,7 @@ final class PlayerPull: NSObject, UIGestureRecognizerDelegate {
             standIn?.removeFromSuperview()
             standIn = nil
         } else {
-            player?.viewIfLoaded?.transform = .identity
-            player?.viewIfLoaded?.layer.cornerRadius = 0
+            putBack()
         }
         ArtworkDock.shared.endPull()
     }
@@ -180,7 +206,7 @@ final class PlayerPull: NSObject, UIGestureRecognizerDelegate {
     // MARK: One frame
 
     private func draw() {
-        let page = closing ? standIn : player?.viewIfLoaded
+        let page = standIn ?? (closing ? nil : player?.viewIfLoaded)
         draw(on: page, in: page?.window)
     }
 
@@ -204,6 +230,7 @@ final class PlayerPull: NSObject, UIGestureRecognizerDelegate {
         guard active, !closing else { return }
         stop()
         active = false
+        putBack()
         ArtworkDock.shared.endPull()
     }
 }

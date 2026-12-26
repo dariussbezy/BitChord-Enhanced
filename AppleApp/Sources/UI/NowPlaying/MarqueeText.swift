@@ -241,6 +241,9 @@ private final class CrawlView: CrawlBase {
         let duration = max(0.4, Double(distance / Self.speed))
 
         let slide = CABasicAnimation(keyPath: "position.x")
+        #if os(iOS)
+        slide.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        #endif
         slide.fromValue = 0
         slide.toValue = mirrored ? distance : -distance
         slide.duration = duration

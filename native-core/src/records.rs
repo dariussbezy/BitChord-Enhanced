@@ -161,6 +161,9 @@ pub struct TransitionPlanRec {
     /// transition schedulable when the container declares no duration of its
     /// own.
     pub outgoing_duration_seconds: f64,
+    /// See `mixer::TransitionPlan::ride_db`.
+    #[uniffi(default = 0.0)]
+    pub ride_db: f64,
     /// See `mixer::TransitionPlan::beat_seconds`.
     #[uniffi(default = 0.0)]
     pub beat_seconds: f64,
@@ -205,6 +208,7 @@ impl From<TransitionPlanRec> for TransitionPlan {
             dip_width: rec.dip_width,
             post_glide_seconds: rec.post_glide_seconds,
             outgoing_duration_seconds: rec.outgoing_duration_seconds,
+            ride_db: rec.ride_db,
             beat_seconds: rec.beat_seconds,
             reason: rec.reason,
         }
@@ -257,6 +261,7 @@ impl From<TransitionPlan> for TransitionPlanRec {
             dip_width: plan.dip_width,
             post_glide_seconds: plan.post_glide_seconds,
             outgoing_duration_seconds: plan.outgoing_duration_seconds,
+            ride_db: plan.ride_db,
             beat_seconds: plan.beat_seconds,
             reason: plan.reason,
         }

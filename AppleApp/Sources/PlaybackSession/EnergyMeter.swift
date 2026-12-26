@@ -122,6 +122,7 @@ final class EnergyMeter {
 
     func clear() {
         samples = []
+        WorkRecorder.shared.clear()
     }
 
     private func sample() async {
@@ -151,6 +152,7 @@ final class EnergyMeter {
             brightness: brightness, charging: charging
         )
         samples.append(sample)
+        WorkRecorder.shared.note(load: cpu / seconds, at: sample.place)
         if samples.count > Self.kept { samples.removeFirst(samples.count - Self.kept) }
     }
 
@@ -159,6 +161,17 @@ final class EnergyMeter {
         LyricProgressTask.shared.shows || LyricActivityController.shared.shows
         #else
         false
+        #endif
+    }
+
+    /// Whether the app is on screen, whether it is coming or going, and where in
+    /// it the listener is.
+    var standing: (front: Bool, leaving: Bool, place: Place) {
+        #if os(iOS)
+        let state = UIApplication.shared.applicationState
+        return (state == .active, state == .inactive, place)
+        #else
+        return (true, false, place)
         #endif
     }
 
@@ -317,6 +330,8 @@ final class EnergyMeter {
         let words = samples.reduce(0) { $0 + $1.words }, songs = samples.reduce(0) { $0 + $1.songs }
         out.append(String(format: "models ran: words %.0f s, songs %.0f s", words, songs))
         out.append(contentsOf: Self.systemCount)
+        out.append("")
+        out.append(contentsOf: WorkRecorder.shared.report)
         out.append("")
         out.append("time,seconds,cpu%,battery%,place,words s,songs s,island,playing,heat,wifi MB,cellular MB,brightness%,charging")
         let clock = DateFormatter()

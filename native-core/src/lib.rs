@@ -20,6 +20,7 @@ pub mod diagnostics;
 pub mod eq;
 pub mod karaoke;
 pub mod lyric_fit;
+mod stacks;
 pub mod metadata;
 pub mod mixer;
 pub mod picture;

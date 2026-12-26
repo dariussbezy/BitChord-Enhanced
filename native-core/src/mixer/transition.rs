@@ -129,6 +129,7 @@ impl MixerState {
         transition.plan.dip_width = 0.0;
         transition.plan.playback_rate = 1.0;
         transition.plan.post_glide_seconds = 0.0;
+        transition.plan.ride_db = 0.0;
         transition.plan.reason = "skip-mix:".into();
         if let Some(incoming) = &mut self.incoming {
             incoming.base_plan_rate = 1.0;
@@ -161,7 +162,7 @@ impl MixerState {
                 voice.applied_gain = 0.0;
                 voice.normalization_mode = self.loudness_mode;
                 voice.dynamic = self.sound_mode == SoundMode::Dynamic;
-                voice.arm_transition_match(self.current.as_ref(), self.loudness_enabled);
+                voice.arm_transition_match(self.current.as_ref(), self.loudness_enabled, self.transition.as_ref().map_or(0.0, |t| t.plan.ride_db));
                 let track = self
                     .current
                     .as_ref()
@@ -278,7 +279,7 @@ impl MixerState {
                 // worked out — a freshly opened voice is in `Off`.
                 voice.normalization_mode = self.loudness_mode;
                 voice.dynamic = self.sound_mode == SoundMode::Dynamic;
-                voice.arm_transition_match(self.current.as_ref(), self.loudness_enabled);
+                voice.arm_transition_match(self.current.as_ref(), self.loudness_enabled, plan.ride_db);
                 let match_db = voice.match_db;
                 if let Ok(mut nerd) = self.nerd.lock() {
                     nerd.transition_match_db = (match_db.abs() >= 0.05).then_some(match_db);
@@ -499,7 +500,7 @@ impl MixerState {
         // the first frame is never corrected after it is audible.
         voice.normalization_mode = self.loudness_mode;
         voice.dynamic = self.sound_mode == SoundMode::Dynamic;
-        voice.arm_transition_match(self.current.as_ref(), self.loudness_enabled);
+        voice.arm_transition_match(self.current.as_ref(), self.loudness_enabled, self.transition.as_ref().map_or(0.0, |t| t.plan.ride_db));
         let alignment = self.align_incoming(&mut voice);
         self.incoming = Some(voice);
         let device_rate = self.device_rate;

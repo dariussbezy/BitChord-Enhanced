@@ -294,7 +294,7 @@ fn the_voice_path_matches_a_six_lu_blend_and_releases() {
     outgoing.measured_loudness = Some(measured(-20.0));
     incoming.measured_loudness = Some(measured(-14.0));
 
-    incoming.arm_transition_match(Some(&outgoing), false);
+    incoming.arm_transition_match(Some(&outgoing), false, 0.0);
     assert!(
         (incoming.match_db + 6.0).abs() < 1e-6,
         "armed {}",
@@ -365,7 +365,7 @@ fn a_normalized_blend_is_not_corrected_twice() {
     // Normalization boosts the quieter deck by exactly the difference, so
     // both decks reach the blend at the target level and the transition has
     // nothing left to correct.
-    incoming.arm_transition_match(Some(&outgoing), true);
+    incoming.arm_transition_match(Some(&outgoing), true, 0.0);
     assert_eq!(
         incoming.match_db, 0.0,
         "the same difference was corrected twice"
@@ -398,4 +398,28 @@ fn silence_classifier_matches_media3_int16_threshold() {
     mixed[10] = just_over;
     assert!(!is_silent(&mixed));
     assert!(!is_silent(&[]));
+}
+
+/// The next song comes in at the level the last one left at and goes back to its
+/// own, slower than a mere match does.
+#[test]
+fn a_ride_starts_the_incoming_softer_and_walks_home() {
+    let (_, quiet) = levels();
+    let mut incoming = open_voice(&quiet);
+    incoming.arm_transition_match(None, false, -3.0);
+    assert!((incoming.match_db + 3.0).abs() < 1e-6 && incoming.riding);
+    assert!((incoming.smoothed_match - db_to_gain(-3.0) as f32).abs() < 1e-4);
+    incoming.release_transition_match();
+    let second = vec![0.1f32; 48_000 * 2];
+    let mut levels = Vec::new();
+    for _ in 0..16 {
+        let mut out = vec![0.0f32; second.len()];
+        incoming.mix_into(&second, &mut out, 1.0, false);
+        levels.push(incoming.smoothed_match);
+    }
+    assert!(levels[1] < 0.86, "{levels:?}");
+    assert!(levels[15] > 0.985, "{levels:?}");
+    // Never more of a boost than a match may give.
+    incoming.arm_transition_match(None, false, 9.0);
+    assert!(incoming.match_db <= 2.0);
 }

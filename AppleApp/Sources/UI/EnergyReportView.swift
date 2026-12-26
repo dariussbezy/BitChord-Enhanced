@@ -6,6 +6,7 @@ struct EnergyReportView: View {
     @AppStorage("lyrics_blur") private var lyricsBlur = true
     @AppStorage("lyric_word_timing") private var wordTiming = false
     private var meter: EnergyMeter { .shared }
+    private var recorder: WorkRecorder { .shared }
 
     var body: some View {
         Form {
@@ -33,6 +34,27 @@ struct EnergyReportView: View {
                 Text("What Is Working")
             } footer: {
                 Text("Song analysis and image loading mostly show as background work. Speech recognition, used to time lyrics word by word, runs in the system and is not counted.")
+            }
+
+            Section {
+                Toggle("Detailed Recording", isOn: Binding(get: { recorder.on }, set: { recorder.on = $0 }))
+                ForEach(recorder.functions.prefix(8), id: \.name) { item in
+                    LabeledContent {
+                        Text(percent(item.share)).monospacedDigit()
+                    } label: {
+                        Text(item.name)
+                            .font(.footnote.monospaced())
+                            .lineLimit(2)
+                            .truncationMode(.middle)
+                    }
+                }
+                if let worst = recorder.stalls.max(by: { $0.milliseconds < $1.milliseconds }) {
+                    LabeledContent("Screen Stood Still", value: String(localized: "\(recorder.stalls.count) times, up to \(worst.milliseconds) ms"))
+                }
+            } header: {
+                Text("Which Functions")
+            } footer: {
+                Text("Notes which functions keep the processor busy and what holds up the screen. Turn it on, use BitChord as you usually do for a while, then share the report. It costs a little battery itself.")
             }
 
             Section("Where It Goes") {

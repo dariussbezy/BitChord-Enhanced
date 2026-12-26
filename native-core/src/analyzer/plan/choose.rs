@@ -390,6 +390,7 @@ pub(super) fn loopmix_plan(
         dip_width: 0.0,
         post_glide_seconds: 0.0,
         outgoing_duration_seconds: out_duration,
+        ride_db: 0.0,
         beat_seconds: out_beat,
         reason: format!(
             "loopmix: out {:.1}s-{:.1}s ({} bars), in {:.1}s-{:.1}s ({} bars), fold={:.1}, ramp={} bars",
@@ -754,6 +755,7 @@ pub(super) fn plan_from_with_phrase_bars(
         dip_width: shape.dip_width,
         post_glide_seconds: shape.post_glide_seconds,
         outgoing_duration_seconds: outgoing.duration,
+        ride_db: 0.0,
         beat_seconds: 0.0,
         reason: if effect_wanted && !allow_effects {
             // The pair earned a technique by the planner's own rules and the

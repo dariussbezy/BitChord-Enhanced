@@ -43,7 +43,7 @@ struct LyricStripView: View {
     let hasTrack: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var cache = LyricsDocumentCache()
+    @State private var cache = LyricsDocumentCache(strip: true)
     @State private var focus = LyricFocusState()
     @State private var width: CGFloat = 0
     @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 100

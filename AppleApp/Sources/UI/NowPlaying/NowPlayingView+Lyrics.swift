@@ -23,7 +23,7 @@ extension NowPlayingView {
             } label: {
                 SleeveArt(
                     entry: controller.current,
-                    canvasURL: controller.canvasURL,
+                    canvasURL: landed ? controller.canvasURL : nil,
                     squareCanvasURL: controller.canvasSquareURL,
                     fallbackURL: controller.canvasFallbackURL,
                     isPlaying: controller.isPlaying,

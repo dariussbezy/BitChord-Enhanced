@@ -329,9 +329,8 @@ private class LyricStageView: LayerHost {
     /// second. On a hot phone that is everything.
     func animate(_ layer: CALayer, _ animation: CAAnimation, from startMs: Int64, for seconds: Double, calm: Bool = false) {
         #if os(iOS)
-        if calm || ThermalRelief.shared.hot {
-            animation.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
-        }
+        let most: Float = calm || ThermalRelief.shared.hot ? 30 : 60
+        animation.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: most, preferred: most)
         #endif
         animation.beginTime = Double(startMs - baseMs) / 1000 + Self.lead
         animation.duration = max(0.001, seconds)

@@ -217,6 +217,7 @@ pub(super) fn plan_wsola_transition(
         dip_width: shape.dip_width,
         post_glide_seconds: shape.post_glide_seconds,
         outgoing_duration_seconds: outgoing.duration,
+        ride_db: 0.0,
         beat_seconds: 0.0,
         reason: String::new(),
     })
