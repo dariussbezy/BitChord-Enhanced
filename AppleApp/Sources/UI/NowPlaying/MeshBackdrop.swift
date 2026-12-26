@@ -1,0 +1,225 @@
+import SwiftUI
+import BitChordShared
+import UniformTypeIdentifiers
+import AVKit
+import CoreImage
+import CoreImage.CIFilterBuiltins
+#if os(iOS)
+import UIKit
+import AVFAudio
+#else
+import AppKit
+#endif
+
+/// Upstream `MeshGradientBackground`: four luminous radial blobs sampled from
+/// the sleeve, blurred into a wash. Not SwiftUI `MeshGradient` — that warps a
+/// vertex grid and is what tore the artwork's edges. Blobs drift once on a
+/// track change, then rest.
+struct MeshBackdrop: View {
+    var seed: Int
+    var artwork: Data? = nil
+    /// Where the cover is when its bytes are not in hand: any streamed track.
+    var artworkURL: String? = nil
+
+    init(seed: Int, artwork: Data? = nil, artworkURL: String? = nil) {
+        self.seed = seed
+        self.artwork = artwork
+        self.artworkURL = artworkURL
+        // In the cover's colours from the first frame when they are known.
+        if let mesh = ArtworkPalette.knownMesh(data: artwork, url: artworkURL, seed: seed) {
+            _base = State(initialValue: mesh.base)
+            _blob0 = State(initialValue: mesh.blobs[0])
+            _blob1 = State(initialValue: mesh.blobs[1])
+            _blob2 = State(initialValue: mesh.blobs[2])
+            _blob3 = State(initialValue: mesh.blobs[3])
+            _targetMesh = State(initialValue: mesh)
+        }
+    }
+
+    @Environment(PlaybackController.self) private var controller: PlaybackController?
+    @State private var blend = ArtworkBlendModel()
+    @State private var phase: Double = 0
+    @State private var shownSeed: Int?
+    @State private var base: Color = .black
+    @State private var blob0 = Color.clear
+    @State private var blob1 = Color.clear
+    @State private var blob2 = Color.clear
+    @State private var blob3 = Color.clear
+    /// The current source's colours, sampled; the blend mixes towards these.
+    @State private var targetMesh: ArtworkPalette.MeshBlobs?
+    /// The outgoing source's colours, captured when a blend takes over.
+    @State private var outgoingMesh: ArtworkPalette.MeshBlobs?
+    @State private var lastSource: Source?
+
+    private var reduceBlur: Bool {
+        PlatformSettings.shared.getBoolean(key: "reduce_dynamic_blur", default: false)
+    }
+    private var reduceAnimation: Bool {
+        PlatformSettings.shared.getBoolean(key: "reduce_animation", default: false)
+    }
+
+    var body: some View {
+        Group {
+            if legacyMesh {
+                // v1.5's backdrop behind its switch: one static wash, no
+                // animated blobs. The colour still follows the artwork; only
+                // the motion is gone.
+                base
+                    .overlay {
+                        LinearGradient(
+                            colors: [Color.black.opacity(0.10), Color.black.opacity(0.38)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            } else {
+                animatedMesh
+            }
+        }
+        .task(id: Source(seed: seed, artwork: artwork, url: artworkURL)) { await follow() }
+        .onChange(of: blend.progress) { applyBlendColors() }
+        .artworkBlendWiring(controller: controller, model: blend)
+    }
+
+    private struct Source: Equatable { let seed: Int; let artwork: Data?; let url: String? }
+
+    /// Moves the wash to the current artwork's colours.
+    private func follow() async {
+        let first = shownSeed == nil
+        let changedTrack = shownSeed != seed
+        let source = Source(seed: seed, artwork: artwork, url: artworkURL)
+        let previous = lastSource
+        shownSeed = seed
+        lastSource = source
+        // A blend that is taking over keeps the outgoing colours to mix from;
+        // they were sampled while that track played, so the cache has them.
+        if changedTrack, blend.progress != nil {
+            outgoingMesh = previous.flatMap {
+                ArtworkPalette.knownMesh(data: $0.artwork, url: $0.url, seed: $0.seed)
+            }
+        }
+        if changedTrack, !reduceAnimation, !legacyMesh {
+            withAnimation(.timingCurve(0.4, 0.0, 0.2, 1.0, duration: 8)) { phase += .pi * 0.45 }
+        }
+        // Whatever is on screen stays until the new cover has been sampled:
+        // made-up colours are for tracks that have no cover at all.
+        let mesh = await ArtworkPalette.mesh(data: artwork, url: artworkURL, seed: seed)
+            ?? ArtworkPalette.meshBlobs(from: nil, seed: seed)
+        guard !Task.isCancelled else { return }
+        targetMesh = mesh
+        // While a blend is running its driver owns the colours; a blend with
+        // no outgoing colours to mix from falls back to the ordinary move.
+        if blend.progress == nil || outgoingMesh == nil {
+            apply(mesh, animated: !first && !legacyMesh)
+        }
+    }
+
+    /// Walks the wash from the outgoing cover's colours to the incoming's in
+    /// step with the audio blend.
+    private func applyBlendColors() {
+        guard let progress = blend.progress,
+              let outgoing = outgoingMesh,
+              let incoming = targetMesh
+        else {
+            // The blend ended; settle whatever remainder is left on the
+            // colours the session is actually playing.
+            if blend.progress == nil, outgoingMesh != nil {
+                outgoingMesh = nil
+                if let targetMesh { apply(targetMesh, animated: true, duration: 0.45) }
+            }
+            return
+        }
+        let t = ArtworkBlendMachine.eased(progress)
+        let run = {
+            base = outgoing.base.mixing(incoming.base, t)
+            blob0 = outgoing.blobs[0].mixing(incoming.blobs[0], t)
+            blob1 = outgoing.blobs[1].mixing(incoming.blobs[1], t)
+            blob2 = outgoing.blobs[2].mixing(incoming.blobs[2], t)
+            blob3 = outgoing.blobs[3].mixing(incoming.blobs[3], t)
+        }
+        if reduceAnimation {
+            run()
+        } else {
+            withAnimation(.linear(duration: 0.3), run)
+        }
+    }
+
+    private var legacyMesh: Bool {
+        PlatformSettings.shared.getBoolean(key: "legacy_mesh_gradient", default: false)
+    }
+
+    /// The mesh is drawn and blurred at a quarter of its size, flattened, and
+    /// scaled back up. Left as a live blur, the whole 64pt full-screen pass was
+    /// worked out again for every frame anything above it moved (the scrubber,
+    /// a crawling title, each sung word), long after the mesh itself had come
+    /// to rest. Flattened it is one small picture, and it holds no detail that
+    /// the smaller size could lose.
+    private static let meshDownscale: CGFloat = 4
+
+    private var animatedMesh: some View {
+        GeometryReader { geo in
+            let small = CGSize(width: geo.size.width / Self.meshDownscale, height: geo.size.height / Self.meshDownscale)
+            meshCanvas
+                .frame(width: small.width, height: small.height)
+                .background(base)
+                .blur(radius: reduceBlur ? 0 : 64 / Self.meshDownscale)
+                .drawingGroup()
+                .scaleEffect(1.3 * Self.meshDownscale)
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .clipped()
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    private var meshCanvas: some View {
+        let blobs = [blob0, blob1, blob2, blob3]
+        return Canvas { context, size in
+            let anchors: [(CGFloat, CGFloat)] = [
+                (0.20, 0.25), (0.80, 0.20), (0.75, 0.80), (0.25, 0.75),
+            ]
+            let speeds: [Double] = [1, -0.7, 0.85, -1.15]
+            let radius = max(size.width, size.height) * 0.62
+            for i in 0..<4 {
+                let color = blobs[i]
+                let x = (anchors[i].0 + 0.16 * cos(phase * speeds[i] + Double(i) * 1.7)) * size.width
+                let y = (anchors[i].1 + 0.16 * sin(phase * speeds[i] * 0.9 + Double(i) * 2.3)) * size.height
+                let rect = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
+                context.fill(
+                    Path(ellipseIn: rect),
+                    with: .radialGradient(
+                        Gradient(colors: [color.opacity(0.85), color.opacity(0)]),
+                        center: CGPoint(x: x, y: y),
+                        startRadius: 0,
+                        endRadius: radius
+                    )
+                )
+            }
+            context.fill(
+                Path(CGRect(origin: .zero, size: size)),
+                with: .linearGradient(
+                    Gradient(colors: [Color.black.opacity(0.10), Color.black.opacity(0.38)]),
+                    startPoint: .zero,
+                    endPoint: CGPoint(x: 0, y: size.height)
+                )
+            )
+        }
+    }
+
+    private func apply(_ mesh: ArtworkPalette.MeshBlobs, animated: Bool, duration: Double = 1.4) {
+        let run = {
+            base = mesh.base
+            blob0 = mesh.blobs[0]
+            blob1 = mesh.blobs[1]
+            blob2 = mesh.blobs[2]
+            blob3 = mesh.blobs[3]
+        }
+        if animated && !reduceAnimation {
+            withAnimation(.easeInOut(duration: duration), run)
+        } else {
+            run()
+        }
+    }
+}
