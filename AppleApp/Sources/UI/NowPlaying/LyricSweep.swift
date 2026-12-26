@@ -44,6 +44,10 @@ struct LyricSweepLook: Equatable {
 /// of the line, a little off the first, on every change of line.
 struct SweptLine: View {
     let text: Text
+    /// What the words and their times are, as a number. The text itself is made
+    /// anew with every look at the view, and two that say the same are not always
+    /// equal: the line was drawn again each time.
+    let key: Int
     let clock: LyricsClock
     let offsetMs: Int32
     let look: LyricSweepLook
@@ -65,7 +69,7 @@ struct SweptLine: View {
             .fixedSize(horizontal: broken, vertical: broken)
             .overlay {
                 if layered {
-                    SweepLayers(text: text, clock: clock, offsetMs: offsetMs, look: look, lit: lit, broken: broken)
+                    SweepLayers(text: text, key: key, clock: clock, offsetMs: offsetMs, look: look, lit: lit, broken: broken)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                         .transition(.identity)
@@ -119,6 +123,7 @@ private typealias LayerHost = NSView
 
 private struct SweepLayers: LayerRepresentable {
     let text: Text
+    let key: Int
     let clock: LyricsClock
     let offsetMs: Int32
     let look: LyricSweepLook
@@ -128,7 +133,7 @@ private struct SweepLayers: LayerRepresentable {
 
     private func apply(_ view: WordsView) {
         view.follow(clock, offsetMs: offsetMs)
-        view.show(text, look: look, lit: lit, broken: broken, environment: environment)
+        view.show(text, key: key, look: look, lit: lit, broken: broken, environment: environment)
     }
 
     #if os(iOS)
@@ -362,17 +367,19 @@ private class LyricStageView: LayerHost {
 private final class WordsView: LyricStageView {
     private static let shortestLift = 0.25
     private var text = Text(verbatim: "")
+    private var key: Int?
     private var look: LyricSweepLook?
     private var environment = EnvironmentValues()
     private var broken = false
     private var parts: [(holder: CALayer, dim: CALayer, halo: CALayer?)] = []
 
-    func show(_ text: Text, look: LyricSweepLook, lit: Bool, broken: Bool, environment: EnvironmentValues) {
-        let changed = self.look != look || self.text != text || self.broken != broken
+    func show(_ text: Text, key: Int, look: LyricSweepLook, lit: Bool, broken: Bool, environment: EnvironmentValues) {
+        let changed = self.look != look || self.key != key || self.broken != broken
             || self.environment.displayScale != environment.displayScale
             || self.environment.font != environment.font
             || self.environment.layoutDirection != environment.layoutDirection
         self.text = text
+        self.key = key
         self.look = look
         self.environment = environment
         self.broken = broken
@@ -527,7 +534,8 @@ private final class WordsView: LyricStageView {
 /// A line's words, each cut out as a picture where the `Text` put it.
 ///
 /// Neighbours are drawn on separate sheets, so a cut wide enough for a word's
-/// shadow and glow never takes in a piece of the next word or line.
+/// shadow and glow never takes in a piece of the next word or line. What is made
+/// of the drawn words is in ``LyricInk``.
 @MainActor
 private struct WordSheet {
     struct Word {
@@ -548,56 +556,51 @@ private struct WordSheet {
         let room = ceil(max(look.glowAlpha > 0 ? look.glowRadius * 3 : 4, look.shadow > 0 ? 9 : 4))
         let scale = environment.displayScale
         let found = Found()
+        // Four sheets under each other, and under those the plain text: one
+        // picture, drawn once.
+        let page = ceil((size.height + room * 2) * scale) / scale
+        let wide = size.width + 0.5
 
-        func sheet(_ words: some View, shadow: Double) -> CGImage? {
-            let picture = ImageRenderer(content: words
+        func placed(_ words: some View) -> some View {
+            words
                 .foregroundStyle(.white)
-                .shadow(color: .black.opacity(shadow), radius: look.shadow > 0 ? 4 : 0, y: 1)
                 // A view's size is rounded to whole pixels. Held to a height a
                 // hair too small, a wrapped line would lose its last row, and
                 // without the slack one that just fits would wrap only here.
                 // Text with its rows apart is not asked to fit at all.
                 .fixedSize(horizontal: broken, vertical: true)
-                .frame(width: size.width + 0.5, height: size.height, alignment: .topLeading)
+                .frame(width: wide, height: size.height, alignment: .topLeading)
                 .padding(room)
-                .environment(\.self, environment))
-            picture.scale = scale
-            return picture.cgImage
         }
-        func sheet(_ pass: SheetRenderer) -> CGImage? {
-            sheet(text.textRenderer(pass), shadow: pass.glow == nil ? look.shadow : 0)
+        let renderer = ImageRenderer(content: ZStack(alignment: .topLeading) {
+            placed(text.textRenderer(SheetRenderer(room: room, page: page, found: found)))
+            placed(text).offset(y: page * CGFloat(Self.shades))
         }
-
-        var sheets: [Int: CGImage] = [:]
-        sheets[0] = sheet(SheetRenderer(shade: 0, room: room, found: found))
-        for run in found.runs where run.timing != nil && sheets[run.shade] == nil {
-            sheets[run.shade] = sheet(SheetRenderer(shade: run.shade, room: room, found: nil))
-        }
-        var glows: [Int: CGImage] = [:]
+        .frame(width: wide + room * 2, height: page * CGFloat(Self.shades + 1), alignment: .topLeading)
+        .environment(\.self, environment))
+        renderer.scale = scale
+        guard let ink = renderer.cgImage.flatMap(Self.ink(of:)) else { return }
+        let tall = Int((page * scale).rounded())
         func held(_ timing: LyricWordTiming?) -> Bool {
             guard look.glowAlpha > 0, let timing else { return false }
             return timing.endMs - timing.startMs >= look.heldNoteMs
-        }
-        for run in found.runs where held(run.timing) && glows[run.shade] == nil {
-            glows[run.shade] = sheet(SheetRenderer(shade: run.shade, room: room, found: nil, glow: look.glowRadius))
         }
 
         // A renderer does not always put the words where the plain text has
         // them: a line that wraps at a space comes out that space to the left.
         // So the plain text is drawn too, and each row moved onto it.
         let rows = Dictionary(grouping: found.runs.filter { $0.timing != nil }, by: \.row)
-        let bands = rows.mapValues { runs in
-            let top = runs.map(\.rect.minY).min() ?? 0, foot = runs.map(\.rect.maxY).max() ?? 0
-            return Int((top + room) * scale)..<max(Int((top + room) * scale) + 1, Int((foot + room) * scale))
-        }
-        let plain = sheet(text, shadow: look.shadow).map { Self.firstInk(in: $0, rows: bands) } ?? [:]
-        let drawn = sheets.mapValues { Self.firstInk(in: $0, rows: bands) }
         // How far each row has to move, and whether what the renderer said of
         // its words' places was wrong along with them.
         var moves: [Int: (by: CGFloat, placesToo: Bool)] = [:]
         for (row, runs) in rows {
-            guard let real = plain[row],
-                  let ours = Set(runs.map(\.shade)).compactMap({ drawn[$0]?[row] }).min() else { continue }
+            let top = runs.map(\.rect.minY).min() ?? 0, foot = runs.map(\.rect.maxY).max() ?? 0
+            let from = max(0, Int((top + room) * scale)), until = min(tall, max(from + 1, Int((foot + room) * scale)))
+            func first(on sheet: Int) -> Int? {
+                guard from < until else { return nil }
+                return ink.firstInk(rows: sheet * tall + from..<sheet * tall + until)
+            }
+            guard let real = first(on: Self.shades), let ours = Set(runs.map(\.shade)).compactMap(first).min() else { continue }
             let by = CGFloat(real - ours) / scale
             guard by != 0, abs(by) <= 32 else { continue }
             let said = ((runs.map(\.rect.minX).min() ?? 0) + room) * scale
@@ -613,40 +616,49 @@ private struct WordSheet {
             let wide = rect.insetBy(dx: -room, dy: -room)
             let pixels = CGRect(x: ((wide.minX + room) * scale).rounded(.down), y: ((wide.minY + room) * scale).rounded(.down),
                                 width: (wide.width * scale).rounded(.up) + 1, height: (wide.height * scale).rounded(.up) + 1)
-                .intersection(CGRect(x: 0, y: 0, width: (size.width + room * 2) * scale, height: (size.height + room * 2) * scale))
+                .intersection(CGRect(x: 0, y: 0, width: ink.width, height: tall))
             guard !pixels.isNull, pixels.width >= 1, pixels.height >= 1 else { return nil }
             let crop = CGRect(x: pixels.minX / scale - room, y: pixels.minY / scale - room,
                               width: pixels.width / scale, height: pixels.height / scale)
+            let area = LyricInk.Area(x: Int(pixels.minX), y: Int(pixels.minY) + run.shade * tall,
+                                     width: Int(pixels.width), height: Int(pixels.height))
+            let cells = max(1, Int(scale.rounded()))
             return Word(rect: rect.offsetBy(dx: move.by, dy: 0), crop: crop.offsetBy(dx: move.by, dy: 0),
                         timing: run.timing, rightToLeft: run.rightToLeft,
-                        picture: sheets[run.shade]?.cropping(to: pixels),
-                        glow: held(run.timing) ? glows[run.shade]?.cropping(to: pixels) : nil)
+                        picture: Self.picture(ink.word(in: area, shadow: look.shadow, radius: 4, drop: 1, scale: cells), area),
+                        glow: held(run.timing)
+                            ? Self.picture(ink.glow(in: area, radius: Double(look.glowRadius), scale: cells), area) : nil)
         }
     }
 
-    /// The first column with a glyph in it, in each band of pixel rows. What
-    /// is only a shadow does not count.
-    private static func firstInk(in image: CGImage, rows: [Int: Range<Int>]) -> [Int: Int] {
+    /// Every other word of every other line has a sheet of its own.
+    static let shades = 4
+
+    /// Only how much ink there is: the color is known.
+    private static func ink(of image: CGImage) -> LyricInk? {
         let width = image.width, height = image.height
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
-                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)
-        else { return [:] }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        guard let data = context.data else { return [:] }
-        let alpha = data.assumingMemoryBound(to: UInt8.self)
-        var out: [Int: Int] = [:]
-        for (row, band) in rows {
-            var first = width
-            for y in band.clamped(to: 0..<height) {
-                let line = alpha + y * context.bytesPerRow
-                for x in 0..<first where line[x] > 140 {
-                    first = x
-                    break
-                }
-            }
-            if first < width { out[row] = first }
+        guard width > 0, height > 0 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: width * height)
+        let drawn = bytes.withUnsafeMutableBytes { raw -> Bool in
+            guard let context = CGContext(
+                data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue
+            ) else { return false }
+            context.setBlendMode(.copy)
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
         }
-        return out
+        return drawn ? LyricInk(width: width, height: height, bytes: bytes) : nil
+    }
+
+    /// In the order the screen takes them, so nothing is turned around on the way.
+    private static func picture(_ pixels: [UInt8], _ area: LyricInk.Area) -> CGImage? {
+        guard let provider = CGDataProvider(data: Data(pixels) as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return CGImage(
+            width: area.width, height: area.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: area.width * 4,
+            space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
+        )
     }
 
     final class Found: @unchecked Sendable {
@@ -660,25 +672,23 @@ private struct WordSheet {
         var runs: [Run] = []
     }
 
-    /// Draws one sheet: every other word of every other line.
+    /// Draws the sheets, each a page below the one before it.
     struct SheetRenderer: TextRenderer {
-        let shade: Int
         let room: CGFloat
+        let page: CGFloat
         let found: Found?
-        var glow: CGFloat?
 
-        var displayPadding: EdgeInsets { EdgeInsets(top: room, leading: room, bottom: room, trailing: room) }
+        var displayPadding: EdgeInsets {
+            EdgeInsets(top: room, leading: room, bottom: room + page * CGFloat(WordSheet.shades - 1), trailing: room)
+        }
 
         func draw(layout: Text.Layout, in context: inout GraphicsContext) {
-            var context = context
-            if let glow { context.addFilter(.blur(radius: glow)) }
             var runs: [Found.Run] = []
             // The room asked for around the text also widens what centred and
             // right-aligned lines are laid out in, and pushes them along. On
             // screen the text is as wide as its widest line, which starts at 0.
             let left = layout.flatMap { $0 }.filter { $0[LyricWordTiming.self] != nil }
                 .map(\.typographicBounds.rect.minX).min() ?? 0
-            context.translateBy(x: -left, y: 0)
             for (row, line) in layout.enumerated() {
                 var count = 0
                 for run in line {
@@ -687,7 +697,10 @@ private struct WordSheet {
                     if timing != nil { count += 1 }
                     runs.append(.init(row: row, rect: run.typographicBounds.rect.offsetBy(dx: -left, dy: 0), timing: timing,
                                       rightToLeft: run.layoutDirection == .rightToLeft, shade: own))
-                    if timing != nil, own == shade { context.draw(run) }
+                    guard timing != nil else { continue }
+                    var sheet = context
+                    sheet.translateBy(x: -left, y: page * CGFloat(own))
+                    sheet.draw(run)
                 }
             }
             // May be called more than once; the last is the one drawn.

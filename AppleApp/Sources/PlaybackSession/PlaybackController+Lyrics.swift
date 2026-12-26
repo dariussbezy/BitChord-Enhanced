@@ -177,7 +177,9 @@ extension PlaybackController {
         for entry: QueueEntry,
         requestGeneration: UInt64,
         allowPermissionRequest: Bool = false,
-        useCache: Bool = true
+        useCache: Bool = true,
+        closely: Bool = false,
+        attempt: Int = 0
     ) {
         guard lines.contains(where: {
             LyricsAudioAligner.needsWords($0) || (LyricModelFile.compiled != nil && !$0.isGap)
@@ -212,6 +214,7 @@ extension PlaybackController {
                 durationSeconds: trackDuration,
                 decode: decode,
                 playhead: { [weak self] in self?.position ?? 0 },
+                closely: closely,
                 allowPermissionRequest: allowPermissionRequest,
                 onState: { [weak self] state in
                     guard let self,
@@ -254,6 +257,20 @@ extension PlaybackController {
                     .init(label: self.lyricsSourceLabel, seconds: trackDuration, coverage: coverage, lines: self.lyrics),
                     for: entry.id, settings: Self.lyricsSettings(for: entry.id)
                 )
+                // What it was worked out from is not needed again.
+                LyricHearingStore.remove(song: entry.id)
+            } else if LyricModelFile.compiled != nil, coverage.total > 0, self.lyricsAlignmentState != .noMatch, attempt < 3 {
+                // Given up half way: the stream stood still, or the model could
+                // not be had for a moment. What was heard by then is kept.
+                self.lyricsAlignmentTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(8))
+                    guard let self, !Task.isCancelled, self.current?.id == entry.id,
+                          self.lyricsRequestGeneration == requestGeneration else { return }
+                    self.alignFetchedLyricsIfNeeded(
+                        lines, for: entry, requestGeneration: requestGeneration, closely: closely, attempt: attempt + 1
+                    )
+                }
+                return
             }
             if coverage.timed == 0, coverage.total > 0, self.lyricsAlignmentState == .analyzing {
                 self.lyricsAlignmentState = .noMatch
@@ -270,15 +287,15 @@ extension PlaybackController {
     static func lyricsDecode(
         engine: PlayerEngine, source: String, headers: [String: String], soon: Bool
     ) -> LyricsAudioAligner.Decode {
-        { start, length in
-            // 16 kHz is what speech recognition takes; bytes cross the bridge
-            // in one copy where a float array is read back one at a time.
+        { start, length, rate in
+            // Bytes cross the bridge in one copy where a float array is read
+            // back one at a time.
             guard let region = engine.decodeRegionPcm(
                 source: source,
                 startSeconds: start,
                 durationSeconds: length,
                 headers: headers,
-                targetRate: 16_000,
+                targetRate: UInt32(rate),
                 soon: soon
             ) else { return nil }
             let count = region.pcm.count / MemoryLayout<Float>.size
@@ -296,6 +313,66 @@ extension PlaybackController {
                 startSeconds: region.startSeconds
             )
         }
+    }
+
+    /// Whether the song playing has words this device lit, or tried to.
+    var canRedoWordTiming: Bool {
+        LyricModelFile.compiled != nil && current != nil && !lyrics.isEmpty && loadedSourcePath?.isEmpty == false
+    }
+
+    /// Forgets how this song's words were timed and listens to it again, closer:
+    /// at its own pace and asking more of a line before its words light.
+    func redoWordTiming() {
+        guard canRedoWordTiming, let entry = current else { return }
+        LyricsAlignmentCache.forget(entry.id, settings: Self.lyricsSettings(for: entry.id))
+        lyricsAlignmentTask?.cancel()
+        lyricsAlignmentTask = nil
+        lyricsRequestGeneration &+= 1
+        let generation = lyricsRequestGeneration
+        Task { @MainActor [weak self] in
+            await LyricListener.shared.forget(entry.id)
+            guard let self, self.current?.id == entry.id, self.lyricsRequestGeneration == generation else { return }
+            // The words as they came, not as they were timed here.
+            self.askLyrics(for: entry, generation: generation) { [weak self] lines, label in
+                guard let self else { return }
+                self.lyrics = lines
+                self.lyricsSourceLabel = label.isEmpty ? nil : label
+                self.lyricsAlignedLocally = nil
+                self.alignFetchedLyricsIfNeeded(
+                    lines, for: entry, requestGeneration: generation, useCache: false, closely: true
+                )
+            }
+        }
+    }
+
+    /// Asks the sources for the song's lyric once more, for what they sent and
+    /// not what became of it.
+    private func askLyrics(
+        for entry: QueueEntry, generation: UInt64, _ found: @escaping @MainActor ([LyricLineDto], String) -> Void
+    ) {
+        if let label = lyricsSourceLabel, let lines = lyricsProviderResults[label], !lines.isEmpty { return found(lines, label) }
+        let choice = lyricsProviderChoice
+        LyricsBridge.shared.fetchWithSourceStates(
+            title: entry.title, artist: entry.artist,
+            durationMs: Swift.Int64((duration > 0 ? duration : entry.durationSeconds) * 1000),
+            album: entry.albumName, videoId: entry.videoId,
+            localPath: entry.isLocal && entry.source.hasPrefix("/") ? entry.source : nil,
+            excluded: LyricsSetAside.sources(for: entry.id),
+            callback: AttributedLyricsAdapter { [weak self] _, label, lines in
+                Task { @MainActor in
+                    guard let self, self.current?.id == entry.id, self.lyricsRequestGeneration == generation, !lines.isEmpty else { return }
+                    if let choice, let chosen = self.lyricsProviderResults[choice], !chosen.isEmpty { return found(chosen, choice) }
+                    found(lines, label)
+                }
+            },
+            onSourceState: SourceStateAdapter { [weak self] source, _, state, lines in
+                Task { @MainActor in
+                    guard let self, self.lyricsRequestGeneration == generation else { return }
+                    self.lyricsProviderStates[source] = LyricsSourceState(state)
+                    if let lines, !lines.isEmpty { self.lyricsProviderResults[source] = lines }
+                }
+            }
+        )
     }
 
     func retryLyricsAlignment() {

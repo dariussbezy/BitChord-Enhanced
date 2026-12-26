@@ -27,7 +27,8 @@ enum LyricsAudioAligner {
         var lines: [LyricLineDto]
     }
 
-    typealias Decode = @Sendable (_ startSeconds: Double, _ durationSeconds: Double) -> Region?
+    /// `rate` is what the samples are wanted at, in Hz.
+    typealias Decode = @Sendable (_ startSeconds: Double, _ durationSeconds: Double, _ rate: Int) -> Region?
     typealias Update = @MainActor ([LyricLineDto]) -> Void
     typealias Playhead = @MainActor () -> Double
 
@@ -69,6 +70,7 @@ enum LyricsAudioAligner {
         durationSeconds: Double,
         decode: @escaping Decode,
         playhead: @escaping Playhead = { 0 },
+        closely: Bool = false,
         allowPermissionRequest: Bool = false,
         onState: @escaping @MainActor (LyricsAlignmentState) -> Void = { _ in },
         onUpdate: @escaping Update
@@ -82,7 +84,7 @@ enum LyricsAudioAligner {
         // time words they can transcribe, in the languages Apple ships.
         if LyricModelFile.compiled != nil {
             let fitted = await LyricFitter.fit(
-                lines, song: song, durationSeconds: durationSeconds, from: playhead(), soon: true, decode: decode,
+                lines, song: song, durationSeconds: durationSeconds, from: playhead(), soon: true, closely: closely, decode: decode,
                 playhead: playhead, early: onUpdate
             )
             guard !Task.isCancelled else { return none }
@@ -218,7 +220,7 @@ enum LyricsAudioAligner {
             }
             let requestedDuration = min(chunkSeconds, durationSeconds - startSeconds)
             let region = await Task.detached(priority: .utility) {
-                decode(startSeconds, requestedDuration)
+                decode(startSeconds, requestedDuration, 16_000)
             }.value
 
             guard let region,
@@ -658,7 +660,7 @@ private enum TranscriberAlignment {
             // tens of milliseconds each, so they fit between those jobs and the
             // transcriber, out of process, is never starved for long.
             let region = await AnalysisTurns.take {
-                await Task.detached(priority: .utility) { decode(start, length) }.value
+                await Task.detached(priority: .utility) { decode(start, length, 16_000) }.value
             }
             guard let region, region.sampleRate > 0, !region.samples.isEmpty else {
                 // A progressive file may not have this stretch yet.

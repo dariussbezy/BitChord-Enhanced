@@ -49,6 +49,8 @@ struct ConnectDevicesSheet: View {
                 }
             }
         }
+        .onAppear { manager.startBrowsing() }
+        .onDisappear { manager.stopBrowsing() }
     }
 
     // MARK: Pairing

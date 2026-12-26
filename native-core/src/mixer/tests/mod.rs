@@ -534,6 +534,7 @@ fn armed_test_state(
         pipeline_tail_frames: 0,
         output_generation: 0,
         queue_target_ms: 250,
+        rendered_chunks: 0,
         underrun_counter: None,
         observed_underruns: 0,
         nerd: Arc::new(Mutex::new(NerdSnapshot::default())),
@@ -818,4 +819,36 @@ impl SwapHarness {
             let _ = handle.join();
         }
     }
+}
+
+/// Music that plays by itself wakes the mixer a few times a second, a mix as
+/// often as it takes, and a paused song hardly ever.
+#[test]
+fn the_mixer_rests_while_nothing_is_due() {
+    use std::time::Duration;
+    let mut state = idle_state(
+        48_000, Default::default(), Default::default(), Default::default(), Arc::new(RecordedEvents::default()),
+        Default::default(), Default::default(), Default::default(), Arc::new(crate::mixer::MixStateCell::new()),
+    );
+    state.playing = true;
+    state.underrun_counter = Some(Arc::new(AtomicU64::new(0)));
+    let rate = state.device_rate as u64;
+    let queued = |state: &MixerState, ms: u64| state.buffered_frames.store(rate * ms / 1000, Ordering::Relaxed);
+    queued(&state, 250);
+    assert_eq!(rest_for(&state, true), Some(Duration::from_millis(125)));
+    // Half empty: filled up without a rest in between.
+    queued(&state, 125);
+    assert_eq!(rest_for(&state, true), None);
+    // A stream that has not arrived is asked for again soon, not at once.
+    assert_eq!(rest_for(&state, false), Some(Duration::from_millis(4)));
+    queued(&state, 250);
+    state.flush_ring.store(true, Ordering::Release);
+    assert_eq!(rest_for(&state, true), Some(Duration::from_millis(4)));
+    state.flush_ring.store(false, Ordering::Release);
+    state.playing = false;
+    assert_eq!(rest_for(&state, false), Some(Duration::from_millis(250)));
+    // Rendered for somebody who drains it as fast as it comes.
+    state.playing = true;
+    state.underrun_counter = None;
+    assert_eq!(rest_for(&state, true), Some(Duration::from_millis(4)));
 }

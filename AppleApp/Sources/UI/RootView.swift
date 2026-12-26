@@ -74,12 +74,18 @@ struct RootView: View {
         Task {
             try? await Task.sleep(for: .seconds(1))
             guard customize else { return appModel.offerAutomixModelsIfNeeded() }
-            guard let page = URL(string: "bitchord://settings/customize"), SettingsDeepLink.handle(page) else { return }
+            guard let page = URL(string: "bitchord://settings/customize"), SettingsDeepLink.handle(page) else {
+                return appModel.offerAutomixModelsIfNeeded()
+            }
             #if os(iOS)
+            offersModelsAfterSettings = true
             appModel.settingsPresented = true
             #endif
         }
     }
+
+    /// The welcome led to the Customize page: the offer comes once that is left.
+    @State private var offersModelsAfterSettings = false
 
     var body: some View {
         shell
@@ -118,6 +124,14 @@ struct RootView: View {
             if !onboardingPresented || !controller.queue.isEmpty {
                 onboardingDone = true
                 onboardingPresented = false
+            }
+        }
+        .onChange(of: appModel.settingsPresented) { _, shown in
+            guard !shown, offersModelsAfterSettings else { return }
+            offersModelsAfterSettings = false
+            Task {
+                try? await Task.sleep(for: .seconds(0.7))
+                appModel.offerAutomixModelsIfNeeded()
             }
         }
         .onChange(of: appModel.requestedTab) { _, requested in
@@ -226,6 +240,7 @@ struct RootView: View {
             Button("Later", role: .cancel) {}
         } message: { release in
             Text("BitChord \(release.identity.label) is available. Use the same signing team and bundle ID to keep your data.")
+                + Text(verbatim: updateChecker.sample == nil ? "" : "\n\n" + String(localized: "This is only a test."))
         }
         .sheet(item: $updateDetails) { release in UpdateSheet(release: release) }
         .modifier(RenewalPrompts(ready: onboardingDone && !onboardingPresented && whatsNew.entries.isEmpty))

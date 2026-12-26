@@ -87,7 +87,7 @@ struct ConnectDiscoveredDevice: Identifiable, Equatable, Sendable {
 
 /// Watches `_bitchord._tcp` on the local network.
 ///
-/// The browser runs for as long as the app does; the list it reports is the
+/// The browser runs while the list of devices is open; what it reports is the
 /// raw discovery feed, and `ConnectManager` merges it with paired devices and
 /// the live connection for the UI.
 final class ConnectBrowser: @unchecked Sendable {

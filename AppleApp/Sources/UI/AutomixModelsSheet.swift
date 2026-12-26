@@ -133,6 +133,7 @@ struct ModelDownloadRows: View {
 
 /// Word Timing: one switch, and the download it needs.
 struct WordTimingView: View {
+    @AppStorage(LyricModelFile.engineKey) private var neuralEngine = false
     @Binding var isOn: Bool
     let changed: () -> Void
 
@@ -166,6 +167,15 @@ struct WordTimingView: View {
             Section {
                 ModelDownloadRows(download: download, switchedOn: isOn) { withAnimation { isOn = false } }
             }
+            if isOn {
+                Section {
+                    Toggle("Use the Neural Engine", isOn: $neuralEngine)
+                } header: {
+                    Text("Experiment")
+                } footer: {
+                    Text("May keep the phone cooler. The first song waits up to a minute while iOS prepares the model, and it takes more memory. If words stop lighting, switch it off. Energy Use shows which way is lighter on your phone.")
+                }
+            }
         }
         .formStyle(.grouped)
         .navigationTitle("Word Timing")
@@ -174,9 +184,37 @@ struct WordTimingView: View {
             if on { download.start() } else { download.cancel() }
             changed()
         }
+        .onChange(of: neuralEngine) { _, _ in Task { await LyricListener.shared.reload() } }
         .task { await download.store.refresh() }
     }
 }
+
+#if os(iOS)
+/// The sheet is glass from iOS 26 on, down to its foot: a bar's own background
+/// there was a grey slab across it.
+private struct SheetFoot: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) { content } else { content.background(.bar) }
+    }
+}
+
+/// What scrolls under the buttons fades instead of ending at an edge.
+private struct SoftFoot: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) { content.scrollEdgeEffectStyle(.soft, for: .bottom) } else { content }
+    }
+}
+
+struct ProminentGlassButton: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.buttonStyle(.glassProminent).buttonBorderShape(.capsule)
+        } else {
+            content.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+        }
+    }
+}
+#endif
 
 /// The offer to download what Automix listens with, at first launch or when
 /// Automix is switched on without it.
@@ -253,8 +291,7 @@ struct AutomixModelsSheet: View {
             VStack(spacing: 14) {
                 progress
                 primaryButton
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
+                    .modifier(ProminentGlassButton())
                 secondaryButton
                     .buttonStyle(.borderless)
                     .frame(minHeight: 44)
@@ -265,8 +302,9 @@ struct AutomixModelsSheet: View {
             .padding(.top, 12)
             .padding(.bottom, 8)
             .frame(maxWidth: .infinity)
-            .background(.bar)
+            .modifier(SheetFoot())
         }
+        .modifier(SoftFoot())
         .presentationDetents([.fraction(0.85), .large])
         .presentationDragIndicator(.visible)
     }

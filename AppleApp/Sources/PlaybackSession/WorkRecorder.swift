@@ -4,8 +4,7 @@ import Observation
 /// Writes down which functions the processor's time goes to and where the
 /// screen stood still, for as long as the listener has it switched on.
 ///
-/// While the app is busy, every running thread is looked at for a second, twice
-/// a minute at most. And a few times a second somebody asks the main thread to
+/// Every running thread is looked at for a second, twice a minute at most. And a few times a second somebody asks the main thread to
 /// answer: when it does not in time, what it was doing is noted.
 @MainActor
 @Observable
@@ -62,7 +61,8 @@ final class WorkRecorder {
 
     /// Told every ten seconds how busy the app was.
     func note(load: Double, at place: EnergyMeter.Place) {
-        guard on, load > 0.3, !looking, Date().timeIntervalSince(lookedAt) > 25 else { return }
+        // Also a quiet time: what runs all the while music plays adds up.
+        guard on, load > 0.04, !looking, Date().timeIntervalSince(lookedAt) > 25 else { return }
         looking = true
         Task {
             let found = await Task.detached(priority: .utility) { hotSpots(times: 50, everyMs: 20, mainOnly: false) }.value

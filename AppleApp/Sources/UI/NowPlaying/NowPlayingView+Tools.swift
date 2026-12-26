@@ -3,7 +3,7 @@ import BitChordShared
 
 /// What can be opened over the player.
 enum PlayerSheet: String, Identifiable {
-    case karaoke, language, party, output, playOn, pipeline
+    case karaoke, language, party, output, playOn, pipeline, island
 
     var id: String { rawValue }
 }
@@ -22,7 +22,7 @@ extension NowPlayingView {
             // These have places of their own on the player.
             case .quality, .playingFrom, .bestPart: return false
             // About the words, so only beside them.
-            case .lyricsSource, .lyricsOffset, .shareLyrics: return pane == .lyrics
+            case .lyricsSource, .lyricsOffset, .redoTiming, .shareLyrics: return pane == .lyrics
             // About the song, and one row has room for only so many.
             case .musicVideo, .mixWithOthers, .audioPipeline, .speedPitch, .addToPlaylist, .radio, .songInfo: return pane != .lyrics
             default: return true
@@ -82,6 +82,11 @@ extension NowPlayingView {
                               act: { showLyricsSources = true })
         case .lyricsOffset:
             return PlayerTool(.lyricsOffset, enabled: hasLyrics, act: { showLyricsOffset = true })
+        case .redoTiming:
+            return controller.canRedoWordTiming ? PlayerTool(.redoTiming, enabled: hasLyrics) {
+                controller.redoWordTiming()
+                toast.show(String(localized: "Listening to this song again, closer this time"))
+            } : nil
         case .floatingLyrics: return floatingTool(hasLyrics: hasLyrics)
         case .islandLyrics: return islandTool(hasLyrics: hasLyrics)
         case .shareLyrics:
@@ -180,9 +185,9 @@ extension NowPlayingView {
 
     private func islandTool(hasLyrics: Bool) -> PlayerTool? {
         #if os(iOS)
-        let on = LyricActivityController.shared.on || LyricProgressTask.shared.on
+        let on = IslandLyrics.shared.style != .off
         return PlayerTool(.islandLyrics, on: on ? true : nil, enabled: on || hasLyrics, choices: AnyView(
-            IslandLyricsPicker().environment(controller).environment(toast)
+            IslandLyricsPicker { sheet = .island }.environment(controller).environment(toast)
         ))
         #else
         return nil
@@ -238,6 +243,12 @@ struct PlayerSheetContent: View {
             OutputDeviceSheet()
             #endif
         case .playOn: OutputPickerSheet()
+        case .island:
+            #if os(iOS)
+            IslandLyricsNote()
+            #else
+            EmptyView()
+            #endif
         case .pipeline:
             NavigationStack {
                 AudioPipelineSheet()

@@ -151,20 +151,20 @@ struct LyricStripView: View {
             if let backing = row.backingText {
                 ViewThatFits(in: .horizontal) {
                     VStack(alignment: .leading, spacing: LyricStripStyle.lineSpacing) {
-                        words(row.leadText, swept: sweeps ? row.leadSwept : nil, alpha: alpha)
+                        words(row.leadText, swept: sweeps ? row.leadSwept : nil, key: row.key, alpha: alpha)
                             .scaledFont(size: LyricStripStyle.fontSize, weight: .semibold, design: .rounded)
-                        words(backing, swept: sweeps ? row.backingSwept : nil, alpha: alpha,
+                        words(backing, swept: sweeps ? row.backingSwept : nil, key: row.backingKey, alpha: alpha,
                               unsung: LyricStripStyle.unsungAlpha / LyricStyle.backingAlpha)
                             .scaledFont(size: LyricStripStyle.backingFontSize, weight: .semibold, design: .rounded)
                             .opacity(LyricStyle.backingAlpha)
                     }
                     .fixedSize()
-                    words(row.leadText + " " + backing, swept: sweeps ? wholeSwept(row, backing: backing) : nil, alpha: alpha)
+                    words(row.leadText + " " + backing, swept: sweeps ? wholeSwept(row, backing: backing) : nil, key: row.key &* 31 &+ row.backingKey, alpha: alpha)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 let laid = setting.map { row.set(for: $0) } ?? row
-                words(laid.leadText, swept: sweeps ? laid.leadSwept : nil, alpha: alpha, broken: setting != nil)
+                words(laid.leadText, swept: sweeps ? laid.leadSwept : nil, key: laid.key, alpha: alpha, broken: setting != nil)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -185,11 +185,11 @@ struct LyricStripView: View {
     }
 
     @ViewBuilder
-    private func words(_ plain: String, swept: Text?, alpha: Double, unsung: Double = LyricStripStyle.unsungAlpha, broken: Bool = false) -> some View {
+    private func words(_ plain: String, swept: Text?, key: Int, alpha: Double, unsung: Double = LyricStripStyle.unsungAlpha, broken: Bool = false) -> some View {
         if let swept {
             // Under Reduce Motion the rise and the bloom are gone; the sweep stays,
             // for it is what says which word is being sung.
-            SweptLine(text: swept, clock: clock, offsetMs: offsetMs, look: LyricSweepLook(
+            SweptLine(text: swept, key: key, clock: clock, offsetMs: offsetMs, look: LyricSweepLook(
                 unsungAlpha: unsung, rise: reduceMotion ? 0 : LyricStripStyle.wordRise,
                 glowAlpha: reduceMotion ? 0 : LyricStripStyle.glowAlpha, glowRadius: LyricStripStyle.glowRadius,
                 feather: LyricStripStyle.wipeFeather, heldNoteMs: LyricStripStyle.heldNoteMs, shadow: 0.45

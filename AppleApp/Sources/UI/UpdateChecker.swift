@@ -17,6 +17,37 @@ import UIKit
     /// GitHub answered that nothing has been published yet.
     private(set) var nothingPublished = false
     var problem: String?
+    /// A made-up release, to see what an update looks like without one.
+    private(set) var sample: AppReleaseUpdate?
+    /// The version whose card was put away on Home.
+    private var hidden = UserDefaults.standard.string(forKey: "bitchord.hiddenUpdateCard")
+
+    /// What the card on Home tells of: it stays there until the update is made or
+    /// the card is put away, also when the question about it was answered "Later".
+    var waiting: AppReleaseUpdate? {
+        if let sample { return sample }
+        guard let latest, latest.id != hidden, comparison == .newer else { return nil }
+        return latest
+    }
+
+    func hideCard() {
+        guard sample == nil else { return sample = nil }
+        hidden = latest?.id
+        UserDefaults.standard.set(hidden, forKey: "bitchord.hiddenUpdateCard")
+    }
+
+    /// Everything an update brings up, for one that does not exist.
+    func showSample() {
+        let parts = currentIdentity.version.split(separator: ".").compactMap { Int($0) }
+        let next = parts.isEmpty ? "9.9.9" : "\(parts[0]).\((parts.count > 1 ? parts[1] : 0) + 1).0"
+        let made = AppReleaseUpdate(
+            identity: ReleaseIdentity(version: next, build: nil), releaseUrl: Self.releasesListURL,
+            notes: String(localized: "This is only a test. A real update has its notes here."), publishedAt: Date(),
+            download: nil, artifact: nil, revision: nil
+        )
+        sample = made
+        available = made
+    }
 
     /// Read per check, so a channel switch is honoured without a restart.
     var channel: UpdateChannel { UpdateChannel.current }
@@ -82,7 +113,7 @@ import UIKit
         return release
     }
     func dismiss() {
-        if let id = available?.id { UpdateAcknowledgementStore.record(id) }
+        if sample == nil, let id = available?.id { UpdateAcknowledgementStore.record(id) }
         available = nil
     }
     /// A channel switch re-answers the two questions the page shows, because

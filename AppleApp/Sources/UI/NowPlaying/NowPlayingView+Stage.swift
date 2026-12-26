@@ -332,7 +332,8 @@ extension NowPlayingView {
                 isPlaying: controller.isPlaying,
                 canvasActive: moves,
                 readabilityScrim: needsReadabilityScrim(width: side),
-                melted: !up
+                melted: !up,
+                opening: !landed
             )
             .modifier(NextArtworkWarmer(next: controller.upNextEntry, side: side))
             .frame(width: side, height: side)

@@ -81,7 +81,7 @@ enum AnalysisGovernorTests {
         try expect(budget.maxConcurrentJobs == 1, "LPM allows only 1 concurrent job")
         try expect(budget.inferenceThreads == 1, "LPM clamps to 1 thread")
         try expect(budget.taskPriority == .background, "LPM non-urgent runs at .background")
-        try expect(!budget.allowCoreMLAccelerator, "LPM disables the accelerator")
+        try expect(budget.allowCoreMLAccelerator, "LPM keeps the accelerator, which takes less energy")
         try expect(budget.allowSpeculativeLookahead == 0, "LPM pauses speculative work")
         try expect(budget.reason == "Low Power Mode", "LPM reason")
     }
@@ -91,7 +91,7 @@ enum AnalysisGovernorTests {
         let budget = AnalysisResourcePolicy.budget(for: snapshot(thermalState: .critical))
         try expect(budget.maxConcurrentJobs == 1, "critical thermal allows only 1 job")
         try expect(budget.inferenceThreads == 1, "critical thermal clamps to 1 thread")
-        try expect(!budget.allowCoreMLAccelerator, "critical thermal disables accelerator")
+        try expect(budget.allowCoreMLAccelerator, "critical thermal keeps the accelerator")
         try expect(budget.allowSpeculativeLookahead == 0, "critical thermal pauses speculative")
         try expect(budget.reason == "Critical thermal", "critical thermal reason")
     }
@@ -101,7 +101,7 @@ enum AnalysisGovernorTests {
         let budget = AnalysisResourcePolicy.budget(for: snapshot(thermalState: .serious))
         try expect(budget.maxConcurrentJobs == 1, "serious thermal allows only 1 job")
         try expect(budget.inferenceThreads == 1, "serious thermal clamps to 1 thread")
-        try expect(!budget.allowCoreMLAccelerator, "serious thermal disables accelerator")
+        try expect(budget.allowCoreMLAccelerator, "serious thermal keeps the accelerator")
         try expect(budget.allowSpeculativeLookahead == 0, "serious thermal pauses speculative")
     }
 
@@ -150,7 +150,7 @@ enum AnalysisGovernorTests {
             isNextTrackAnalysed: false
         ))
         try expect(budget.inferenceThreads == 1, "urgent under LPM still 1 thread")
-        try expect(!budget.allowCoreMLAccelerator, "urgent under LPM still no accelerator")
+        try expect(budget.allowCoreMLAccelerator, "urgent under LPM keeps the accelerator")
         try expect(budget.allowSpeculativeLookahead == 0, "urgent under LPM still no speculative")
         // Urgent under LPM runs at .utility (not .background), because the
         // transition is imminent and the work is not speculative.

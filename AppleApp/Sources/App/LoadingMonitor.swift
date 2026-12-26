@@ -14,7 +14,13 @@ final class LoadingMonitor: @unchecked Sendable {
         timer.setEventHandler { [weak self] in self?.sample() }
         timer.resume()
     }
-    func setActive(_ value: Bool) { lock.lock(); active = value; lock.unlock() }
+    /// Asleep while the app is away: there is no screen to hold up.
+    func setActive(_ value: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        guard value != active else { return }
+        active = value
+        if value { timer.resume() } else { timer.suspend() }
+    }
     private func sample() {
         lock.lock()
         guard active, !outstanding else { lock.unlock(); return }

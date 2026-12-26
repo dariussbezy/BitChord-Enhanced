@@ -86,11 +86,26 @@ enum ModelWork {
     static var lyricSeconds: Double { lyrics.value }
     static var songSeconds: Double { songs.value }
 
-    static func timing<T>(lyric: Bool = false, _ work: () throws -> T) rethrows -> T {
+    static func timing<T>(lyric: Bool = false, gently: Bool = false, _ work: () throws -> T) rethrows -> T {
         let began = ProcessInfo.processInfo.systemUptime
-        defer { (lyric ? lyrics : songs).add(ProcessInfo.processInfo.systemUptime - began) }
+        defer {
+            let took = ProcessInfo.processInfo.systemUptime - began
+            (lyric ? lyrics : songs).add(took)
+            if lyric { runs.add(String(format: gently ? "%.1f calm" : "%.1f", took)) }
+        }
         return try work()
     }
+
+    /// How long the latest pieces of a song took to hear, and the model to open.
+    private final class Runs: @unchecked Sendable {
+        private let lock = NSLock()
+        private var kept: [String] = []
+        func add(_ run: String) { lock.withLock { kept = Array((kept + [run]).suffix(40)) } }
+        var all: [String] { lock.withLock { kept } }
+    }
+    private static let runs = Runs()
+    static var lyricRuns: [String] { runs.all }
+    static func loaded(in seconds: Double) { runs.add(String(format: "opened %.1f", seconds)) }
 
     static func awaiting<T>(_ work: () async -> T) async -> T {
         let began = ProcessInfo.processInfo.systemUptime

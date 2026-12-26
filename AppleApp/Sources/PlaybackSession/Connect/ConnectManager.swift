@@ -118,25 +118,32 @@ final class ConnectManager {
 
     // MARK: Lifecycle
 
-    /// Binds the manager to the app's playback controller and starts discovery.
+    /// Binds the manager to the app's playback controller.
     /// Called once, from `PlaybackController.init`.
     func attach(controller: PlaybackController) {
         guard self.controller == nil else { return }
         self.controller = controller
-        startBrowser()
         if isDiscoverable { startListener() }
-        startStateTimer()
     }
 
     // MARK: Discovery
 
-    private func startBrowser() {
+    /// Looks for devices nearby for as long as somebody has the list open.
+    /// Looking keeps the phone's network radio awake; it used to go on for as
+    /// long as the app ran, with the screen off too.
+    func startBrowsing() {
+        guard browser == nil else { return }
         let browser = ConnectBrowser()
         browser.onDevicesChanged = { [weak self] devices in
-            Task { @MainActor in self?.mergeDiscovered(devices) }
+            Task { @MainActor in if self?.browser != nil { self?.mergeDiscovered(devices) } }
         }
         browser.start()
         self.browser = browser
+    }
+
+    func stopBrowsing() {
+        browser?.stop()
+        browser = nil
     }
 
     private func mergeDiscovered(_ devices: [ConnectDiscoveredDevice]) {
@@ -353,6 +360,7 @@ final class ConnectManager {
         newLink.onClosed = { [weak self] reason in
             Task { @MainActor in self?.didDisconnect(reason: reason) }
         }
+        startStateTimer()
         newLink.startReading()
         newLink.send(ConnectDeviceInfo(name: ConnectIdentity.name))
         pushQueue()
@@ -364,6 +372,7 @@ final class ConnectManager {
         guard link != nil || connectedDevice != nil else { return }
         link = nil
         busy.set(false)
+        stopStateTimer()
         connectedDevice = nil
         remoteState = nil
         remoteQueue = nil
@@ -382,6 +391,7 @@ final class ConnectManager {
         link?.close(reason: "bye")
         link = nil
         busy.set(false)
+        stopStateTimer()
         connectedDevice = nil
         remoteState = nil
         remoteQueue = nil
@@ -631,6 +641,11 @@ final class ConnectManager {
             Task { @MainActor in self?.pushStateIfNeeded() }
         }
         stateTimer?.tolerance = 0.2
+    }
+
+    private func stopStateTimer() {
+        stateTimer?.invalidate()
+        stateTimer = nil
     }
 
     /// The speaker pushes State every second and Queue when it changes, so the

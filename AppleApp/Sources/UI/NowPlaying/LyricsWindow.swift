@@ -193,6 +193,7 @@ private final class LyricsWindowStage: NSObject {
 
     /// The last moment at which iOS lets an app open its window itself.
     @objc private func leaving() {
+        catchUp()
         guard UserDefaults.standard.bool(forKey: Self.byHandKey), !active, vacant, player.isPlaying,
               frames > 1, let pip, pip.isPictureInPicturePossible else { return }
         pip.startPictureInPicture()
@@ -260,12 +261,24 @@ private final class LyricsWindowStage: NSObject {
         if let last, turn == nil, lost || frames < 2 || (active && CACurrentMediaTime() - lastAt > 2) { show(last) }
     }
 
+    /// The line of this moment, on the window about to be shown.
+    private func catchUp() {
+        guard pip != nil, !active, player.current != nil else { return }
+        reader.read(player.lyrics)
+        let sung = reader.sung(by: player)
+        guard let song = player.current else { return }
+        var face = Face(song: song.id)
+        face.line = reader.timed ? sung.line ?? "♪" : song.title
+        face.next = reader.timed ? sung.next ?? "" : song.artist
+        if face != shown?.face { change(to: face) }
+    }
+
     private func follow() {
         guard let song = player.current else { return }
         loadBackdrop(song)
         reader.read(player.lyrics)
         var face = Face(song: song.id)
-        if reader.timed {
+        if reader.timed, reader.naming(song.id, by: player) == nil {
             let sung = reader.sung(by: player)
             face.line = sung.line ?? "♪"
             face.next = sung.next ?? ""
@@ -273,6 +286,9 @@ private final class LyricsWindowStage: NSObject {
             face.line = song.title
             face.next = song.artist
         }
+        // With BitChord itself on screen nobody sees the window: it is brought up
+        // to date as the app is left.
+        if !active, frames > 2, shown != nil, UIApplication.shared.applicationState == .active { return }
         if face != shown?.face { change(to: face) }
         // A line due before the next tick is not left waiting for it.
         soon?.cancel()

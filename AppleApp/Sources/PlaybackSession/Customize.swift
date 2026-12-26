@@ -28,7 +28,7 @@ enum PlayerFeature: String, CaseIterable, Identifiable {
     case audioOutput, playOn, airPlay, mixWithOthers
     case quality, playingFrom, audioPipeline
     case automix, automixOverview, speedPitch
-    case lyricsSource, lyricsOffset, floatingLyrics, islandLyrics, shareLyrics
+    case lyricsSource, lyricsOffset, redoTiming, floatingLyrics, islandLyrics, shareLyrics
     case sleepTimer, bestPart
     case rating, changeQuality
     case playNext, addToQueue, radio, addToPlaylist, download, removeFromCache
@@ -53,7 +53,7 @@ enum PlayerFeature: String, CaseIterable, Identifiable {
 
     var group: Group {
         switch self {
-        case .translate, .romanize, .lyricsSource, .lyricsOffset, .floatingLyrics, .islandLyrics, .shareLyrics: .lyrics
+        case .translate, .romanize, .lyricsSource, .lyricsOffset, .redoTiming, .floatingLyrics, .islandLyrics, .shareLyrics: .lyrics
         case .karaoke, .audioOutput, .playOn, .airPlay, .mixWithOthers, .quality, .audioPipeline, .automix,
              .automixOverview, .speedPitch, .changeQuality: .sound
         case .musicVideo, .listenTogether, .playingFrom, .sleepTimer, .bestPart: .more
@@ -81,6 +81,7 @@ enum PlayerFeature: String, CaseIterable, Identifiable {
         case .speedPitch: String(localized: "Speed & Pitch")
         case .lyricsSource: String(localized: "Lyrics Source")
         case .lyricsOffset: String(localized: "Lyrics Timing")
+        case .redoTiming: String(localized: "Redo Word Timing")
         case .floatingLyrics: String(localized: "Floating Lyrics")
         case .islandLyrics: String(localized: "Dynamic Island Lyrics")
         case .shareLyrics: String(localized: "Share Lyrics")
@@ -112,6 +113,7 @@ enum PlayerFeature: String, CaseIterable, Identifiable {
         case .quality: String(localized: "Lossless, Dolby Atmos or the codec, between the times")
         case .playingFrom: String(localized: "The playlist or the source, over the cover")
         case .bestPart: String(localized: "Jumps to the most replayed moment")
+        case .redoTiming: String(localized: "When words light at the wrong time: hears the song again, closer")
         default: nil
         }
     }
@@ -135,6 +137,7 @@ enum PlayerFeature: String, CaseIterable, Identifiable {
         case .speedPitch: "gauge.with.needle"
         case .lyricsSource: "text.badge.checkmark"
         case .lyricsOffset: "stopwatch"
+        case .redoTiming: "arrow.clockwise"
         case .floatingLyrics: "pip"
         case .islandLyrics: "platter.filled.top.iphone"
         case .shareLyrics: "quote.bubble"

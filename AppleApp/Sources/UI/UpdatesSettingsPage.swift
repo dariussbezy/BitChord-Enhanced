@@ -42,6 +42,9 @@ struct UpdatesSettingsPage: View {
                     }
                 }
                 .disabled(checker.checking)
+                Button("Show a Test Update") { checker.showSample() }
+            } footer: {
+                Text("BitChord looks for an update when it opens, asks, and leaves a card on Home. Installing it is up to you, with your signing app. The test shows all of that for an update that does not exist.")
             }
             #if os(iOS)
             RenewalSection()

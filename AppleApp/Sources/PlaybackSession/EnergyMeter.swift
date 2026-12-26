@@ -329,6 +329,8 @@ final class EnergyMeter {
         }
         let words = samples.reduce(0) { $0 + $1.words }, songs = samples.reduce(0) { $0 + $1.songs }
         out.append(String(format: "models ran: words %.0f s, songs %.0f s", words, songs))
+        out.append("words are timed on the \(LyricModelFile.onNeuralEngine ? "neural engine" : "processor"), seconds a piece: "
+            + (ModelWork.lyricRuns.isEmpty ? "-" : ModelWork.lyricRuns.joined(separator: ", ")))
         out.append(contentsOf: Self.systemCount)
         out.append("")
         out.append(contentsOf: WorkRecorder.shared.report)

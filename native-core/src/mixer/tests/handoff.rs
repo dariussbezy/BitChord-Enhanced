@@ -851,6 +851,7 @@ fn outgoing_eof_does_not_finish_an_incoming_fade_early() {
         pipeline_tail_frames: 0,
         output_generation: 0,
         queue_target_ms: 250,
+        rendered_chunks: 0,
         underrun_counter: None,
         observed_underruns: 0,
         nerd: Arc::new(Mutex::new(NerdSnapshot::default())),

@@ -110,6 +110,16 @@ impl HeardClock {
         self.read_at(buffered_frames, Instant::now())
     }
 
+    /// Where the song is at the ring's far end, whatever the device still holds.
+    /// None while it waits for a first sound.
+    pub fn leaving_ring(&self, buffered_frames: u64) -> Option<f64> {
+        let anchor = self.lock();
+        if anchor.held || anchor.sample_rate <= 0.0 {
+            return None;
+        }
+        Some((anchor.end - buffered_frames as f64 / anchor.sample_rate * anchor.rate).max(0.0))
+    }
+
     fn read_at(&self, buffered_frames: u64, now: Instant) -> f64 {
         let mut anchor = self.lock();
         if anchor.held || anchor.sample_rate <= 0.0 {
@@ -149,6 +159,17 @@ mod tests {
         // 250 ms queued, 40 ms of device, 10 ms of buffer.
         near(clock.read_at(12_000, now), 9.70);
         near(clock.read_at(12_000, now + Duration::from_millis(5)), 9.705);
+    }
+
+    #[test]
+    fn what_left_the_ring_is_counted_on_between_two_fillings() {
+        let clock = HeardClock::new();
+        assert_eq!(clock.leaving_ring(0), None);
+        clock.publish(10.0, 1.0, RATE);
+        near(clock.leaving_ring(12_000).unwrap(), 9.75);
+        near(clock.leaving_ring(6_000).unwrap(), 9.875);
+        clock.jump(3.0);
+        assert_eq!(clock.leaving_ring(6_000), None);
     }
 
     #[test]

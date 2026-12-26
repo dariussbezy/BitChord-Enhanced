@@ -15,19 +15,49 @@ actor LyricListener {
 
     /// What the model takes: 30 s at 16 kHz, and what the last frame looks past
     /// its end.
-    private static let rate = 16_000
     private static let window = 480_080
-    /// Heard at both ends of a window and thrown away: the model hears the
-    /// edges poorly.
-    private static let context = 2
-    static let step = 26
-    private static let framesPerSecond = 50
-    static let frameMs = 20.0
+
+    /// How a song is listened to: played to the model as it is, or a quarter
+    /// faster. Singing is slow next to the speech the model knows, and a fifth
+    /// less of it to hear is a fifth less work. Over the same songs the words
+    /// fell as close either way; at half as fast again they no longer did.
+    struct Ear: Sendable, Hashable {
+        let speed: Double
+        /// The seconds of the song one window is for.
+        let step: Int
+        /// Heard at both ends of a window and thrown away: the model hears the
+        /// edges poorly.
+        let context: Double
+
+        static let quick = Ear(speed: 1.25, step: 32, context: 2.75)
+        /// For a song whose words came out wrong the first time.
+        static let close = Ear(speed: 1, step: 26, context: 2)
+
+        /// Read at this and taken for 16 kHz, the song runs at `speed`.
+        var rate: Int { Int((16_000 / speed).rounded()) }
+        var framesPerSecond: Int { Int((50 / speed).rounded()) }
+        var frameMs: Double { 20 * speed }
+        var skipped: Int { Int((context * Double(framesPerSecond)).rounded()) }
+
+        func window(at start: Double, of seconds: Int) -> Int {
+            min((seconds + step - 1) / step - 1, max(0, Int(start) / step))
+        }
+
+        func frames(in window: Int, of seconds: Int) -> Int {
+            min(step, seconds - window * step) * framesPerSecond
+        }
+
+        /// Where the audio for the seconds from `second` on begins.
+        func opening(of second: Int) -> Double { Double(second) - context }
+    }
+
+    static let step = Ear.quick.step
 
     struct Hearing: Sendable {
         /// Little-endian `f32`, a row per frame.
         var values: Data
         var columns: Int
+        var frameMs: Double
     }
 
     private var model: MLModel?
@@ -68,14 +98,19 @@ actor LyricListener {
         if Self.hot, await !Self.playerShown() { return }
         guard load() != nil else { return }
         scheduleRelease()
-        let window = Self.window(at: start, of: seconds)
+        let ear = Ear.quick
+        let window = ear.window(at: start, of: seconds)
         if let opening, opening.song == song, opening.window == window { return }
+        // Heard when the song last played.
+        recall(song, seconds: seconds, ear: ear)
+        guard !heard.contains(where: { $0.song == song && $0.seconds == seconds && $0.ear == ear && $0.parts[window] != nil })
+        else { return }
         opening?.heard.cancel()
         let made = Opening(
-            song: song, window: window, frames: Self.frames(in: window, of: seconds),
+            song: song, window: window, frames: ear.frames(in: window, of: seconds),
             heard: Task {
                 guard let audio = await self.audio(
-                    from: window * Self.step - Self.context, durationSeconds: durationSeconds, decode: decode
+                    from: ear.opening(of: window * ear.step), durationSeconds: durationSeconds, ear: ear, decode: decode
                 ), !Task.isCancelled, await AppInFront.shared.now else { return nil }
                 return self.logits(audio)
             }
@@ -86,14 +121,6 @@ actor LyricListener {
             try? await Task.sleep(for: .seconds(30))
             if self.opening?.id == made.id { self.opening = nil }
         }
-    }
-
-    private static func window(at start: Double, of seconds: Int) -> Int {
-        min((seconds + step - 1) / step - 1, max(0, Int(start) / step))
-    }
-
-    private static func frames(in window: Int, of seconds: Int) -> Int {
-        min(step, seconds - window * step) * framesPerSecond
     }
 
     /// Hears the whole song, beginning where the listener is. Nil when it could
@@ -113,6 +140,9 @@ actor LyricListener {
     /// With `whole`, for a lyric that says nothing about when, the song has to be
     /// heard from its beginning up to the listener before any of it can be told,
     /// so it is, as fast as it goes.
+    ///
+    /// `silent` says of a stretch that the lyric has nothing near it: it is taken
+    /// for an instrumental without being heard.
     func hear(
         _ columns: [[Int]],
         song: String? = nil,
@@ -120,17 +150,21 @@ actor LyricListener {
         from start: Double = 0,
         whole: Bool = false,
         soon: Bool,
+        ear: Ear = .quick,
+        silent: @Sendable (Range<Int>) -> Bool = { _ in false },
         decode: @escaping LyricsAudioAligner.Decode,
         playhead: LyricsAudioAligner.Playhead? = nil,
         soFar: @Sendable (Hearing, _ seconds: Range<Int>) async -> Void = { _, _ in }
     ) async -> Hearing? {
         let seconds = Int(durationSeconds.rounded(.up))
-        let count = (seconds + Self.step - 1) / Self.step
+        let step = ear.step
+        let count = (seconds + step - 1) / step
         guard count > 0 else { return nil }
-        var first = whole ? 0 : Self.window(at: start, of: seconds)
+        if let song { recall(song, seconds: seconds, ear: ear) }
+        var first = whole ? 0 : ear.window(at: start, of: seconds)
         // Begun a moment ago, before the lyric came: one window back still
         // covers the line being sung as the next begins.
-        if let opening, opening.song == song, opening.window == first - 1 { first -= 1 }
+        if ear == .quick, let opening, opening.song == song, opening.window == first - 1 { first -= 1 }
         var queue = Array(first..<count) + Array(0..<first)
         var parts = [Data?](repeating: nil, count: count)
         // The seconds of the song that `soFar` was given.
@@ -143,12 +177,15 @@ actor LyricListener {
         // The next window is read while this one is heard.
         var reading: (window: Int, task: Task<[Float]?, Never>)?
         defer { reading?.task.cancel() }
+        // A window that could not be read or heard is tried again: one that
+        // failed used to end the words for the rest of the song.
+        var failures = 0
         while !queue.isEmpty {
             guard await Self.inFront() else { return nil }
             let now = await playhead?() ?? start
-            let here = Self.window(at: now, of: seconds)
+            let here = ear.window(at: now, of: seconds)
             // The window before, when it is heard already, costs nothing to keep.
-            let kept = queue[0] == here - 1 && !needsAudio(queue[0], columns: columns, song: song, seconds: seconds)
+            let kept = queue[0] == here - 1 && !needsAudio(queue[0], columns: columns, song: song, seconds: seconds, ear: ear)
             if !whole, here != queue[0], !kept, queue.contains(here) {
                 let left = queue.sorted()
                 queue = left.filter { $0 >= here } + left.filter { $0 < here }
@@ -159,30 +196,35 @@ actor LyricListener {
                 var low = here, high = here
                 while low > 0, parts[low - 1] != nil { low -= 1 }
                 while high + 1 < count, parts[high + 1] != nil { high += 1 }
-                let known = low * Self.step..<min(seconds, (high + 1) * Self.step)
+                let known = low * step..<min(seconds, (high + 1) * step)
                 if known != given {
                     given = known
                     first = low
                     let heard = parts[low...high].reduce(into: Data()) { $0.append($1 ?? Data()) }
-                    await soFar(Hearing(values: heard, columns: columns.count), known)
+                    await soFar(Hearing(values: heard, columns: columns.count, frameMs: ear.frameMs), known)
                     continue
                 }
             }
-            if !whole, playhead != nil, !served(now), Int(now) - here * Self.step >= 6,
-               seconds - Int(now) > 8, needsAudio(here, columns: columns, song: song, seconds: seconds) {
+            if !whole, playhead != nil, !served(now), Int(now) - here * step >= 6, failures == 0,
+               seconds - Int(now) > 8, !silent(max(0, Int(now) - 3)..<min(seconds, Int(now) - 3 + step)), needsAudio(here, columns: columns, song: song, seconds: seconds, ear: ear) {
                 let from = Int(now) - 3
-                let frames = min(Self.step, seconds - from) * Self.framesPerSecond
-                guard let audio = await self.audio(from: from - Self.context, durationSeconds: durationSeconds, decode: decode),
-                      let part = await listened(audio, columns: columns, frames: frames, soon: true, gently: false)
-                else { return nil }
-                given = from..<min(seconds, from + Self.step)
-                await soFar(Hearing(values: part, columns: columns.count), given)
+                let frames = min(step, seconds - from) * ear.framesPerSecond
+                guard let audio = await self.audio(from: ear.opening(of: from), durationSeconds: durationSeconds, ear: ear, decode: decode),
+                      let part = await listened(audio, columns: columns, frames: frames, ear: ear, soon: true, gently: false)
+                else {
+                    if Task.isCancelled { return nil }
+                    failures += 1
+                    continue
+                }
+                given = from..<min(seconds, from + step)
+                await soFar(Hearing(values: part, columns: columns.count, frameMs: ear.frameMs), given)
                 continue
             }
             // A warm phone stays one window ahead of the song and no more: the
             // work is spread over the time it plays, and what is skipped is
             // never heard at all.
-            if playhead != nil, Self.warm, queue[0] > here + 1 || queue[0] > here && now + 20 < Double(given.upperBound) {
+            let left = Double(given.upperBound) - now
+            if playhead != nil, Self.warm, queue[0] > here + 1 || queue[0] > here && left > 24 {
                 try? await Task.sleep(for: .seconds(2))
                 continue
             }
@@ -193,37 +235,64 @@ actor LyricListener {
                 continue
             }
             let window = queue.removeFirst()
+            let range = window * step..<min(seconds, (window + 1) * step)
             var current: Task<[Float]?, Never>?
             if let reading, reading.window == window { current = reading.task } else { reading?.task.cancel() }
             reading = nil
-            if let next = queue.first, needsAudio(next, columns: columns, song: song, seconds: seconds) {
+            if let next = queue.first, !silent(next * step..<min(seconds, (next + 1) * step)), needsAudio(next, columns: columns, song: song, seconds: seconds, ear: ear) {
                 let before = current
                 reading = (next, Task {
                     _ = await before?.value
                     return await self.audio(
-                        from: next * Self.step - Self.context, durationSeconds: durationSeconds, decode: decode
+                        from: ear.opening(of: next * step), durationSeconds: durationSeconds, ear: ear, decode: decode
                     )
                 })
             }
-            guard let part = await part(
-                window, columns: columns, song: song, durationSeconds: durationSeconds, soon: soon,
-                gently: playhead == nil || served(now), decode: decode, reading: current
-            ) else { return nil }
+            let made: Data?
+            if silent(range) {
+                current?.cancel()
+                made = Self.silence(range.count * ear.framesPerSecond, columns: columns.count)
+            } else {
+                made = await part(
+                    window, columns: columns, song: song, durationSeconds: durationSeconds, ear: ear, soon: soon,
+                    // Not in the slow lane with the words about to run out.
+                    gently: playhead == nil || served(now) && left > 12, decode: decode, reading: current
+                )
+            }
+            guard let part = made else {
+                failures += 1
+                guard !Task.isCancelled, failures <= 6 else { return nil }
+                PlaybackDebugLog.shared.record("lyrics: a part of the song was not heard, trying again")
+                queue.insert(window, at: 0)
+                try? await Task.sleep(for: .seconds(Double(failures) * 2))
+                continue
+            }
+            failures = 0
             parts[window] = part
             guard window >= first, !queue.isEmpty, parts[first...window].allSatisfy({ $0 != nil }) else { continue }
-            let reached = min(seconds, (window + 1) * Self.step)
+            let reached = range.upperBound
             let position = await playhead?() ?? start
             // Not less than was given already, nor what ends before the listener.
             if reached > given.upperBound || !served(position), Double(reached) > position,
-               given.isEmpty || position + Double(Self.step) > Double(given.upperBound) {
-                given = first * Self.step..<reached
+               given.isEmpty || position + Double(step) > Double(given.upperBound) {
+                given = first * step..<reached
                 await soFar(
-                    Hearing(values: parts[first...window].reduce(into: Data()) { $0.append($1 ?? Data()) }, columns: columns.count),
-                    first * Self.step..<reached
+                    Hearing(values: parts[first...window].reduce(into: Data()) { $0.append($1 ?? Data()) },
+                            columns: columns.count, frameMs: ear.frameMs),
+                    given
                 )
             }
         }
-        return Hearing(values: parts.reduce(into: Data()) { $0.append($1 ?? Data()) }, columns: columns.count)
+        return Hearing(
+            values: parts.reduce(into: Data()) { $0.append($1 ?? Data()) }, columns: columns.count, frameMs: ear.frameMs
+        )
+    }
+
+    /// Rows that say nobody sings: the first column is the model's own silence.
+    private static func silence(_ frames: Int, columns: Int) -> Data {
+        var out = [Float](repeating: -20, count: frames * columns)
+        for frame in 0..<frames where columns > 0 { out[frame * columns] = 0 }
+        return out.withUnsafeBufferPointer { Data(buffer: $0) }
     }
 
     /// Waits while iOS has the app in the background, where the song is not
@@ -261,9 +330,11 @@ actor LyricListener {
         _ columns: [[Int]], song: String?, window: Int, durationSeconds: Double, soon: Bool, gently: Bool = false,
         decode: @escaping LyricsAudioAligner.Decode
     ) async -> Hearing? {
-        await part(
-            window, columns: columns, song: song, durationSeconds: durationSeconds, soon: soon, gently: gently, decode: decode
-        ).map { Hearing(values: $0, columns: columns.count) }
+        let ear = Ear.quick
+        if let song { recall(song, seconds: Int(durationSeconds.rounded(.up)), ear: ear) }
+        return await part(
+            window, columns: columns, song: song, durationSeconds: durationSeconds, ear: ear, soon: soon, gently: gently, decode: decode
+        ).map { Hearing(values: $0, columns: columns.count, frameMs: ear.frameMs) }
     }
 
     /// What has been heard of a few songs, so that no part of one is heard
@@ -273,13 +344,38 @@ actor LyricListener {
     private struct Heard {
         let song: String
         let seconds: Int
+        let ear: Ear
         let columns: [[Int]]
         var parts: [Int: Data] = [:]
     }
     private var heard: [Heard] = []
 
-    private func known(_ window: Int, columns: [[Int]], song: String?, seconds: Int) -> Data? {
-        for entry in heard where entry.song == song && entry.seconds == seconds {
+    /// Takes up what was heard of a song when it last played, from disk.
+    private func recall(_ song: String, seconds: Int, ear: Ear) {
+        guard !heard.contains(where: { $0.song == song && $0.seconds == seconds && $0.ear == ear }) else { return }
+        let kept = LyricHearingStore.read(song: song, seconds: seconds, ear: ear)
+        for (columns, parts) in kept {
+            heard.append(Heard(song: song, seconds: seconds, ear: ear, columns: columns, parts: parts))
+        }
+        if kept.isEmpty { return }
+        trimHeard()
+        PlaybackDebugLog.shared.record("lyrics: \(kept.reduce(0) { $0 + $1.parts.count }) parts of the song known from before", about: song)
+    }
+
+    /// The song is to be listened to afresh.
+    func forget(_ song: String) {
+        heard.removeAll { $0.song == song }
+        if opening?.song == song {
+            opening?.heard.cancel()
+            opening = nil
+        }
+        LyricHearingStore.remove(song: song)
+    }
+
+    private func trimHeard() { if heard.count > 4 { heard.removeFirst(heard.count - 4) } }
+
+    private func known(_ window: Int, columns: [[Int]], song: String?, seconds: Int, ear: Ear) -> Data? {
+        for entry in heard where entry.song == song && entry.seconds == seconds && entry.ear == ear {
             guard let part = entry.parts[window], let found = Self.choose(columns, from: part, of: entry.columns) else { continue }
             return found
         }
@@ -314,77 +410,78 @@ actor LyricListener {
         }
     }
 
-    private func remember(_ part: Data, window: Int, columns: [[Int]], song: String?, seconds: Int) {
+    private func remember(_ part: Data, window: Int, columns: [[Int]], song: String?, seconds: Int, ear: Ear) {
         guard let song else { return }
-        var entry = Heard(song: song, seconds: seconds, columns: columns)
-        if let at = heard.firstIndex(where: { $0.song == song && $0.seconds == seconds && $0.columns == columns }) {
+        var entry = Heard(song: song, seconds: seconds, ear: ear, columns: columns)
+        if let at = heard.firstIndex(where: { $0.song == song && $0.seconds == seconds && $0.ear == ear && $0.columns == columns }) {
             entry = heard.remove(at: at)
         }
         entry.parts[window] = part
         heard.append(entry)
-        if heard.count > 3 { heard.removeFirst() }
+        trimHeard()
+        LyricHearingStore.write(part, window: window, columns: columns, song: song, seconds: seconds, ear: ear)
     }
 
-    private func needsAudio(_ window: Int, columns: [[Int]], song: String?, seconds: Int) -> Bool {
-        if let opening, opening.song == song, opening.window == window { return false }
-        return known(window, columns: columns, song: song, seconds: seconds) == nil
+    private func needsAudio(_ window: Int, columns: [[Int]], song: String?, seconds: Int, ear: Ear) -> Bool {
+        if ear == .quick, let opening, opening.song == song, opening.window == window { return false }
+        return known(window, columns: columns, song: song, seconds: seconds, ear: ear) == nil
     }
 
     /// One window's rows: from what is known, from what was begun before the
     /// lyric came, or heard now.
     private func part(
-        _ window: Int, columns: [[Int]], song: String?, durationSeconds: Double, soon: Bool, gently: Bool,
+        _ window: Int, columns: [[Int]], song: String?, durationSeconds: Double, ear: Ear, soon: Bool, gently: Bool,
         decode: @escaping LyricsAudioAligner.Decode, reading: Task<[Float]?, Never>? = nil
     ) async -> Data? {
         let seconds = Int(durationSeconds.rounded(.up))
-        let frames = Self.frames(in: window, of: seconds)
+        let frames = ear.frames(in: window, of: seconds)
         guard frames > 0 else { return nil }
-        if let part = known(window, columns: columns, song: song, seconds: seconds) { return part }
+        if let part = known(window, columns: columns, song: song, seconds: seconds, ear: ear) { return part }
         let wide = song == nil ? columns : widened(columns)
-        if let opening, opening.song == song, opening.window == window, opening.frames == frames {
+        if ear == .quick, let opening, opening.song == song, opening.window == window, opening.frames == frames {
             let made = await opening.heard.value
             if self.opening?.id == opening.id { self.opening = nil }
             if Task.isCancelled, made == nil { return nil }
-            if let made, let part = Self.pick(wide, from: made, frames: frames) {
-                remember(part, window: window, columns: wide, song: song, seconds: seconds)
+            if let made, let part = Self.pick(wide, from: made, frames: frames, ear: ear) {
+                remember(part, window: window, columns: wide, song: song, seconds: seconds, ear: ear)
                 return Task.isCancelled ? nil : Self.choose(columns, from: part, of: wide)
             }
         }
         let reading = reading ?? Task {
-            await self.audio(from: window * Self.step - Self.context, durationSeconds: durationSeconds, decode: decode)
+            await self.audio(from: ear.opening(of: window * ear.step), durationSeconds: durationSeconds, ear: ear, decode: decode)
         }
         guard let audio = await withTaskCancellationHandler(
             operation: { await reading.value }, onCancel: { reading.cancel() }
         ), !Task.isCancelled else { return nil }
-        guard let part = await listened(audio, columns: wide, frames: frames, soon: soon, gently: gently) else { return nil }
-        remember(part, window: window, columns: wide, song: song, seconds: seconds)
+        guard let part = await listened(audio, columns: wide, frames: frames, ear: ear, soon: soon, gently: gently) else { return nil }
+        remember(part, window: window, columns: wide, song: song, seconds: seconds, ear: ear)
         return Task.isCancelled ? nil : Self.choose(columns, from: part, of: wide)
     }
 
-    private func listened(_ audio: [Float], columns: [[Int]], frames: Int, soon: Bool, gently: Bool) async -> Data? {
+    private func listened(_ audio: [Float], columns: [[Int]], frames: Int, ear: Ear, soon: Bool, gently: Bool) async -> Data? {
         guard await Self.inFront() else { return nil }
         // A second's work for a lyric being read now: it does not queue behind
         // the minute a transition can take to plan.
         let turn = UUID()
         if soon { await AnalysisTurns.shared.hurry(turn) }
         return await AnalysisTurns.take(id: turn) {
-            await Task.isCancelled ? nil : self.predict(audio, columns: columns, frames: frames, gently: gently)
+            await Task.isCancelled ? nil : self.predict(audio, columns: columns, frames: frames, ear: ear, gently: gently)
         }
     }
 
     /// A window of the song, silent where it runs past either end. A song still
     /// arriving is waited for.
     private func audio(
-        from start: Int, durationSeconds: Double, decode: @escaping LyricsAudioAligner.Decode
+        from start: Double, durationSeconds: Double, ear: Ear, decode: @escaping LyricsAudioAligner.Decode
     ) async -> [Float]? {
-        let from = Double(max(0, start))
-        let until = min(durationSeconds, Double(start) + Double(Self.window) / Double(Self.rate))
+        let from = max(0, start), rate = ear.rate
+        let until = min(durationSeconds, start + Double(Self.window) / Double(rate))
         var samples = [Float](repeating: 0, count: Self.window)
         guard until > from else { return samples }
         var had = 0, stuck = 0
         for attempt in 0..<72 {
             if Task.isCancelled { return nil }
-            let region = await Task.detached(priority: .utility) { decode(from, until - from) }.value
+            let region = await Task.detached(priority: .utility) { decode(from, until - from, rate) }.value
             // The last second may be missing: durations are rounded. When more
             // is, and no more comes, the file is shorter than it was said to be.
             let count = region?.samples.count ?? 0
@@ -392,9 +489,9 @@ actor LyricListener {
             had = count
             let ended = stuck >= 29 && until >= durationSeconds
             if ended, count == 0 { return samples }
-            if let region, Int(region.sampleRate) == Self.rate,
+            if let region, Int(region.sampleRate) == rate,
                ended || Double(count) / region.sampleRate >= until - from - 1.5 {
-                let offset = Int(((region.startSeconds - Double(start)) * Double(Self.rate)).rounded())
+                let offset = Int(((region.startSeconds - start) * Double(rate)).rounded())
                 for (index, sample) in region.samples.enumerated()
                 where samples.indices.contains(index + offset) {
                     samples[index + offset] = sample
@@ -407,21 +504,23 @@ actor LyricListener {
         return nil
     }
 
-    /// `gently` for what the listener is not waiting on: at background priority
-    /// the work keeps to the efficiency cores, for a fraction of the heat.
-    private func predict(_ audio: [Float], columns: [[Int]], frames: Int, gently: Bool) async -> Data? {
+    /// `gently` for what the listener is not waiting on: the work keeps to the
+    /// efficiency cores while they can carry it, for a fraction of the heat. At
+    /// background priority a warm phone put it off for up to half a minute, and
+    /// the words ran out in the meantime.
+    private func predict(_ audio: [Float], columns: [[Int]], frames: Int, ear: Ear, gently: Bool) async -> Data? {
         guard let model = load() else { return nil }
         defer { scheduleRelease() }
         guard gently else {
-            return autoreleasepool { Self.logits(audio, model).flatMap { Self.pick(columns, from: $0, frames: frames) } }
+            return autoreleasepool { Self.logits(audio, model).flatMap { Self.pick(columns, from: $0, frames: frames, ear: ear) } }
         }
         // A queue and not a task: a task takes on the priority of whoever
         // waits for it.
         let loaded = Loaded(model: model)
         return await withCheckedContinuation { done in
-            DispatchQueue.global(qos: .background).async {
+            DispatchQueue.global(qos: .utility).async {
                 done.resume(returning: autoreleasepool {
-                    Self.logits(audio, loaded.model).flatMap { Self.pick(columns, from: $0, frames: frames) }
+                    Self.logits(audio, loaded.model, gently: true).flatMap { Self.pick(columns, from: $0, frames: frames, ear: ear) }
                 })
             }
         }
@@ -437,7 +536,7 @@ actor LyricListener {
         return Self.logits(audio, model)
     }
 
-    private static func logits(_ audio: [Float], _ model: MLModel) -> MLMultiArray? {
+    private static func logits(_ audio: [Float], _ model: MLModel, gently: Bool = false) -> MLMultiArray? {
         #if arch(arm64)
         return autoreleasepool {
             var mean: Float = 0, power: Float = 0
@@ -450,12 +549,12 @@ actor LyricListener {
                 input.withUnsafeMutableBufferPointer(ofType: Float16.self) { target, _ in
                     for index in audio.indices { target[index] = Float16((audio[index] - mean) * scale) }
                 }
-                let output = try ModelWork.timing(lyric: true) {
+                let output = try ModelWork.timing(lyric: true, gently: gently) {
                     try model.prediction(from: MLDictionaryFeatureProvider(dictionary: ["audio": input]))
                 }
                 guard let logits = output.featureValue(for: "logits")?.multiArrayValue,
                       logits.dataType == .float16, logits.shape.count == 3,
-                      logits.shape[1].intValue >= (context + step) * framesPerSecond
+                      logits.shape[1].intValue >= Ear.close.skipped + Ear.close.step * Ear.close.framesPerSecond
                 else { return nil }
                 return logits
             } catch {
@@ -469,9 +568,9 @@ actor LyricListener {
     }
 
     /// The rows of a window that are its own, and the letters the lyric uses.
-    private static func pick(_ columns: [[Int]], from logits: MLMultiArray, frames: Int) -> Data? {
+    private static func pick(_ columns: [[Int]], from logits: MLMultiArray, frames: Int, ear: Ear) -> Data? {
         #if arch(arm64)
-        let first = context * framesPerSecond
+        let first = ear.skipped
         var out = [Float](repeating: 0, count: frames * columns.count)
         logits.withUnsafeBufferPointer(ofType: Float16.self) { source in
             let row = logits.strides[1].intValue, cell = logits.strides[2].intValue
@@ -501,7 +600,9 @@ actor LyricListener {
         // first: 20 to 40 seconds, again each time the system drops the compiled
         // copy, which it does every few minutes on a full disk. It also took
         // three times the memory. The answers are the same.
-        configuration.computeUnits = .cpuOnly
+        // Which of the two takes less of the battery on a phone is for the
+        // listener's own energy report to say.
+        configuration.computeUnits = LyricModelFile.onNeuralEngine ? .cpuAndNeuralEngine : .cpuOnly
         let began = Date()
         guard let loaded = try? MLModel(contentsOf: url, configuration: configuration) else {
             PlaybackDebugLog.shared.record("lyrics: the word timing model did not load")
@@ -516,6 +617,7 @@ actor LyricListener {
         model = loaded
         loadedFrom = url
         let seconds = Date().timeIntervalSince(began)
+        ModelWork.loaded(in: seconds)
         if seconds > 1 {
             PlaybackDebugLog.shared.record(String(format: "lyrics: word timing model ready in %.1f s", seconds))
         }
@@ -534,6 +636,9 @@ actor LyricListener {
     }
 
     private func release() { model = nil }
+
+    /// Opened again the way it is set now.
+    func reload() { model = nil }
 }
 
 /// Whether the app is on screen, for work that waits to be looked at.
@@ -594,6 +699,8 @@ enum LyricModelFile {
     /// device keeps the lighter timing it always had.
     static let switchKey = "lyric_word_timing"
     static var wanted: Bool { UserDefaults.standard.bool(forKey: switchKey) }
+    static let engineKey = "lyric_neural_engine"
+    static var onNeuralEngine: Bool { UserDefaults.standard.bool(forKey: engineKey) }
 
     static let name = AutomixModelStore.ModelSpec.lyricsCompiledName
 

@@ -23,18 +23,15 @@ final class BeatThisCoreML: BeatAccelerator, @unchecked Sendable {
 
     /// Profiling override: `defaults write <bundle> BeatThisComputeUnits cpu|ane`.
     ///
-    /// The governor's `allowCoreMLAccelerator` flag gates the Neural Engine:
-    /// under serious/critical thermal or Low Power Mode the accelerator is
-    /// off and inference falls back to `.cpuOnly`, leaving the ANE free for
-    /// the system. The profiling override still wins when set explicitly.
+    /// The Neural Engine otherwise, whatever the phone's state as the model is
+    /// opened: the choice lasts for as long as the app runs, and a song's beats
+    /// cost it a small part of what they cost the processor. Nothing is asked of
+    /// it with the app away (`infer`).
     static var computeUnits: MLComputeUnits {
         switch UserDefaults.standard.string(forKey: "BeatThisComputeUnits") {
         case "cpu": return .cpuOnly
         case "ane": return .cpuAndNeuralEngine
-        default:
-            return AnalysisResourceGovernor.shared.budget.allowCoreMLAccelerator
-                ? .cpuAndNeuralEngine
-                : .cpuOnly
+        default: return .cpuAndNeuralEngine
         }
     }
 

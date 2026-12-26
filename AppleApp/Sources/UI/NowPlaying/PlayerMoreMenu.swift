@@ -239,7 +239,7 @@ extension NowPlayingView {
             }
         case .download: return entry.isLocal ? [] : downloadRow(entry)
         case .removeFromCache:
-            guard let id = entry.videoId, StreamFileCache.shared.path(for: id) != nil else { return [] }
+            guard let id = entry.videoId, StreamFileCache.shared.holds(controller.loadedSourcePath) else { return [] }
             return made(feature.title, destructive: true) {
                 Task { await StreamFileCache.shared.remove(id) }
                 toast.show(String(localized: "Removed from cache"))

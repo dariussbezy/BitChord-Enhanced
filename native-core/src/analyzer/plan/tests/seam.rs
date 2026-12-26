@@ -95,3 +95,20 @@ fn the_plan_is_made_at_the_join() {
         assert!((plan.fade_seconds - 8.0).abs() < 0.01, "{plan:?}");
     }
 }
+
+/// A minute of a quiet last verse is still the song, and so is one nobody
+/// listened to for a voice.
+#[test]
+fn a_song_is_not_left_with_words_to_come() {
+    let inc = record(&[(40.0, 0.2, false), (64.0, 1.0, true), (64.0, 0.8, true), (32.0, 1.0, true)]);
+    let sung = record(&[(16.0, 0.4, false), (64.0, 0.7, true), (64.0, 1.0, true), (56.0, 0.35, true)]);
+    if let Some(seam) = better_seam(&sung, &inc, &at_the_edges(&sung, 0.0, 8.0), 0.0) {
+        assert!(sung.duration - seam.end <= 8.0, "{seam:?}");
+    }
+    let mut unknown = record(&[(16.0, 0.4, false), (64.0, 0.7, true), (64.0, 1.0, true), (48.0, 0.35, false)]);
+    unknown.voice_from_lyric = false;
+    unknown.voice_windows = vec![(100.0, 150.0)];
+    if let Some(seam) = better_seam(&unknown, &inc, &at_the_edges(&unknown, 0.0, 8.0), 0.0) {
+        assert!(unknown.duration - seam.end <= 13.0, "{seam:?}");
+    }
+}

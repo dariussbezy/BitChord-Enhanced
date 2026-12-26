@@ -179,6 +179,8 @@ pub(super) struct MixerState {
     pub(super) pipeline_tail_frames: usize,
     pub(super) output_generation: u64,
     pub(super) queue_target_ms: u64,
+    /// Chunks put in the ring so far.
+    pub(super) rendered_chunks: u64,
     pub(super) underrun_counter: Option<Arc<AtomicU64>>,
     pub(super) observed_underruns: u64,
     pub(super) nerd: Arc<Mutex<NerdSnapshot>>,

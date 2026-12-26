@@ -781,7 +781,14 @@ impl PlayerEngine {
     }
 
     pub fn position_seconds(&self) -> f64 {
-        self.position_ms.load(Ordering::Relaxed) as f64 / 1000.0
+        let told = self.position_ms.load(Ordering::Relaxed) as f64 / 1000.0;
+        // Told as the ring is filled, several times a second: what has left it
+        // since is counted on.
+        let buffered = self.buffered_frames.load(Ordering::Relaxed);
+        match self.mix_cell.heard.leaving_ring(buffered) {
+            Some(now) if now > told && now - told < 1.0 => now,
+            _ => told,
+        }
     }
 
     /// Where the listener is in the song: `position_seconds` less what the

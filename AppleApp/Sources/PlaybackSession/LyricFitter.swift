@@ -34,6 +34,16 @@ enum LyricFitter {
     /// order. Over 54 songs the right lyric had at least 0.5, nearly always more
     /// than 1, and nine in ten of other songs' lyrics had less than this.
     private static let sungGain: Float = 0.35
+    /// On a noisy song fewer than half of the lines may be sure, and those are
+    /// lit all the same when the words are plainly this song's: other songs'
+    /// lyrics were this much better than nothing with hardly a line sure.
+    private static let plainGain: Float = 0.8
+
+    /// Whether enough of a lyric without times was found where it was put.
+    private static func found(_ sure: Int, of lines: Int, gain: Float?, share: Double) -> Bool {
+        if Double(sure) >= Double(lines) * share { return (gain ?? 1) >= sungGain }
+        return sure >= 6 && sure * 4 >= lines && (gain ?? 0) >= plainGain
+    }
     /// Providers' own word times are moved when they are off by more than this,
     /// and by one amount all through.
     private static let editionMs: Int64 = 90
@@ -45,8 +55,12 @@ enum LyricFitter {
     /// Hears the song from `start`, where the listener is. With `soon`, for the
     /// song that is playing, it does not wait its turn, and the lines around
     /// `start` are handed to `early` before the rest is done.
+    ///
+    /// `closely` for a song whose words came out wrong: all of it is heard anew at
+    /// its own pace, and a line has to be heard better to be lit word by word.
     static func fit(
         _ lines: [LyricLineDto], song: String? = nil, durationSeconds: Double, from start: Double = 0, soon: Bool,
+        closely: Bool = false,
         decode: @escaping LyricsAudioAligner.Decode, playhead: LyricsAudioAligner.Playhead? = nil,
         early: @escaping @MainActor ([LyricLineDto]) -> Void = { _ in }
     ) async -> Outcome? {
@@ -55,7 +69,7 @@ enum LyricFitter {
         guard letters.letters.count >= 12 else { return nil }
         let input = Box(lines)
         let began = Date()
-        if let checked = await check(
+        if !closely, let checked = await check(
             lines, letters: letters, song: song, durationSeconds: durationSeconds, from: start, soon: soon, decode: decode
         ) {
             var outcome = checked
@@ -63,12 +77,15 @@ enum LyricFitter {
             return outcome
         }
         if Task.isCancelled { return nil }
+        // Nothing of a timed lyric is sung in a long break: it is not heard out.
+        let starts = letters.saysWhen && !closely ? letters.lines.map(\.startMs).filter { $0 >= 0 }.sorted() : []
         guard let hearing = await LyricListener.shared.hear(
             letters.columns, song: song, durationSeconds: durationSeconds, from: start,
-            whole: soon && !letters.saysWhen, soon: soon, decode: decode,
+            whole: soon && !letters.saysWhen, soon: soon, ear: closely ? .close : .quick,
+            silent: { seconds in silent(seconds, starts: starts) }, decode: decode,
             playhead: playhead, soFar: { hearing, seconds in
                 guard soon, let (some, fit) = await trusted(letters, in: hearing, of: seconds), !Task.isCancelled else { return }
-                let outcome = timed(input.value, letters: some, by: fit, within: seconds)
+                let outcome = timed(input.value, letters: some, by: fit, within: seconds, closely: closely)
                 PlaybackDebugLog.shared.record(String(
                     format: "lyrics: words for %d-%d s ready in %.1f s",
                     seconds.lowerBound, seconds.upperBound, Date().timeIntervalSince(began)
@@ -76,12 +93,30 @@ enum LyricFitter {
                 await early(outcome.lines)
             }
         ), !Task.isCancelled else { return nil }
-        return await place(letters, in: hearing, from: 0).map {
+        var fit = await place(letters, in: hearing, from: 0)
+        if fit?.guided != true, !starts.isEmpty,
+           stride(from: 0, to: Int(durationSeconds), by: LyricListener.step).contains(where: { silent($0..<$0 + LyricListener.step, starts: starts) }) {
+            // The lyric's times are not this recording's, and say nothing about
+            // where its breaks are either.
+            guard let all = await LyricListener.shared.hear(
+                letters.columns, song: song, durationSeconds: durationSeconds, from: start, soon: soon, decode: decode, playhead: playhead
+            ), !Task.isCancelled else { return nil }
+            fit = await place(letters, in: all, from: 0)
+        }
+        return fit.map {
             var outcome = anotherSong(input.value, letters: letters, by: $0, durationSeconds: durationSeconds)
-                ?? timed(input.value, letters: letters, by: $0)
+                ?? timed(input.value, letters: letters, by: $0, closely: closely)
             outcome.note += String(format: ", in %.1f s", Date().timeIntervalSince(began))
             return outcome
         }
+    }
+
+    /// Whether no line of the lyric begins in this part of the song or anywhere
+    /// near it, before or after.
+    static func silent(_ seconds: Range<Int>, starts: [Int64]) -> Bool {
+        guard starts.count >= 8 else { return false }
+        let from = Int64(seconds.lowerBound) * 1000 - 20_000, until = Int64(seconds.upperBound) * 1000 + reachMs
+        return !starts.contains { $0 >= from && $0 <= until }
     }
 
     /// The next song's share of the work, done while this one plays. Usually
@@ -128,7 +163,7 @@ enum LyricFitter {
         if timed {
             guard fit.guided, fit.support >= earlySupport, here.count >= 3, clear * 2 >= here.count else { return nil }
         } else {
-            guard here.count >= 3, clear * 10 >= here.count * 6, fit.gain.map({ $0 >= sungGain }) ?? true else { return nil }
+            guard here.count >= 3, found(clear, of: here.count, gain: fit.gain, share: 0.6) else { return nil }
         }
         return (some, fit)
     }
@@ -187,7 +222,7 @@ enum LyricFitter {
         let shift = Int64(start) * 1000
         return await Task.detached(priority: .userInitiated) {
             var fit = fitLyrics(
-                emissions: hearing.values, columns: UInt32(hearing.columns), frameMs: LyricListener.frameMs,
+                emissions: hearing.values, columns: UInt32(hearing.columns), frameMs: hearing.frameMs,
                 letters: letters.letters, letterWords: letters.letterWords, wordLines: letters.wordLines,
                 lineStartsMs: letters.lines.map { $0.startMs < 0 ? -1 : max(0, $0.startMs - shift) },
                 openStart: open.start, openEnd: open.end
@@ -258,7 +293,7 @@ enum LyricFitter {
 
     /// Every slot's words where they were heard, and whether they were.
     private static func heard(
-        _ letters: LyricLetters, by fit: LyricFitRec, asked: Float? = nil
+        _ letters: LyricLetters, by fit: LyricFitRec, asked: Float? = nil, closely: Bool = false
     ) -> (words: [[LyricWordFitRec]], sure: [Bool]) {
         var words: [[LyricWordFitRec]] = Array(repeating: [], count: letters.lines.count)
         for (index, line) in letters.wordLines.enumerated() { words[Int(line)].append(fit.words[index]) }
@@ -271,13 +306,13 @@ enum LyricFitter {
             guard !heard.isEmpty, line.allSatisfy({ $0.startMs >= 0 }) else { return nil }
             return heard.reduce(0, +) / Float(heard.count) / room
         }
-        let least = max(fit.guided ? heardGuided : heardAlone, asked ?? -.infinity)
+        let least = max(fit.guided ? (closely ? heardEarly : heardGuided) : heardAlone + (closely ? 0.5 : 0), asked ?? -.infinity)
         let sung = scores.indices.filter { scores[$0] != nil }
         var sure = scores.map { $0.map { $0 >= least } ?? false }
         if !fit.guided {
             for (place, slot) in sung.enumerated() {
                 let around = sung[max(0, place - 2)...min(sung.count - 1, place + 2)].compactMap { scores[$0] }
-                if around.reduce(0, +) / Float(around.count) < heardAround { sure[slot] = false }
+                if around.reduce(0, +) / Float(around.count) < heardAround + (closely ? 0.3 : 0) { sure[slot] = false }
             }
         }
         return (words, sure)
@@ -302,9 +337,10 @@ enum LyricFitter {
     /// `within` for a part of the song: only the lines sung in it get words, and
     /// where it cuts a line off, that line is lit by the song's pace.
     static func timed(
-        _ lines: [LyricLineDto], letters: LyricLetters, by fit: LyricFitRec, within seconds: Range<Int>? = nil
+        _ lines: [LyricLineDto], letters: LyricLetters, by fit: LyricFitRec, within seconds: Range<Int>? = nil,
+        closely: Bool = false
     ) -> Outcome {
-        var (words, sure) = heard(letters, by: fit, asked: seconds == nil ? nil : heardEarly)
+        var (words, sure) = heard(letters, by: fit, asked: seconds == nil ? nil : heardEarly, closely: closely)
         var here = 0..<letters.lines.count
         if let seconds {
             let sung = here.filter { slot in words[slot].contains { $0.startMs >= 0 } }
@@ -345,7 +381,7 @@ enum LyricFitter {
         }
         let wholeShift = fit.guided ? fit.offsetMs : 0
         let paced = fit.guided ? paced(letters, words: words, sure: sure, offsets: fit.lineOffsetsMs, in: here) : [:]
-        let placed = !fit.guided && here.filter { sure[$0] }.count * 2 >= here.count
+        let placed = !fit.guided && found(here.filter { sure[$0] }.count, of: here.count, gain: fit.gain, share: 0.5)
         if !fit.guided, !placed { fresh = [:] }
         var coverage = LyricsAudioAligner.Coverage(timed: 0, total: 0)
         var heardAt: [Int: Int64] = [:]

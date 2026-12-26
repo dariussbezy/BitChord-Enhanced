@@ -13,16 +13,8 @@ extension SettingsView {
         }
 
         rows.group("Start From", footer: "Sets everything on this page at once.")
-        for preset in PlayerLook.Preset.allCases {
-            rows.row(preset.title, "preset", "reset", "default", "stock", "original", "declutter") {
-                SettingsChoice(
-                    title: LocalizedStringKey(preset.title), detail: LocalizedStringKey(preset.detail),
-                    selected: look.preset == preset
-                ) {
-                    Haptics.play(.select)
-                    withAnimation { look.apply(preset) }
-                }
-            }
+        rows.row("Start From", "preset", "reset", "default", "stock", "original", "declutter", "clean") {
+            PresetCards()
         }
 
         rows.group("Button Style")
@@ -154,44 +146,51 @@ private struct PlaceRow: View {
     private var place: FeaturePlace { PlayerLook.shared.place(feature) }
 }
 
-/// The styles drawn as they look on the player, over colors like a cover's.
+/// The foot of the player in each style, with the buttons that stand there. A
+/// player with none between Lyrics and Up Next has nothing to choose a style for.
 private struct ButtonStyleChooser: View {
     var body: some View {
         VStack(spacing: 12) {
-            ZStack {
+            VStack(spacing: 14) {
+                if look.place(.quality) == .player {
+                    QualityMark(badge: PlaybackQualityBadge(title: String(localized: "Lossless"), symbol: "waveform", premium: true), style: look.style)
+                }
+                PlayerFootPreview(tools: tools, style: look.style)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 22)
+            .background {
                 LinearGradient(
                     colors: [Color(red: 0.42, green: 0.2, blue: 0.5), Color(red: 0.14, green: 0.2, blue: 0.42)],
                     startPoint: .topLeading, endPoint: .bottomTrailing
                 )
-                VStack(spacing: 14) {
-                    QualityMark(badge: PlaybackQualityBadge(title: String(localized: "Lossless"), symbol: "waveform", premium: true), style: style)
-                    PlayerToolBar(tools: samples, style: style)
-                        .allowsHitTesting(false)
-                }
-                .id(style)
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
-            .frame(height: 124)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .environment(\.colorScheme, .dark)
             .accessibilityHidden(true)
 
-            Picker("Button Style", selection: Binding(
-                get: { style },
-                set: { new in withAnimation(.smooth(duration: 0.3)) { PlayerLook.shared.use(new) } }
-            )) {
-                ForEach(PlayerButtonStyle.allCases) { Text($0.title).tag($0) }
+            if styled {
+                Picker("Button Style", selection: Binding(
+                    get: { look.style },
+                    set: { new in withAnimation(.smooth(duration: 0.3)) { look.use(new) } }
+                )) {
+                    ForEach(PlayerButtonStyle.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            } else {
+                Text("Your player has only Lyrics and Up Next. Put a button on it below, and choose here how it looks.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
         }
         .padding(.vertical, 6)
+        .animation(.smooth(duration: 0.3), value: tools.map(\.id))
     }
 
-    private var style: PlayerButtonStyle { PlayerLook.shared.style }
-
-    private var samples: [PlayerTool] {
-        [PlayerTool(.karaoke, on: true), PlayerTool(.translate, on: false), PlayerTool(.musicVideo, on: false),
-         PlayerTool(.audioOutput)]
-    }
+    private var look: PlayerLook { .shared }
+    private var tools: [PlayerTool] { PlayerFootPreview.tools }
+    /// Something on the player is drawn in the chosen style.
+    private var styled: Bool { !tools.isEmpty || look.place(.quality) == .player || look.place(.playingFrom) == .player }
 }

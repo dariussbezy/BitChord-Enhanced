@@ -18,8 +18,10 @@ import UIKit
 /// ends the task by itself, it is told at once that all went well.
 ///
 /// Its one documented control is Stop, which iOS tells apart from its own ending
-/// of the task by nothing, and that happens on any warm phone. So neither
-/// touches the song. The progress is offered as one that can be paused and
+/// of the task by nothing (Apple says so itself: developer.apple.com/forums/
+/// thread/818889). Pressed over another app it pauses the song, as a stop button
+/// over a song is taken to; with the phone locked or BitChord open nobody can have
+/// pressed it, and the song plays on. The progress is offered as one that can be paused and
 /// resumed, for the day iOS has buttons for that.
 @MainActor
 final class LyricProgressTask {
@@ -33,6 +35,8 @@ final class LyricProgressTask {
     /// When iOS was last asked for the task, until it begins.
     private var asked: Date?
     private var retryAfter = Date.distantPast
+    /// How often in a row iOS said no.
+    private var refusals = 0
     private var stillSince: Date?
     /// The song went on again with the app away, where iOS may refuse a new task:
     /// it is asked for once, and otherwise when the app is next open.
@@ -67,6 +71,7 @@ final class LyricProgressTask {
     func set(_ on: Bool) {
         PlatformSettings.shared.putBoolean(key: Self.settingKey, value: on)
         retryAfter = .distantPast
+        refusals = 0
         problem = nil
         if !on { finish() }
     }
@@ -133,7 +138,8 @@ final class LyricProgressTask {
 
     private func refused(_ why: String) {
         asked = nil
-        retryAfter = Date().addingTimeInterval(60)
+        refusals += 1
+        retryAfter = Date().addingTimeInterval(refusals < 4 ? 8 : 60)
         if problem != why { PlaybackDebugLog.shared.record("lyric task refused: \(why)") }
         problem = why
     }
@@ -143,6 +149,7 @@ final class LyricProgressTask {
         asked = nil
         guard on, let player, let song = player.current else { return Self.complete(task) }
         self.task = task
+        refusals = 0
         problem = nil
         shown = nil
         stretch = nil
@@ -177,13 +184,18 @@ final class LyricProgressTask {
         task.setTaskCompleted(success: true)
     }
 
-    /// Stop was pressed, or iOS wanted the task to end. The song plays on.
+    /// Stop was pressed, or iOS wanted the task to end.
     private func stopped() {
-        PlaybackDebugLog.shared.record("lyric task ended by iOS or its Stop button")
+        let app = UIApplication.shared
+        let pressed = app.applicationState == .background && !LyricActivityController.shared.locking && IslandLyrics.stopPauses
+        PlaybackDebugLog.shared.record("lyric task ended by iOS or its Stop button" + (pressed ? ", the song pauses" : ""))
         forget()
-        // Not back at once beside the row of the one that ended.
-        retryAfter = Date().addingTimeInterval(120)
+        // Back once the song plays again or BitChord is opened, but not at once
+        // beside the row of the one that ended.
+        retryAfter = Date().addingTimeInterval(pressed ? 2 : 15)
+        refusals = 0
         asksAway = false
+        if pressed, let player, player.isPlaying { player.togglePlayPause() }
     }
 
     private func pressed(pause: Bool) {
@@ -249,7 +261,7 @@ final class LyricProgressTask {
 
     /// The song's name and artist stand in where there are no words.
     private func words(_ song: QueueEntry, _ player: PlaybackController) -> (title: String, subtitle: String) {
-        guard reader.timed else { return (song.title, song.artist) }
+        guard reader.timed, reader.naming(song.id, by: player) == nil else { return (song.title, song.artist) }
         let sung = reader.sungInPieces(by: player, room: Self.room) { text in
             Double((text as NSString).size(withAttributes: [.font: Self.font]).width)
         }

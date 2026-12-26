@@ -29,6 +29,13 @@ use crate::mixer::TransitionPlan;
 
 /// The most music either record may lose to a join.
 const MAX_LEFT_OUT_SECONDS: f64 = 75.0;
+/// How much of what is sung a join may leave out of either record. A song is
+/// not left with a verse to come, however well the two would fit: a minute of
+/// one, words and all, went that way.
+const MAX_SUNG_LEFT_OUT_SECONDS: f64 = 4.0;
+/// A stretch nobody listened to for voices may be left out up to this long.
+/// Beyond it, it counts as sung.
+const MAX_UNHEARD_LEFT_OUT_SECONDS: f64 = 12.0;
 /// The share of a record that has to be heard before it may be left.
 const MIN_HEARD_FRACTION: f64 = 0.5;
 const MIN_HEARD_SECONDS: f64 = 60.0;
@@ -70,6 +77,8 @@ struct Record<'a> {
     energy: Vec<f64>,
     low: Vec<f64>,
     sung: Vec<f64>,
+    /// 1 where nobody has listened for a voice.
+    unheard: Vec<f64>,
     bars: Vec<f64>,
     /// For every bar, how much changes there, 0 to 1.
     change: Vec<f64>,
@@ -118,6 +127,7 @@ impl<'a> Record<'a> {
                 if !analysis.hears_voices_at(curve[i].time) { return 0.5 }
                 f64::from(analysis.vocal_activity_mask[i] >= VOCAL_ACTIVE_THRESHOLD)
             }),
+            unheard: sums(&|i| f64::from(!analysis.hears_voices_at(curve[i].time))),
             bars,
             change: Vec::new(),
             phase: 0,
@@ -139,6 +149,16 @@ impl<'a> Record<'a> {
     fn sung(&self, from: f64, until: f64) -> f64 { self.mean(&self.sung, from, until) }
 
     fn bar(&self) -> f64 { 4.0 * self.beat }
+
+    /// Whether the stretch can go unheard without a song losing its words.
+    fn spare(&self, from: f64, until: f64) -> bool {
+        let long = until - from;
+        if long < 1.5 { return true }
+        let unheard = self.mean(&self.unheard, from, until) * long;
+        // Half of what is not known was counted as sung.
+        let sung = self.sung(from, until) * long - 0.5 * unheard;
+        sung <= MAX_SUNG_LEFT_OUT_SECONDS && unheard <= MAX_UNHEARD_LEFT_OUT_SECONDS
+    }
 
     fn measure_changes(&mut self) {
         let four = 4.0 * self.bar();
@@ -306,11 +326,11 @@ impl Pair<'_> {
             .min(self.top + MAX_LEFT_OUT_SECONDS);
         let lengths: &[usize] = if self.locked { &[4, 8, 16] } else { &[2, 3, 4] };
         let entries: Vec<f64> = inc.bars.iter().copied()
-            .filter(|t| *t >= self.top - 0.05 && *t <= deepest)
+            .filter(|t| *t >= self.top - 0.05 && *t <= deepest && inc.spare(self.top, *t))
             .collect();
         let mut best: Option<Seam> = None;
         for (index, &end) in out.bars.iter().enumerate() {
-            if end < heard || out.end - end > MAX_LEFT_OUT_SECONDS { continue }
+            if end < heard || out.end - end > MAX_LEFT_OUT_SECONDS || !out.spare(end, out.end) { continue }
             for &bars in lengths {
                 let Some(start) = index.checked_sub(bars).map(|i| out.bars[i]) else { continue };
                 let fade = end - start;

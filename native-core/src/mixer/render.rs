@@ -506,6 +506,7 @@ pub(super) fn render_available(state: &mut MixerState, ring: &mut Producer<f32>)
             state
                 .buffered_frames
                 .fetch_add(produced as u64 / 2, Ordering::Release);
+            state.rendered_chunks += 1;
             for &sample in &scratch[..produced] {
                 if ring.push(sample).is_ok() {
                     pushed += 1;
@@ -650,6 +651,7 @@ pub(super) fn render_bitperfect_available(state: &mut MixerState, ring: &mut Pro
         state
             .buffered_frames
             .fetch_add(frames_len / 2, Ordering::Release);
+        state.rendered_chunks += 1;
         let mut pushed = 0u64;
         for &sample in &voice_scratch[..frame_count] {
             if ring.push(sample).is_ok() {

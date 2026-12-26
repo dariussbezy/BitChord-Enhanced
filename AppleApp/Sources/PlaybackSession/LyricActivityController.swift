@@ -59,7 +59,8 @@ final class LyricActivityController {
     private var asksAway = false
     /// Asks iOS for the seconds it takes to take a paused song's words away.
     private var leaving = UIBackgroundTaskIdentifier.invalid
-    /// The listener swiped the card away: it stays away until the next launch.
+    /// The listener swiped the card away: it stays away until BitChord is opened
+    /// again.
     private var dismissed = false
     private var prepared = false
     private var lockedAt = Date.distantPast
@@ -118,6 +119,7 @@ final class LyricActivityController {
 
         reader.read(player.lyrics)
         guard UIApplication.shared.applicationState != .active else {
+            dismissed = false
             if !reader.timed {
                 if !player.lyricsLoading { end() }
             } else if activity == nil, player.isPlaying {
@@ -178,15 +180,27 @@ final class LyricActivityController {
             return same ?? Words.Line(row: step.number, from: from, text: text)
         }
         var words = Words(now: line(script.now), ahead: [], next: nil)
+        var steps = script.ahead
+        // A new song is named first. The line due under its name comes after it.
+        if player.isPlaying, let until = reader.naming(song.id, by: player) {
+            let end = clock + Int64(until.timeIntervalSince(now) * 1000 * rate)
+            let due = ([script.now] + steps).last { $0.ms <= end }
+            steps.removeAll { $0.ms <= end }
+            if let due, due.line != nil {
+                steps.insert(.init(number: due.number, ms: end, line: due.line), at: 0)
+            }
+            let name = song.artist.isEmpty ? song.title : "\(song.title) · \(song.artist)"
+            words.now = Words.Line(row: -2, from: now, text: String(name.prefix(160)))
+        }
         var room = Self.roomForText - (words.now.text?.utf8.count ?? 0)
-        for step in script.ahead {
+        for step in steps {
             let coming = line(step)
             room -= coming.text?.utf8.count ?? 0
             guard room > 0 else { break }
             words.ahead.append(coming)
         }
-        let all = words.ahead.count == script.ahead.count
-        words.next = (all ? script.next : script.ahead[words.ahead.count...].first { $0.line != nil }?.line)
+        let all = words.ahead.count == steps.count
+        words.next = (all ? script.next : steps[words.ahead.count...].first { $0.line != nil }?.line)
             .map { String($0.prefix(160)) }
         return Sent(
             words: words, song: song.id, edition: reader.edition, playing: player.isPlaying, rate: rate,

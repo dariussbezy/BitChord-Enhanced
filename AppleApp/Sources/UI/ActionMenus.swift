@@ -578,56 +578,113 @@ struct LyricsSourceButton: View {
 #if os(iOS)
 /// How the lyrics show in the Dynamic Island, and whether they are alone there.
 struct IslandLyricsPicker: View {
+    /// Opens the page about them.
+    let explain: () -> Void
     @Environment(PlaybackController.self) private var controller
     @Environment(ToastCenter.self) private var toast
-    @AppStorage("lyrics_live_activity") private var animated = false
-    @AppStorage("lyrics_island_progress") private var progress = false
     @AppStorage(Customize.islandAloneKey) private var alone = true
 
-    enum Style: CaseIterable, Identifiable {
-        case off, animated, progress
-
-        var id: Self { self }
-        var title: String {
-            switch self {
-            case .off: String(localized: "Off")
-            case .animated: String(localized: "Animated")
-            case .progress: String(localized: "Like a Download")
-            }
-        }
-
-        @MainActor static var offered: [Style] { LyricProgressTask.supported ? allCases : [.off, .animated] }
-    }
+    private var island: IslandLyrics { .shared }
 
     var body: some View {
-        Picker("Dynamic Island Lyrics", selection: Binding(get: { style }, set: choose)) {
-            ForEach(Style.offered) { Text($0.title).tag($0) }
+        Picker("Dynamic Island Lyrics", selection: Binding(get: { island.style }, set: choose)) {
+            ForEach(IslandLyrics.Style.offered) { Text($0.title).tag($0) }
         }
         .pickerStyle(.inline)
-        if style != .off {
+        if island.style != .off {
             Toggle("Hide the Music Player There", systemImage: "rectangle.compress.vertical", isOn: Binding(
                 get: { alone }, set: { alone = $0; controller.audioPolicyChanged() }
             ))
         }
+        Button("How It Works…", systemImage: "questionmark.circle") {
+            DispatchQueue.main.async(execute: explain)
+        }
     }
 
-    private var style: Style { animated ? .animated : progress ? .progress : .off }
-
-    private func choose(_ style: Style) {
-        Self.use(style, controller: controller)
+    private func choose(_ style: IslandLyrics.Style) {
+        island.use(style, controller: controller)
         guard style != .off else { return }
-        toast.show(String(localized: "The lyrics show in the Dynamic Island and on the Lock Screen when you leave BitChord"))
+        if !island.explained {
+            DispatchQueue.main.async(execute: explain)
+        } else {
+            toast.show(String(localized: "The lyrics show in the Dynamic Island and on the Lock Screen when you leave BitChord"))
+        }
         guard style == .progress else { return }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(4))
             if let problem = LyricProgressTask.shared.problem { toast.show(problem, kind: .failure) }
         }
     }
+}
 
-    static func use(_ style: Style, controller: PlaybackController) {
-        LyricActivityController.shared.set(style == .animated)
-        LyricProgressTask.shared.set(style == .progress)
-        controller.audioPolicyChanged()
+/// The way to the page below from Settings.
+struct IslandNoteRow: View {
+    @State private var shown = false
+
+    var body: some View {
+        Button("How It Works…") { shown = true }
+            .sheet(isPresented: $shown) { IslandLyricsNote() }
+    }
+}
+
+/// What the lyrics in the Dynamic Island can and cannot do, said before they
+/// are used: most of it is iOS's to decide.
+struct IslandLyricsNote: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var stopPauses = IslandLyrics.stopPauses
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    point("rectangle.portrait.and.arrow.right", "Leave BitChord to See Them", "They show over other apps and on the Lock Screen, while a song with timed lyrics plays.")
+                    point("arrow.clockwise", "Open BitChord to Bring Them Back", "iOS may put them away by itself, above all on a warm phone. Open BitChord with the song playing and they return.")
+                } header: { Text("Good to Know") }
+                if LyricProgressTask.supported {
+                    Section {
+                        point("arrow.down.circle", "Stays Open", "iOS draws it as it draws a download. The words change without an animation.")
+                        point("exclamationmark.triangle", "If It Says “Task Failed”", "Tap it and it goes away. The song is not affected.")
+                        Toggle(isOn: $stopPauses) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Stop Pauses the Song")
+                                Text("iOS does not say who ended the words. If songs pause by themselves over other apps, switch this off.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        .onChange(of: stopPauses) { _, on in IslandLyrics.stopPauses = on }
+                    } header: { Text("Like a Download") }
+                }
+                Section {
+                    point("sparkles", "Moves with the Song", "Each line slides in as it is sung.")
+                    point("hand.tap", "Closes at a Touch", "iOS makes it small while you use another app. Hold it to see both lines again.")
+                } header: { Text("Animated") }
+                Section {
+                    point("rectangle.compress.vertical", "Without the Player beside Them", "While the words are up, the music player leaves the Dynamic Island. It is back when the phone is locked, the song stops or BitChord is opened.")
+                } header: { Text("Hide the Music Player There") }
+            }
+            .navigationTitle("Dynamic Island Lyrics")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .presentationDetents([.fraction(0.8), .large])
+        .presentationDragIndicator(.visible)
+        .onAppear { IslandLyrics.shared.explained = true }
+    }
+
+    private func point(_ symbol: String, _ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol)
+                .foregroundStyle(.tint)
+                .frame(width: 26)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 #endif

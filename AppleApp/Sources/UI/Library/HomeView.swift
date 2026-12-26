@@ -213,6 +213,7 @@ struct HomeView: View {
                     HomeChipContent(state: chipState)
                 } else {
                     LazyVStack(alignment: .leading, spacing: Theme.Metrics.sectionSpacing) {
+                        if let release = UpdateChecker.shared.waiting { UpdateBanner(release: release) }
                         if !auth.signedIn {
                             SignInBanner { auth.loginPresented = true }
                         }

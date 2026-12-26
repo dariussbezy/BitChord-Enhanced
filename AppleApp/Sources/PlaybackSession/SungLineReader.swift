@@ -56,6 +56,22 @@ final class SungLineReader {
         max(0, Int64(player.livePosition(at: Date()) * 1000) - Int64(LyricsOffsetBridge.offsetMs()))
     }
 
+    /// The song told of last, and since when.
+    private var told: (song: String, since: Date)?
+    /// How long a new song's name stands where its words will be: less when they
+    /// are being sung already.
+    private static let naming = 4.0, namingOverWords = 2.5
+
+    /// Until when a song that has just begun is shown by its name; nil once its
+    /// words are due.
+    func naming(_ song: String, by player: PlaybackController) -> Date? {
+        if told?.song != song { told = (song, Date()) }
+        guard let since = told?.since else { return nil }
+        let sung = timed && text(at: number(at: clock(player))) != nil
+        let until = since.addingTimeInterval(sung ? Self.namingOverWords : Self.naming)
+        return until > Date() ? until : nil
+    }
+
     /// The row being sung, or the break; -1 before the first line.
     func number(at ms: Int64) -> Int {
         guard let focus = timeline?.focus(at: ms, document: nil) else { return -1 }

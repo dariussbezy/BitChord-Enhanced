@@ -181,6 +181,10 @@ struct HeroArtwork: View {
     /// The scrim comes in with the backdrop it runs on into. Ahead of it, the
     /// foot was a dark edge against the blur still up behind.
     @State private var settled = false
+    /// The player is only just being opened, with no blur behind it: the scrim
+    /// is there from the start. Coming in late it left the cover's lower edge
+    /// standing sharp over the backdrop for half a second.
+    var opening = false
 
     private var canvasToken: String? {
         canvasIdentityToken(for: entry)
@@ -229,7 +233,7 @@ struct HeroArtwork: View {
                         endPoint: .bottom
                     )
                     .frame(height: geo.size.height * 0.38)
-                    .opacity(settled && melted ? 1 : 0)
+                    .opacity((settled || opening) && melted ? 1 : 0)
                     .allowsHitTesting(false)
                 }
             }

@@ -117,13 +117,23 @@ extension PlaybackController {
             var again = false
             defer { if !Task.isCancelled, !again { self?.lyricsAheadTask = nil } }
             // The lookup, and a device that is hot or saving its battery.
-            for _ in 0..<60 {
+            // On such a device it is done shortly before the song begins, when it
+            // is hardly ever still skipped, and only for a listener who is
+            // looking: the same work then has its words there from the first line.
+            @MainActor func due() -> Bool {
+                guard let self else { return false }
+                guard Self.holdsEarlyAnalysis else { return true }
+                let left = self.duration - self.position
+                return self.duration > 0 && left < 40 && self.isPlaying && AppInFront.shared.now
+                    && AppServices.shared.appModel.nowPlayingPresented
+            }
+            for _ in 0..<600 {
                 guard let self, !Task.isCancelled, self.lyricsAhead?.id == entry.id else { return }
-                if self.lyricsAhead?.looked == true, !Self.holdsEarlyAnalysis { break }
+                if self.lyricsAhead?.looked == true, due() { break }
                 try? await Task.sleep(for: .seconds(1))
             }
             guard let ahead = self?.lyricsAhead, ahead.id == entry.id, ahead.looked, !ahead.lines.isEmpty,
-                  !Self.holdsEarlyAnalysis, !Task.isCancelled else { return }
+                  due(), !Task.isCancelled else { return }
             guard await LyricFitter.prepare(
                 ahead.lines, song: entry.id, durationSeconds: duration, decode: decode
             ), !Task.isCancelled else { MemoryRelief.soon(); return }
@@ -143,6 +153,7 @@ extension PlaybackController {
                 self?.timeLyricsAhead(for: entry, source: source, headers: headers, duration: duration)
                 return
             }
+            LyricHearingStore.remove(song: entry.id)
             guard fitted.coverage.timed > 0 || fitted.coverage.anotherSong || fitted.coverage.total == 0 else { return }
             LyricsAlignmentCache.finish(
                 .init(label: ahead.label, seconds: duration, coverage: fitted.coverage, lines: fitted.lines),

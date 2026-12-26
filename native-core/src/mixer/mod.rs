@@ -223,6 +223,7 @@ fn idle_state(
         pipeline_tail_frames: 0,
         output_generation: 0,
         queue_target_ms: 250,
+        rendered_chunks: 0,
         underrun_counter: None,
         observed_underruns: 0,
         nerd,
@@ -256,13 +257,15 @@ pub fn run_mixer(
         device_rate, buffered_frames, position_ms, duration_ms, events, flush_ring, bail_flush, nerd, mix_cell,
     );
 
+    // A command that ended a rest.
+    let mut next = None;
     loop {
         if shutdown.load(Ordering::Relaxed) {
             return;
         }
 
         // Drain commands.
-        while let Ok(cmd) = commands.try_recv() {
+        while let Some(cmd) = next.take().or_else(|| commands.try_recv().ok()) {
             if shutdown.load(Ordering::Acquire) {
                 return;
             }
@@ -280,24 +283,51 @@ pub fn run_mixer(
                 state.observed_underruns = count;
             }
         }
+        let mut worked = false;
         if state.playing {
+            let before = state.rendered_chunks;
             render_available(&mut state, &mut ring);
-            state.publish_heard();
-            state.publish_mix_state();
-            if state.flush_ring.load(Ordering::Acquire)
-                || state.bail_flush.load(Ordering::Acquire)
-                || state.buffered_frames.load(Ordering::Relaxed)
-                    >= state.device_rate as u64 * state.queue_target_ms / 1000
-            {
-                std::thread::sleep(Duration::from_millis(4));
-            }
-        } else {
-            // Idle: still service commands promptly, low CPU. The blend
-            // reading is published here too — a paused blend is still
-            // running, and the mix view reads it while paused.
-            state.publish_mix_state();
-            state.publish_heard();
-            std::thread::sleep(Duration::from_millis(20));
+            worked = state.rendered_chunks != before;
+        }
+        // The blend reading is published at rest too: a paused blend is still
+        // running, and the mix view reads it while paused.
+        state.publish_heard();
+        state.publish_mix_state();
+        if let Some(rest) = rest_for(&state, worked) {
+            next = commands.recv_timeout(rest).ok();
         }
     }
+}
+
+/// How long the mixer may sleep now, or not at all. A command wakes it.
+///
+/// It used to look every 4 ms whether the device had taken anything, and every
+/// 20 ms with the song paused: 250 times a second for as long as music played,
+/// which keeps a phone's processor from ever going to rest. With nothing due it
+/// now sleeps until half of what is queued has been heard, and then fills the
+/// queue again in one go.
+fn rest_for(state: &MixerState, worked: bool) -> Option<Duration> {
+    let soon = Duration::from_millis(4);
+    // Without an output of its own whoever drains the ring sets the pace.
+    let outputs = state.underrun_counter.is_some();
+    if !state.playing {
+        return Some(Duration::from_millis(if outputs { 250 } else { 20 }));
+    }
+    let rate = state.device_rate.max(1) as u64;
+    let buffered = state.buffered_frames.load(Ordering::Relaxed);
+    let target = rate * state.queue_target_ms / 1000;
+    if state.flush_ring.load(Ordering::Acquire) || state.bail_flush.load(Ordering::Acquire) {
+        return Some(soon);
+    }
+    if buffered < target {
+        // Nothing came of it: a stream still on its way, or the end of the last
+        // song playing out.
+        return if worked { None } else { Some(soon) };
+    }
+    // A mix is placed on the beat, from what is heard at the moment it is due.
+    if !outputs || state.transition.is_some() || !state.retiring.is_empty() {
+        return Some(soon);
+    }
+    let spare = (buffered - target / 2) * 1000 / rate;
+    Some(Duration::from_millis(spare.clamp(4, 150)))
 }

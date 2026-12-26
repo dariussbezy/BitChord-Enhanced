@@ -1088,6 +1088,46 @@ struct SignInBanner: View {
     }
 }
 
+/// An update that waits to be installed, in the shape of the card above.
+struct UpdateBanner: View {
+    let release: AppReleaseUpdate
+    @State private var shown: AppReleaseUpdate?
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "arrow.down.app")
+                .font(.title2)
+                .foregroundStyle(.tint)
+                .decorative()
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Update Available").font(.headline)
+                Text("BitChord \(release.identity.version) is ready to install.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 12)
+            Button("Update") { shown = release }
+                .buttonStyle(.borderedProminent)
+        }
+        .padding(16)
+        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 14, style: .continuous))
+        .overlay(alignment: .topTrailing) {
+            Button {
+                withAnimation { UpdateChecker.shared.hideCard() }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 30, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Hide")
+        }
+        .sheet(item: $shown) { UpdateSheet(release: $0) }
+    }
+}
+
 /// Upstream `feedSkeleton()` — shimmer shelves while the feed loads.
 struct FeedSkeleton: View {
     /// False where the page already pads its content (the library landing).

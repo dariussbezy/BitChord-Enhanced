@@ -177,22 +177,38 @@ struct OnboardingView: View {
 
     /// The one line each page exists to say.
     private func heading(size: CGFloat, alignment: TextAlignment) -> some View {
-        Text(headline)
-            .font(.system(size: size * min(typeScale, 1.5), weight: .heavy))
-            .tracking(-0.02 * size)
-            .multilineTextAlignment(alignment)
-            .lineLimit(4)
-            .minimumScaleFactor(0.6)
-            .fixedSize(horizontal: false, vertical: true)
+        Group {
+            if step == .name {
+                // The name stands on one line, as large as that allows.
+                ViewThatFits(in: .horizontal) {
+                    ForEach([1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.62, 0.54] as [CGFloat], id: \.self) { part in
+                        title(size: size * part, alignment: alignment).fixedSize()
+                    }
+                }
+            } else {
+                title(size: size, alignment: alignment)
+                    .lineLimit(4)
+                    .minimumScaleFactor(0.6)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
             .shadow(color: .black.opacity(0.35), radius: 14, y: 2)
             .id(step)
             .transition(turn)
             .accessibilityAddTraits(.isHeader)
     }
 
+    private func title(size: CGFloat, alignment: TextAlignment) -> some View {
+        Text(headline)
+            .font(.system(size: size * min(typeScale, 1.5), weight: .heavy))
+            .tracking(-0.02 * size)
+            .multilineTextAlignment(alignment)
+    }
+
     private var headline: AttributedString {
         let text: String = switch step {
-        case .name: String(localized: "Welcome to BitChord Enhanced")
+        // The name on a line of its own, and never cut in two.
+        case .name: String(localized: "Welcome to BitChord Enhanced").replacingOccurrences(of: " BitChord Enhanced", with: "\nBitChord Enhanced")
         case .account: trimmedName.isEmpty
             ? String(localized: "Connect your YouTube Music account")
             : String(localized: "Welcome, \(trimmedName)")

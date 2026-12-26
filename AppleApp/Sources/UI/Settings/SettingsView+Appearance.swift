@@ -137,14 +137,17 @@ extension SettingsView {
         rows.group("Dynamic Island", footer: "Lyrics show there and on the Lock Screen when you leave BitChord.")
         rows.row("Dynamic Island Lyrics", "live activity", "lyrics on lock screen", when: syncedLyrics) {
             SettingsPicker("Dynamic Island Lyrics", selection: Binding(
-                get: { lyricsLiveActivity ? .animated : lyricsIslandProgress ? .progress : .off },
-                set: { (style: IslandLyricsPicker.Style) in IslandLyricsPicker.use(style, controller: controller) }
+                get: { IslandLyrics.shared.style },
+                set: { (style: IslandLyrics.Style) in IslandLyrics.shared.use(style, controller: controller) }
             )) {
-                ForEach(IslandLyricsPicker.Style.offered) { Text($0.title).tag($0) }
+                ForEach(IslandLyrics.Style.offered) { Text($0.title).tag($0) }
             }
         }
+        rows.row("How Dynamic Island Lyrics Work", "task failed", "stop", "help", when: syncedLyrics) {
+            IslandNoteRow()
+        }
         rows.row("Hide the Music Player There", "dynamic island", "activity", "collapse", "minimize",
-                 when: syncedLyrics && (lyricsLiveActivity || lyricsIslandProgress)) {
+                 when: syncedLyrics && IslandLyrics.shared.style != .off) {
             SettingsToggle(
                 "Hide the Music Player There",
                 detail: "Leaves the island to the lyrics while you use other apps. Control Center and the headphone buttons have no player meanwhile, and other apps play over the song.",

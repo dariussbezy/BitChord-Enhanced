@@ -178,7 +178,7 @@ struct LyricTimeline {
     }
 }
 
-struct LyricWord: Equatable {
+struct LyricWord: Hashable {
     let text: String
     let startMs: Int64
     let endMs: Int64
@@ -207,6 +207,18 @@ struct LyricRow: Identifiable {
     let timeMs: Int64
     /// Where the break that this row stands for ends, for its dots.
     let untilMs: Int64
+
+    /// The same for as long as the row is drawn the same: what it says, broken
+    /// where it is, and when its words are sung.
+    var key: Int { Self.key(leadText, leadWords) }
+    var backingKey: Int { Self.key(backingText ?? "", backingWords) }
+
+    private static func key(_ text: String, _ words: [LyricWord]) -> Int {
+        var hasher = Hasher()
+        hasher.combine(text)
+        hasher.combine(words)
+        return hasher.finalize()
+    }
 }
 
 /// The lyric document as the pane draws it, rebuilt only when the lines do.
@@ -549,9 +561,9 @@ struct LyricRowView: View, Equatable {
 
     var body: some View {
         VStack(alignment: row.secondVoice ? .trailing : .leading, spacing: 2) {
-            line(row.leadText, swept: row.leadSwept, size: fontSize, unsung: LyricStyle.unsungAlpha, glow: true)
+            line(row.leadText, swept: row.leadSwept, key: row.key, size: fontSize, unsung: LyricStyle.unsungAlpha, glow: true)
             if let backing = row.backingText {
-                line(backing, swept: row.backingSwept, size: fontSize * LyricStyle.backingScale,
+                line(backing, swept: row.backingSwept, key: row.backingKey, size: fontSize * LyricStyle.backingScale,
                      // As bright as the lead while it waits, under its own dimming.
                      unsung: LyricStyle.unsungAlpha / LyricStyle.backingAlpha, glow: false)
                     .opacity(LyricStyle.backingAlpha)
@@ -590,10 +602,10 @@ struct LyricRowView: View, Equatable {
     /// so it changes from one to the other at once: any fade in between was two
     /// brightnesses on top of each other.
     @ViewBuilder
-    private func line(_ plain: String, swept: Text?, size: CGFloat, unsung: Double, glow: Bool) -> some View {
+    private func line(_ plain: String, swept: Text?, key: Int, size: CGFloat, unsung: Double, glow: Bool) -> some View {
         Group {
             if let swept {
-                SweptLine(text: swept, clock: clock, offsetMs: offsetMs, look: LyricSweepLook(
+                SweptLine(text: swept, key: key, clock: clock, offsetMs: offsetMs, look: LyricSweepLook(
                     // Under Reduce Motion only the sweep stays: it is what
                     // says which word is being sung.
                     unsungAlpha: unsung, rise: reduceMotion ? 0 : LyricStyle.wordRise,

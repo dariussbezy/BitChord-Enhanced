@@ -118,12 +118,11 @@ struct AnalysisBudget: Sendable, Equatable {
 ///    unpaced inference thread does.
 /// 1. **Critical thermal or Low Power Mode** — speculative work stops
 ///    entirely, concurrent jobs drop to one, inference drops to a single
-///    thread, the Core ML accelerator is off, and jobs run at `.background`.
+///    thread, and jobs run at `.background`.
 ///    Urgent work (an imminent, un-analysed transition) still runs, but at
 ///    the minimum budget.
 /// 2. **Serious thermal** — speculative lookahead drops to zero, concurrency
-///    halves, inference clamps to 2 threads, accelerator stays on for urgent
-///    work only.
+///    halves, inference clamps to 2 threads.
 /// 3. **Fair thermal, or battery below 20% and not charging** — speculative
 ///    lookahead is limited to one item, concurrency is capped at two.
 /// 4. **Video active or buffer under pressure** — analysis yields CPU and
@@ -131,9 +130,13 @@ struct AnalysisBudget: Sendable, Equatable {
 ///    `.utility`.
 /// 5. **Urgent work** (next transition within 30 s and not yet analysed)
 ///    overrides mild pressure: priority rises to `.userInitiated`, concurrency
-///    and lookahead are restored, and the accelerator is allowed even under
-///    fair thermal.
+///    and lookahead are restored.
 /// 6. **Nominal** — full budget, bounded by the user's tier.
+///
+/// The Neural Engine is allowed whenever the app is on screen, a hot phone and
+/// Low Power Mode included: it does the same work for a small part of the energy
+/// the processor takes. It used to be kept from it just then, and the processor
+/// did it all.
 enum AnalysisResourcePolicy {
     /// Seconds before a planned transition at which work becomes urgent.
     static let urgencyThreshold: Double = 30
@@ -180,7 +183,7 @@ enum AnalysisResourcePolicy {
                     maxConcurrentJobs: 1,
                     inferenceThreads: 1,
                     taskPriority: .utility,
-                    allowCoreMLAccelerator: false,
+                    allowCoreMLAccelerator: true,
                     allowSpeculativeLookahead: 0,
                     reason: lowPower ? String(localized: "Low Power Mode") : String(localized: "Critical thermal")
                 )
@@ -189,7 +192,7 @@ enum AnalysisResourcePolicy {
                 maxConcurrentJobs: 1,
                 inferenceThreads: 1,
                 taskPriority: .background,
-                allowCoreMLAccelerator: false,
+                allowCoreMLAccelerator: true,
                 allowSpeculativeLookahead: 0,
                 reason: lowPower ? String(localized: "Low Power Mode") : String(localized: "Critical thermal")
             )
@@ -211,7 +214,7 @@ enum AnalysisResourcePolicy {
                 maxConcurrentJobs: 1,
                 inferenceThreads: 1,
                 taskPriority: .utility,
-                allowCoreMLAccelerator: false,
+                allowCoreMLAccelerator: true,
                 allowSpeculativeLookahead: 0,
                 reason: String(localized: "Serious thermal")
             )

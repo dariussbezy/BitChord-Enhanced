@@ -270,6 +270,7 @@ fn the_recording_duration_takes_precedence_over_its_mix_out_anchor() {
         pipeline_tail_frames: 0,
         output_generation: 0,
         queue_target_ms: 250,
+        rendered_chunks: 0,
         underrun_counter: None,
         observed_underruns: 0,
         nerd: Arc::new(Mutex::new(NerdSnapshot::default())),

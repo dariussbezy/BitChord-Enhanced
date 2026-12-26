@@ -3,6 +3,7 @@ import CoreGraphics
 import CryptoKit
 import Foundation
 import ImageIO
+import os
 import BitChordShared
 
 /// Disk LRU of completed stream files — Apple stand-in for upstream `AudioCache`
@@ -104,6 +105,13 @@ actor StreamFileCache {
             }
         }
         return aliases?[id] ?? []
+    }
+
+    /// Whether a file the player has open is one of the cache's, without a look
+    /// at the disk: the player's menu asks each time it is drawn.
+    func holds(_ path: String?) -> Bool {
+        guard let path else { return false }
+        return path.contains("/Caches/BitChord/audio/")
     }
 
     func path(for videoId: String, maxKbps: Int = Int.max, requireLossless: Bool = false, allowGrowing: Bool = true, allowQualityFallback: Bool = false, onlyOriginal: Bool = false) -> String? {
@@ -1171,10 +1179,15 @@ enum DiskCache {
     static func cachesSubfolder(_ name: String) -> URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("BitChord/\(name)", isDirectory: true)
+        // Asked for many times over for a single song, now and then by the
+        // screen itself: made, and its protection set, once.
+        if made.withLock({ $0.contains(name) }), FileManager.default.fileExists(atPath: dir.path) { return dir }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if name == "audio" || name == "canvas" { allowLockedPlayback(dir) }
+        made.withLock { _ = $0.insert(name) }
         return dir
     }
+    private static let made = OSAllocatedUnfairLock(initialState: Set<String>())
 
     static func hashName(_ raw: String) -> String {
         SHA256.hash(data: Data(raw.utf8)).map { String(format: "%02x", $0) }.joined()
