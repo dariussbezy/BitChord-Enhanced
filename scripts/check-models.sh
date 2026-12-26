@@ -68,6 +68,7 @@ mkdir -p "$work/modulecache"
 # -module-cache-path: keep the clang module cache next to the build, so a restricted
 # temporary directory cannot fail the compile.
 xcrun swiftc -O -disable-sandbox -module-cache-path "$work/modulecache" -o "$bin" \
+  "$repo/AppleApp/Sources/App/HomeRepository.swift" \
   "$repo/AppleApp/Sources/PlaybackSession/AutomixModelStore.swift" \
   "$here/models-verify/main.swift" || exit 2
 

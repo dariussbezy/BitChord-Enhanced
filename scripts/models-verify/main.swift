@@ -191,6 +191,24 @@ for id in AutomixModelStore.ModelID.allCases {
     }
 }
 
+// MARK: - 1a. A release that is not there is answered from the other place
+
+print("\nthe other copy")
+do {
+    let directory = temporaryDirectory("fallback")
+    var there = spec(.beat, path: "missing.bin", name: specName(for: .beat), sha: fixture.goodSHA, size: fixture.size)
+    let alone = makeStore(directory: temporaryDirectory("no-fallback"), specs: [there])
+    await alone.download(.beat, allowMetered: true)
+    check("a missing file with no other copy fails", !alone.status(of: .beat).isInstalled, "\(alone.status(of: .beat))")
+    there.fallback = baseURL.appendingPathComponent(fixturePath(for: .beat))
+    // What an earlier transfer left is gone on from, not started over.
+    let half = try Data(contentsOf: fixtureDirectory.appendingPathComponent("good.bin")).prefix(1000)
+    try half.write(to: directory.appendingPathComponent(specName(for: .beat) + ".part"))
+    let store = makeStore(directory: directory, specs: [there])
+    await store.download(.beat, allowMetered: true)
+    check("the other copy is fetched", store.status(of: .beat).isInstalled, "\(store.status(of: .beat))")
+}
+
 // MARK: - 1b. A stale install of the same name is not "installed"
 
 print("\nmigration from a stale graph")

@@ -1,0 +1,39 @@
+# Puts the models the app downloads in a release of this repository. Started by
+# hand, once: the files are taken from where they were first published and only
+# go up if they are exactly the ones the app asks for.
+name: Models
+on:
+  workflow_dispatch:
+concurrency:
+  group: models
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch and check
+        run: scripts/models-release/fetch.sh out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=models-v1
+          draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
+          if [ "$draft" = "false" ]; then
+            echo "$tag is already published"
+            exit 0
+          fi
+          # A run that broke off leaves a draft behind.
+          if [ "$draft" = "true" ]; then gh release delete "$tag" --yes; fi
+          # A pre-release, so that it is never offered as a version of the app.
+          gh release create "$tag" --draft --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Models v1" --notes-file scripts/models-release/notes.md out/*
+          gh release edit "$tag" --draft=false --prerelease

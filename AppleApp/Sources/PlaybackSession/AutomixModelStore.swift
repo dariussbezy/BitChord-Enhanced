@@ -37,7 +37,7 @@ private let automixModelLog = OSLog(
 /// transfer can put a bad graph in the analyzer.
 ///
 /// Deliberately free of `BitChordShared` and SwiftUI:
-/// `scripts/check-models.sh` compiles this file alone with the real network and
+/// `scripts/check-models.sh` compiles this file and `HomeRepository` with the real network and
 /// real hashing, and a file that can only be exercised from inside the app is a
 /// file whose download logic is only ever tested by hand. Policy that belongs to
 /// the app — whether a metered connection is acceptable, whether the sheet has
@@ -87,6 +87,16 @@ final class AutomixModelStore {
         let byteCount: Int64
         let sha256: String
         let url: URL
+        /// Where the same bytes were first published, asked when `url` has none.
+        var fallback: URL? = nil
+
+        /// All five are kept in one release of this repository, a pre-release so
+        /// that it is never taken for a version of the app.
+        /// `.github/workflows/models.yml` makes it.
+        static let homeTag = "models-v1"
+        private static func home(_ name: String) -> URL {
+            URL(string: HomeRepository.page + "/releases/download/\(homeTag)/" + name)!
+        }
 
         var sizeText: String {
             ByteCountFormatter.string(fromByteCount: byteCount, countStyle: .file)
@@ -103,8 +113,8 @@ final class AutomixModelStore {
             detail: String(localized: "Lands transitions on the beat."),
             byteCount: 23_478_460,
             sha256: "9f10e5efa37d3e120da2121141825fe54b23b487b32dd25a54f89039fd8f85cb",
-            // The owner's release asset; the tag is the pin, not a branch.
-            url: URL(string: "https://github.com/bagumamartin/BitChord/releases/download/model-beat-this-final0-v1/beat_this_full_int8.onnx")!
+            url: home("beat_this_full_int8.onnx"),
+            fallback: URL(string: "https://github.com/bagumamartin/BitChord/releases/download/model-beat-this-final0-v1/beat_this_full_int8.onnx")
         )
 
         // Core ML compilation of the same Beat This! final0 checkpoint (CPJKU,
@@ -121,8 +131,8 @@ final class AutomixModelStore {
             // instead of about 460 MB. Same beats on every parity track.
             byteCount: 18_826_124,
             sha256: "cd00f20bd602f4d1532f0b683fe418f278affead3494f954032039d902b5b88f",
-            // The owner's release asset; the tag is the pin, not a branch.
-            url: URL(string: "https://github.com/bagumamartin/BitChord/releases/download/model-beat-this-final0-coreml-v2/beat_this_final0_coreml.aar")!
+            url: home("beat_this_final0_coreml.aar"),
+            fallback: URL(string: "https://github.com/bagumamartin/BitChord/releases/download/model-beat-this-final0-coreml-v2/beat_this_final0_coreml.aar")
         )
 
         /// The compiled bundle this archive yields. Kept next to the archive so
@@ -143,8 +153,8 @@ final class AutomixModelStore {
             detail: String(localized: "Keeps two singers from overlapping."),
             byteCount: 23_209_009,
             sha256: "7eba6bebce0cc2e2d3b5c0e490a8074e66ce27f64170c6802b245740dcaf21ef",
-            // The owner's release asset; the tag is the pin, not a branch.
-            url: URL(string: "https://github.com/bagumamartin/BitChord/releases/download/model-umxhq-vocals-v1/vocals_umxhq_int8.onnx")!
+            url: home("vocals_umxhq_int8.onnx"),
+            fallback: URL(string: "https://github.com/bagumamartin/BitChord/releases/download/model-umxhq-vocals-v1/vocals_umxhq_int8.onnx")
         )
 
         // SCNet (MIT, github.com/starrytong/SCNet) as exported by
@@ -158,7 +168,8 @@ final class AutomixModelStore {
             detail: String(localized: "Splits a song into vocals, drums, bass and other."),
             byteCount: 26_844_182,
             sha256: "2b7ea1b451dc18a4c51d25ffbd4e4b3d4570bd9a1798425ba421f05b29abede5",
-            url: URL(string: "https://github.com/kushagrasinghx/BitChord/releases/download/v1.11.1/model_stems_scnet_q8.onnx")!
+            url: home("model_stems_scnet_q8.onnx"),
+            fallback: URL(string: "https://github.com/kushagrasinghx/BitChord/releases/download/v1.11.1/model_stems_scnet_q8.onnx")
         )
 
         // Meta's Omnilingual ASR CTC 300M v2 (Apache-2.0), exported by
@@ -172,7 +183,8 @@ final class AutomixModelStore {
             detail: String(localized: "Works in most languages."),
             byteCount: 245_425_387,
             sha256: "dbb6e150a0854a3d73f18f9f50d3667711d70707fde03fced49df83ca5539b1d",
-            url: URL(string: "https://github.com/bagumamartin/BitChord/releases/download/model-lyric-timing-v1/lyric_timing.aar")!
+            url: home("lyric_timing.aar"),
+            fallback: URL(string: "https://github.com/bagumamartin/BitChord/releases/download/model-lyric-timing-v1/lyric_timing.aar")
         )
         static let lyricsCompiledName = "LyricTiming.mlmodelc"
     }
@@ -801,33 +813,14 @@ final class AutomixModelStore {
 
         status[id] = .downloading(spec.byteCount > 0 ? Double(existing) / Double(spec.byteCount) : 0)
 
-        var request = URLRequest(url: spec.url)
-        request.httpMethod = "GET"
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        if existing > 0 {
-            request.setValue("bytes=\(existing)-", forHTTPHeaderField: "Range")
-        }
-
-        let delegate = PartWriter(
-            part: part,
-            append: existing > 0,
-            initial: existing,
-            onProgress: { [weak self] reached in
-                Task { @MainActor in self?.noteProgress(id, bytes: reached) }
-            }
-        )
-        let session = Self.makeSession(delegate: delegate)
-        defer { session.finishTasksAndInvalidate() }
-        let task = session.dataTask(with: request)
-
         do {
-            try await withTaskCancellationHandler {
-                try await withCheckedThrowingContinuation { continuation in
-                    delegate.attach(continuation)
-                    task.resume()
-                }
-            } onCancel: {
-                task.cancel()
+            do {
+                try await fetch(id, from: spec.url, into: part, after: existing)
+            } catch AutomixModelError.badStatus(let code) {
+                // Nothing was written: the bytes are pinned, so the other copy
+                // goes on from the same place.
+                guard let fallback = spec.fallback else { throw AutomixModelError.badStatus(code) }
+                try await fetch(id, from: fallback, into: part, after: existing)
             }
 
             status[id] = .verifying
@@ -851,6 +844,36 @@ final class AutomixModelStore {
                     ? "\(error.localizedDescription) · \(Self.bytes(reached)) kept, try again to resume"
                     : error.localizedDescription
             )
+        }
+    }
+
+    /// One transfer into the part file, from where it left off.
+    private func fetch(_ id: ModelID, from url: URL, into part: URL, after existing: Int64) async throws {
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        if existing > 0 {
+            request.setValue("bytes=\(existing)-", forHTTPHeaderField: "Range")
+        }
+
+        let delegate = PartWriter(
+            part: part,
+            append: existing > 0,
+            initial: existing,
+            onProgress: { [weak self] reached in
+                Task { @MainActor in self?.noteProgress(id, bytes: reached) }
+            }
+        )
+        let session = Self.makeSession(delegate: delegate)
+        defer { session.finishTasksAndInvalidate() }
+        let task = session.dataTask(with: request)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                delegate.attach(continuation)
+                task.resume()
+            }
+        } onCancel: {
+            task.cancel()
         }
     }
 
