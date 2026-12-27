@@ -154,7 +154,12 @@ final class PlaybackController {
 
     let engine = PlayerEngine()
 
-    var state: PlaybackState = .stopped { didSet { marks.follow(current?.id, state) } }
+    var state: PlaybackState = .stopped {
+        didSet {
+            marks.follow(current?.id, state)
+            if state != oldValue { paceClock() }
+        }
+    }
     var current: QueueEntry? { didSet { marks.follow(current?.id, state) } }
     /// Which row or card is the song in the player. Lists read this rather than
     /// `current`, which would redraw every one of them on each change.
@@ -431,8 +436,17 @@ final class PlaybackController {
     @ObservationIgnored var queueEditRevision: UInt64 = 0
     /// Open views that show the engine's moving figures.
     @ObservationIgnored var liveStatsReaders = 0
-    @ObservationIgnored private var listeningTicks = 0
-    @ObservationIgnored private var listeningTickId: String?
+    /// When the once-a-second work was last done, and for which song.
+    @ObservationIgnored private var secondWorkAt = Date.distantPast
+    @ObservationIgnored private var secondWorkId: String?
+    /// The app is not on screen.
+    @ObservationIgnored var away = false {
+        didSet {
+            guard started, away != oldValue else { return }
+            // Back on screen: at the right place in the song from the start.
+            if away { paceClock() } else { clockTick() }
+        }
+    }
     /// Multi-selection state for the queue UI. Owned here so scrolling never
     /// disposes the selection.
     @ObservationIgnored let queueSelection = QueueSelectionState()
@@ -720,7 +734,7 @@ final class PlaybackController {
     var restoredStart: (entryId: String, position: Double)?
     var lastPersistAt = Date.distantPast
 
-    private var positionTimer: Timer?
+    @ObservationIgnored private var positionTimer: Timer?
     var started = false
     /// The output stream must exist before a restored track is loaded into the
     /// engine. Keeping the startup task lets each load await that one boot
@@ -1004,84 +1018,110 @@ final class PlaybackController {
                 throw error
             }
         }
-        defer { positionTimer?.tolerance = 0.03 }
-        positionTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                for event in drainTechnicalEvents() { self.debugLog.record(event) }
-                #if os(iOS)
-                LyricActivityController.shared.tick(self)
-                LyricProgressTask.shared.tick(self)
-                LyricsWindow.shared.tick(self)
-                IslandRoom.shared.tick(self)
-                #endif
-                #if os(macOS)
-                // Runs before the casting guard so DAC volume also leaves when
-                // a cast session starts mid-bit-perfect.
-                self.updateDacVolumeActivity()
-                #endif
-                // A receiver keeps its own clock; the engine here is stopped.
-                guard !CastManager.shared.isCasting else { return }
-                self.pollStreamRecovery()
-                if self.racingLossless && !QualityUpgrade.isRacing(self.current?.id) {
-                    self.racingLossless = false
-                }
-                guard self.state == .playing else { return }
-                // Load/handoff snapshots precede the first rendered chunk. Refresh
-                // engine evidence as playback changes; do not display that stale snapshot.
-                if self.dolbyRenderer == nil {
-                    let latest = self.engine.nerdStats()
-                    // Buffer depth and gain move on every tick, and whoever
-                    // shows the quality would redraw with them.
-                    if self.liveStatsReaders > 0 ? self.nerd != latest : !latest.soundsLike(self.nerd) {
-                        self.nerd = latest
-                        self.republishPresenceIfQualityChanged()
-                    }
-                }
-                self.position = self.playbackPosition
-                self.positionSampledAt = Date()
-                self.nowPlaying.follow(position: self.position, rate: self.playbackRate)
-                if let sample = self.pendingPlaybackLatency,
-                   sample.entryID == self.current?.id,
-                   let resolvedAt = sample.resolvedAt,
-                   let firstBufferAt = sample.firstBufferAt,
-                   self.position > sample.initialPosition + 0.01 {
-                    let audibleAt = ProcessInfo.processInfo.systemUptime
-                    let summary = String(
-                        format: "latency: tap→resolved %.0fms, →first buffer %.0fms, →first audible %.0fms (%@, %@)",
-                        (resolvedAt - sample.startedAt) * 1_000,
-                        (firstBufferAt - sample.startedAt) * 1_000,
-                        (audibleAt - sample.startedAt) * 1_000,
-                        sample.cacheState as NSString,
-                        sample.client as NSString
-                    )
-                    PlaybackDebugLog.shared.record(summary, about: sample.entryID)
-                    self.pendingPlaybackLatency = nil
-                }
-                // The periodic output-health NSLog that used to sit here is
-                // gone: every figure it carried — buffered frames, silent
-                // callbacks, rebuilds, xruns and the output peak — is on the
-                // Audio Pipeline sheet, live and without a console. It was the
-                // loudest thing in the log, five lines a second after every
-                // load, and it answered its question.
-                self.tickSleep()
-                self.tickScrobble()
-                self.tickHistory()
-                self.listeningTicks += 1
-                if self.listeningTicks >= 4 || self.current?.id != self.listeningTickId {
-                    self.listeningTicks = 0
-                    self.listeningTickId = self.current?.id
-                    self.tickListening()
-                }
-                self.bestPartPositionDidUpdate()
-                self.feedAnalysisGovernor()
-                if Date().timeIntervalSince(self.lastPersistAt) >= 4 {
-                    self.lastPersistAt = Date()
-                    // Every change of the queue saves itself; only the place in
-                    // the song moves on its own.
-                    self.persistPosition()
-                }
+        paceClock()
+    }
+
+    /// How often the clock has to go. Four times a second for whoever watches
+    /// the song move, and once when nobody does: with the song paused, or the
+    /// app away and no words shown outside it. The processor is asleep between
+    /// two strokes, and each one wakes it.
+    private var clockPace: TimeInterval {
+        #if os(iOS)
+        // These tell time by it, paused or not.
+        if LyricActivityController.shared.on || LyricProgressTask.shared.on || LyricsWindow.shared.on { return 0.25 }
+        #endif
+        if CastManager.shared.isCasting { return 0.25 }
+        return away || (state != .playing && state != .buffering) ? 1 : 0.25
+    }
+
+    /// Sets the clock going, or to the pace it should go at now.
+    func paceClock() {
+        guard started else { return }
+        let pace = clockPace
+        guard positionTimer?.isValid != true || positionTimer?.timeInterval != pace else { return }
+        positionTimer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: pace, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.clockTick() }
+        }
+        timer.tolerance = pace < 1 ? 0.03 : 0.3
+        positionTimer = timer
+    }
+
+    private func clockTick() {
+        paceClock()
+        for event in drainTechnicalEvents() { debugLog.record(event) }
+        #if os(iOS)
+        LyricActivityController.shared.tick(self)
+        LyricProgressTask.shared.tick(self)
+        LyricsWindow.shared.tick(self)
+        IslandRoom.shared.tick(self)
+        #endif
+        #if os(macOS)
+        // Runs before the casting guard so DAC volume also leaves when
+        // a cast session starts mid-bit-perfect.
+        updateDacVolumeActivity()
+        #endif
+        // A receiver keeps its own clock; the engine here is stopped.
+        guard !CastManager.shared.isCasting else { return }
+        pollStreamRecovery()
+        if racingLossless && !QualityUpgrade.isRacing(current?.id) {
+            racingLossless = false
+        }
+        guard state == .playing else { return }
+        let now = Date()
+        // What is counted in whole seconds or changes a few times a song.
+        let second = now.timeIntervalSince(secondWorkAt) >= 0.8 || current?.id != secondWorkId
+        // Load/handoff snapshots precede the first rendered chunk. Refresh
+        // engine evidence as playback changes; do not display that stale snapshot.
+        if dolbyRenderer == nil, second || liveStatsReaders > 0 || position < 5 {
+            let latest = engine.nerdStats()
+            // Buffer depth and gain move on every tick, and whoever
+            // shows the quality would redraw with them.
+            if liveStatsReaders > 0 ? nerd != latest : !latest.soundsLike(nerd) {
+                nerd = latest
+                republishPresenceIfQualityChanged()
             }
+        }
+        position = playbackPosition
+        positionSampledAt = Date()
+        nowPlaying.follow(position: position, rate: playbackRate)
+        if let sample = pendingPlaybackLatency,
+           sample.entryID == current?.id,
+           let resolvedAt = sample.resolvedAt,
+           let firstBufferAt = sample.firstBufferAt,
+           position > sample.initialPosition + 0.01 {
+            let audibleAt = ProcessInfo.processInfo.systemUptime
+            let summary = String(
+                format: "latency: tap→resolved %.0fms, →first buffer %.0fms, →first audible %.0fms (%@, %@)",
+                (resolvedAt - sample.startedAt) * 1_000,
+                (firstBufferAt - sample.startedAt) * 1_000,
+                (audibleAt - sample.startedAt) * 1_000,
+                sample.cacheState as NSString,
+                sample.client as NSString
+            )
+            PlaybackDebugLog.shared.record(summary, about: sample.entryID)
+            pendingPlaybackLatency = nil
+        }
+        // The periodic output-health NSLog that used to sit here is
+        // gone: every figure it carried — buffered frames, silent
+        // callbacks, rebuilds, xruns and the output peak — is on the
+        // Audio Pipeline sheet, live and without a console. It was the
+        // loudest thing in the log, five lines a second after every
+        // load, and it answered its question.
+        tickSleep()
+        bestPartPositionDidUpdate()
+        guard second else { return }
+        secondWorkAt = now
+        secondWorkId = current?.id
+        tickScrobble()
+        tickHistory()
+        tickListening()
+        feedAnalysisGovernor()
+        if now.timeIntervalSince(lastPersistAt) >= 10 {
+            lastPersistAt = now
+            // Every change of the queue saves itself; only the place in
+            // the song moves on its own.
+            persistPosition()
         }
     }
 

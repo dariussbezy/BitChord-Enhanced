@@ -821,8 +821,7 @@ impl SwapHarness {
     }
 }
 
-/// Music that plays by itself wakes the mixer a few times a second, a mix as
-/// often as it takes, and a paused song hardly ever.
+/// Music wakes the mixer a few times a second, and a paused song hardly ever.
 #[test]
 fn the_mixer_rests_while_nothing_is_due() {
     use std::time::Duration;
@@ -840,7 +839,7 @@ fn the_mixer_rests_while_nothing_is_due() {
     queued(&state, 125);
     assert_eq!(rest_for(&state, true), None);
     // A stream that has not arrived is asked for again soon, not at once.
-    assert_eq!(rest_for(&state, false), Some(Duration::from_millis(4)));
+    assert_eq!(rest_for(&state, false), Some(Duration::from_millis(10)));
     queued(&state, 250);
     state.flush_ring.store(true, Ordering::Release);
     assert_eq!(rest_for(&state, true), Some(Duration::from_millis(4)));

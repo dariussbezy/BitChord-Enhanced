@@ -10,6 +10,10 @@ use rtrb::Producer;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+/// How often the audio pipeline sheet's figures are written down while nothing
+/// about the stages changes. A change is written at once.
+const DIAGNOSTICS_EVERY: Duration = Duration::from_millis(500);
+
 fn diagnostic_stage_signature(state: &MixerState) -> u32 {
     let primary = if state.transition.as_ref().is_some_and(|t| t.handed_off) {
         state.incoming.as_ref().or(state.current.as_ref())
@@ -381,7 +385,7 @@ pub(super) fn render_available(state: &mut MixerState, ring: &mut Producer<f32>)
             let publish_diagnostics = state.last_diagnostic_signature != Some(signature)
                 || state
                     .last_diagnostic_publish
-                    .is_none_or(|last| now.duration_since(last) >= Duration::from_millis(250));
+                    .is_none_or(|last| now.duration_since(last) >= DIAGNOSTICS_EVERY);
             if publish_diagnostics {
                 state.last_diagnostic_signature = Some(signature);
                 state.last_diagnostic_publish = Some(now);
@@ -626,7 +630,7 @@ pub(super) fn render_bitperfect_available(state: &mut MixerState, ring: &mut Pro
         let publish_diagnostics = state.last_diagnostic_signature != Some(signature)
             || state
                 .last_diagnostic_publish
-                .is_none_or(|last| now.duration_since(last) >= Duration::from_millis(250));
+                .is_none_or(|last| now.duration_since(last) >= DIAGNOSTICS_EVERY);
         if publish_diagnostics {
             state.last_diagnostic_signature = Some(signature);
             state.last_diagnostic_publish = Some(now);

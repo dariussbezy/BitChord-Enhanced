@@ -347,12 +347,16 @@ fn rest_for(state: &MixerState, worked: bool) -> Option<Duration> {
     if buffered < target {
         // Nothing came of it: a stream still on its way, or the end of the last
         // song playing out.
-        return if worked { None } else { Some(soon) };
+        return if worked { None } else if outputs { Some(Duration::from_millis(10)) } else { Some(soon) };
     }
-    // A mix is placed on the beat, from what is heard at the moment it is due.
-    if !outputs || state.transition.is_some() || !state.retiring.is_empty() {
+    // Voices on their way out are faded by the clock, not by what is rendered.
+    if !outputs || !state.retiring.is_empty() {
         return Some(soon);
     }
     let spare = (buffered - target / 2) * 1000 / rate;
-    Some(Duration::from_millis(spare.clamp(4, 150)))
+    // A mix is placed and faded by the frames rendered, so it needs no more
+    // than any other music. Only the picture that goes with it is told where
+    // the beat is from here.
+    let blending = state.transition.as_ref().is_some_and(|t| t.phase == Phase::Fading);
+    Some(Duration::from_millis(spare.clamp(4, if blending { 30 } else { 150 })))
 }

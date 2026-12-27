@@ -310,6 +310,9 @@ private final class CoverWall {
             slide.byValue = strip.travel
             slide.duration = strip.seconds
             slide.repeatCount = .infinity
+            #if os(iOS)
+            slide.preferredFrameRateRange = .smooth
+            #endif
             slide.timingFunction = CAMediaTimingFunction(name: .linear)
             strip.layer.add(slide, forKey: "drift")
         }

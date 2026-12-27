@@ -254,6 +254,9 @@ private struct BusyRing: View {
     @State private var turned = false
 
     var body: some View {
+        #if os(iOS)
+        TurningRing(still: still, tint: tint).frame(width: 28, height: 28)
+        #else
         Circle()
             .trim(from: 0, to: 0.7)
             .stroke(tint, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
@@ -263,6 +266,7 @@ private struct BusyRing: View {
                 guard !still else { return }
                 withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { turned = true }
             }
+        #endif
     }
 }
 
@@ -286,19 +290,20 @@ struct QualityMark: View {
     let badge: PlaybackQualityBadge
     let style: PlayerButtonStyle
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var active = false
 
     var body: some View {
-        content
-            .opacity(badge.searching && active ? 0.5 : 1)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: badge)
-            .task(id: [badge.searching, badge.premium, reduceMotion]) {
-                active = false
-                guard !reduceMotion, badge.searching || (badge.premium && style == .original) else { return }
-                withAnimation(.easeInOut(duration: badge.searching ? 0.9 : 2.8).repeatForever(autoreverses: badge.searching)) {
-                    active = true
-                }
-            }
+        // Twelve times a second is enough for a few letters to breathe. As an
+        // animation it was worked out a hundred and twenty times a second.
+        TimelineView(.animation(minimumInterval: 1.0 / 12, paused: reduceMotion || !badge.searching)) { timeline in
+            content.opacity(breath(at: timeline.date))
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: badge)
+    }
+
+    /// Down to half and back, 0.9 seconds each way, while a better copy is looked for.
+    private func breath(at date: Date) -> Double {
+        guard badge.searching, !reduceMotion else { return 1 }
+        return 0.75 + 0.25 * cos(date.timeIntervalSinceReferenceDate / 0.9 * .pi)
     }
 
     @ViewBuilder private var content: some View {
@@ -316,11 +321,8 @@ struct QualityMark: View {
                 .foregroundStyle(.white.opacity(badge.premium ? 0.7 : 0.45))
                 .overlay {
                     if badge.premium, !reduceMotion {
-                        GeometryReader { area in
-                            LinearGradient(colors: [.clear, .white.opacity(0.7), .clear], startPoint: .leading, endPoint: .trailing)
-                                .offset(x: area.size.width * (active ? 1 : -1))
-                        }
-                        .mask { label(size: 12.5) }
+                        PassingLight()
+                            .mask { label(size: 12.5) }
                     }
                 }
         }

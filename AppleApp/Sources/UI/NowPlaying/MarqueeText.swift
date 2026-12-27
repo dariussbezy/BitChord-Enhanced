@@ -255,6 +255,9 @@ private final class CrawlView: CrawlBase {
         shade.values = [shades(away: false), shades(away: true), shades(away: true), shades(away: false)]
         shade.keyTimes = [0, turn / duration, 1 - turn / duration, 1].map { NSNumber(value: $0) }
         shade.duration = duration
+        #if os(iOS)
+        shade.preferredFrameRateRange = .calm
+        #endif
         edges.add(shade, forKey: "crawl")
         return duration
     }

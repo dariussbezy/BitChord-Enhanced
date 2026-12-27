@@ -104,8 +104,9 @@ final class DownloadStore {
     private var taskVersions: [String: UUID] = [:]
     private var transferring: Set<String> = []
     private var leasePaths: Set<String> = []
-    private var timer: Timer?
-    @ObservationIgnored private var idleTicks = 0
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var workerIdle = false
+    @ObservationIgnored private var prunedAt = Date()
     private var syncs: Set<String> = []
     private var writable = true
     private let backend: any DownloadBackend
@@ -159,7 +160,7 @@ final class DownloadStore {
                 let actions = self.restoreActions; self.restoreActions.removeAll()
                 actions.forEach { $0() }
                 self.refresh()
-                self.timer = Self.workTimer { [weak self] in self?.workTick() }
+                self.paceWork()
                 self.pump()
             }
             return
@@ -181,26 +182,33 @@ final class DownloadStore {
         refreshDownloadedEntryKeys()
         if startWorker {
             refresh()
-            timer = Self.workTimer { [weak self] in self?.workTick() }
+            paceWork()
             pump()
         }
     }
 
-    private static func workTimer(_ tick: @escaping @MainActor () -> Void) -> Timer {
-        let timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
-            Task { @MainActor in tick() }
+    /// Every change prunes by itself; the timer only starts queued jobs and
+    /// retries a file that was in use. With nothing to download it looks in
+    /// twice a minute, not thirty times: each look wakes a sleeping phone.
+    private func paceWork() {
+        let idle = !hasWork
+        guard timer == nil || idle != workerIdle else { return }
+        workerIdle = idle
+        timer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: idle ? 30 : 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.workTick() }
         }
-        timer.tolerance = 0.5
-        return timer
+        timer.tolerance = idle ? 10 : 0.5
+        self.timer = timer
     }
 
-    /// Every change prunes by itself; the timer only starts queued jobs and
-    /// retries a file that was in use, so an idle app sweeps once a minute.
+    private var hasWork: Bool { jobs.contains { $0.status == .queued || $0.status == .running } }
+
     private func workTick() {
         pump()
-        idleTicks += 1
-        guard idleTicks >= 30 || activeCount > 0 else { return }
-        idleTicks = 0
+        paceWork()
+        guard Date().timeIntervalSince(prunedAt) >= 60 || activeCount > 0 else { return }
+        prunedAt = Date()
         prune()
     }
 
@@ -309,6 +317,7 @@ final class DownloadStore {
         guard writable else { return }
         index.jobs = jobs
         refreshActivities()
+        if timer != nil { paceWork() }
         do { try JSONEncoder().encode(index).write(to: indexURL, options: .atomic) }
         catch { writable = false; PlaybackDebugLog.shared.record("download index save failed: \(error)") }
     }

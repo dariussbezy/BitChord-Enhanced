@@ -141,7 +141,14 @@ enum AnalysisResourcePolicy {
     /// Seconds before a planned transition at which work becomes urgent.
     static let urgencyThreshold: Double = 30
     /// Buffered-frame floor below which playback is considered under pressure.
-    static let bufferPressureThreshold: UInt64 = 8192
+    /// The mixer fills up when half of its quarter of a second has been heard,
+    /// so anything above that half is an ordinary moment, and so is a little less.
+    static let bufferPressureThreshold: UInt64 = 2048
+
+    /// Whether a transition is close, whatever has been done for it.
+    static func isClose(_ seconds: Double?) -> Bool {
+        seconds.map { $0 >= 0 && $0 <= urgencyThreshold } ?? false
+    }
 
     static func budget(for snapshot: AnalysisSignalSnapshot) -> AnalysisBudget {
         let userCap = max(1, min(4, snapshot.userThreadUpperBound))
@@ -156,11 +163,7 @@ enum AnalysisResourcePolicy {
 
         // Urgency: the next transition is close and its analysis is not done.
         let urgent: Bool = {
-            guard let seconds = snapshot.secondsUntilNextTransition,
-                  seconds >= 0, seconds <= urgencyThreshold,
-                  !snapshot.isNextTrackAnalysed
-            else { return false }
-            return true
+            isClose(snapshot.secondsUntilNextTransition) && !snapshot.isNextTrackAnalysed
         }()
 
         // --- Background: under the system's CPU limit, whatever else is true ---
@@ -444,7 +447,10 @@ final class AnalysisResourceGovernor: @unchecked Sendable {
     /// Current playback buffer health, in frames.
     func noteBufferHealth(bufferedFrames: UInt64) {
         lock.lock()
-        let changed = fedBufferedFrames != bufferedFrames
+        // Only which side of the line it is on: the depth itself is another
+        // number every time, and had all of this worked out every two seconds.
+        let line = AnalysisResourcePolicy.bufferPressureThreshold
+        let changed = (fedBufferedFrames < line) != (bufferedFrames < line)
         fedBufferedFrames = bufferedFrames
         lock.unlock()
         if changed { scheduleReevaluation() }
@@ -457,7 +463,8 @@ final class AnalysisResourceGovernor: @unchecked Sendable {
     ///   already cached.
     func noteTransitionUrgency(secondsUntilTransition: Double?, isNextTrackAnalysed: Bool) {
         lock.lock()
-        let changed = fedSecondsUntilTransition != secondsUntilTransition
+        let changed = AnalysisResourcePolicy.isClose(fedSecondsUntilTransition)
+            != AnalysisResourcePolicy.isClose(secondsUntilTransition)
             || fedIsNextTrackAnalysed != isNextTrackAnalysed
         fedSecondsUntilTransition = secondsUntilTransition
         fedIsNextTrackAnalysed = isNextTrackAnalysed

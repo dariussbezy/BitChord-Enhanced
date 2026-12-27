@@ -233,20 +233,6 @@ impl Interpolator {
             cursor: 0,
         }
     }
-    /// The most any phase can come out at for input no louder than 1.
-    fn worst_gain(&self) -> f64 {
-        (0..4)
-            .map(|phase| self.taps.iter().map(|t| t[phase].abs() * 4.0).sum())
-            .fold(0.0, f64::max)
-    }
-    /// The loudest sample still in the filter.
-    fn held_peak(&self) -> f64 {
-        self.history[..33]
-            .iter()
-            .flatten()
-            .fold(0.0, |peak: f64, v| peak.max(v.abs()))
-            / 4.0
-    }
     fn push(&mut self, x: [f64; 2]) {
         let x = x.map(|v| v * 4.0);
         self.history[self.cursor] = x;
@@ -270,6 +256,59 @@ impl Interpolator {
             }
         }
         std::array::from_fn(|phase| [left[phase], right[phase]])
+    }
+}
+/// The limiter's look at the peaks between the samples: the filter above, once
+/// more, in the precision a peak needs and no other. It only ever answers "over
+/// the ceiling or not", for every frame that is played, and twice as many
+/// numbers fit beside each other this way.
+struct PeakDetector {
+    /// Newest sample last, as the history lies.
+    taps: [[f32; 4]; 33],
+    history: [[f32; 2]; 66],
+    cursor: usize,
+    /// The most any phase can come out at for input no louder than 1.
+    worst_gain: f32,
+}
+impl PeakDetector {
+    /// What the shorter numbers may be out by.
+    const SLACK: f64 = 1.0 + 2e-6;
+
+    fn new() -> Self {
+        let mut taps = Interpolator::new().taps.map(|row| row.map(|t| (t * 4.0) as f32));
+        taps.reverse();
+        let worst_gain = (0..4)
+            .map(|phase| taps.iter().map(|t| t[phase].abs()).sum())
+            .fold(0.0, f32::max);
+        Self { taps, history: [[0.0; 2]; 66], cursor: 0, worst_gain }
+    }
+    /// The loudest sample still in the filter.
+    fn held_peak(&self) -> f32 {
+        self.history[..33].iter().flatten().fold(0.0, |peak: f32, v| peak.max(v.abs()))
+    }
+    fn push(&mut self, x: [f32; 2]) {
+        self.history[self.cursor] = x;
+        self.history[self.cursor + 33] = x;
+        self.cursor += 1;
+        if self.cursor == 33 {
+            self.cursor = 0;
+        }
+    }
+    /// The highest of the four points up to this frame, on either side.
+    fn peak(&mut self, x: [f32; 2]) -> f32 {
+        self.push(x);
+        let window: &[[f32; 2]; 33] = self.history[self.cursor..self.cursor + 33]
+            .try_into()
+            .unwrap();
+        let mut left = [0f32; 4];
+        let mut right = [0f32; 4];
+        for (s, t) in window.iter().zip(&self.taps) {
+            for phase in 0..4 {
+                left[phase] += s[0] * t[phase];
+                right[phase] += s[1] * t[phase];
+            }
+        }
+        left.iter().chain(&right).fold(0.0, |peak: f32, v| peak.max(v.abs()))
     }
 }
 /// Holds a profile at the loudness Transparent would have had, so switching
@@ -548,9 +587,7 @@ struct QueuedFrame {
 pub struct Protector {
     rate: u32,
     queue: VecDeque<QueuedFrame>,
-    detector: Interpolator,
-    /// See [`Interpolator::worst_gain`].
-    detector_gain: f64,
+    detector: PeakDetector,
     gain: f64,
     release: f64,
     lookahead_release: f64,
@@ -559,12 +596,10 @@ pub struct Protector {
 }
 impl Protector {
     pub fn new(rate: u32) -> Self {
-        let detector = Interpolator::new();
         Self {
             rate,
             queue: VecDeque::with_capacity(rate as usize / 200 + 34),
-            detector_gain: detector.worst_gain(),
-            detector,
+            detector: PeakDetector::new(),
             gain: 1.0,
             release: (-1.0 / (rate as f64 * 0.150)).exp(),
             lookahead_release: (-((rate as usize / 200 + 33) as f64) / (rate as f64 * 0.150)).exp(),
@@ -594,10 +629,18 @@ impl Protector {
         } else {
             1.0
         };
+        // Looked at a filter's length at a time: between two drum hits of a
+        // loud song there is a lot that cannot come near the ceiling.
+        for part in samples.chunks_mut(2 * 32) {
+            self.process_part(part, ceiling);
+        }
+        self.reduction_db = (-20.0 * self.gain.max(1e-12).log10()) as f32;
+    }
+    fn process_part(&mut self, samples: &mut [f32], ceiling: f64) {
         // Quiet enough that no peak between samples can reach the ceiling
         // either: only the filter's memory has to be kept up.
-        let loudest = samples.iter().fold(0f32, |peak, s| peak.max(s.abs())) as f64;
-        let quiet = loudest.max(self.detector.held_peak()) * self.detector_gain < ceiling * 0.999;
+        let loudest = samples.iter().fold(self.detector.held_peak(), |peak, s| peak.max(s.abs()));
+        let quiet = ((loudest * self.detector.worst_gain) as f64) < ceiling * 0.999;
         for f in samples.chunks_exact_mut(2) {
             for s in f.iter_mut() {
                 if !s.is_finite() {
@@ -610,12 +653,13 @@ impl Protector {
                 bound: 1.0,
             });
             let mut peak = f[0].abs().max(f[1].abs()) as f64;
-            let input = [f[0] as f64, f[1] as f64];
+            let input = [f[0], f[1]];
             if quiet {
                 self.detector.push(input);
             } else {
-                for y in self.detector.frame(input) {
-                    peak = peak.max(y[0].abs()).max(y[1].abs());
+                let between = self.detector.peak(input) as f64;
+                if between > ceiling * PeakDetector::SLACK {
+                    peak = peak.max(between);
                 }
             }
             if peak > ceiling {
@@ -656,7 +700,6 @@ impl Protector {
                 }
             }
         }
-        self.reduction_db = (-20.0 * self.gain.max(1e-12).log10()) as f32;
     }
 }
 /// Per-deck stereo-linked feed-forward compressor for the Dynamic profile.
@@ -841,7 +884,7 @@ mod tests {
         for block in x.chunks_mut(1024) {
             p.process(block, false);
         }
-        eprintln!("30 s of audio in {:?}, gain bound {:.2}", start.elapsed(), p.detector_gain);
+        eprintln!("30 s of audio in {:?}, gain bound {:.2}", start.elapsed(), p.detector.worst_gain);
     }
     #[test]
     fn transparent_exact_below_full_scale() {

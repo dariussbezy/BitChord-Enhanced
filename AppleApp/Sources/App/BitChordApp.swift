@@ -246,6 +246,7 @@ struct BitChordApp: App {
                     LoadingMonitor.shared.setActive(phase == .active)
                     #if os(iOS)
                     AnalysisResourceGovernor.shared.noteInBackground(phase == .background)
+                    controller.away = phase == .background
                     #endif
                     if phase == .background {
                         // A sync run stops at its next checkpoint; jobs already

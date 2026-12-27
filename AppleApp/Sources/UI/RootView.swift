@@ -321,6 +321,7 @@ struct RootView: View {
         macShell
         #else
         contentStack
+        .modifier(UnderPlayer())
         .task(id: "\(auth.sessionEpoch)-\(sizeClass == .regular)") { await loadSidebarPlaylists() }
         .onReceive(NotificationCenter.default.publisher(for: .libraryPlaylistsChanged)) { _ in
             Task { await loadSidebarPlaylists() }

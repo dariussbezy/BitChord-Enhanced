@@ -187,15 +187,16 @@ enum AudioSessionManager {
                         record("preferred output rate \(effectivePreferredRate) Hz rejected (nonfatal): \(error)")
                     }
                 }
-                // Switching to another app must not underrun RemoteIO: ask
-                // for a comfortable music-playback IO buffer (~1024 frames at
-                // 44.1 kHz) when the session settled on a tiny foreground
-                // default. Nonfatal — some routes reject the request.
-                if session.preferredIOBufferDuration < 0.020 {
+                // The sound card asks for music in pieces, and every piece
+                // wakes the processor. Left alone they are tiny while the app is
+                // open; 2048 frames are 21 a second in place of 43 or 86, and
+                // leave nothing to hear: a quarter of a second is queued
+                // anyway. Nonfatal — some routes reject the request.
+                if session.preferredIOBufferDuration < 0.040 {
                     do {
-                        try session.setPreferredIOBufferDuration(0.023)
+                        try session.setPreferredIOBufferDuration(0.046)
                     } catch {
-                        record("preferred IO buffer duration 0.023 s rejected (nonfatal): \(error)")
+                        record("preferred IO buffer duration 0.046 s rejected (nonfatal): \(error)")
                     }
                 }
                 try session.setActive(true)

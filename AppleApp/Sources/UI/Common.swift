@@ -455,6 +455,11 @@ struct SkeletonBlock: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        #if os(iOS)
+        SkeletonPulse(cornerRadius: cornerRadius, still: reduceMotion)
+            .frame(height: height)
+            .accessibilityHidden(true)
+        #else
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .fill(.quaternary)
             .frame(height: height)
@@ -468,6 +473,7 @@ struct SkeletonBlock: View {
             ) { $0.opacity(reduceMotion ? 0.75 : (phase ? 0.5 : 0.9)) }
             .onAppear { phase = true }
             .accessibilityHidden(true)
+        #endif
     }
 }
 
@@ -629,14 +635,21 @@ struct EmptyStateView: View {
 /// the main thread at about a third of a core for as long as a song played —
 /// first a frame-height animation (a relayout per frame), then a scale (a
 /// display-list rebuild per frame). Layer animations are run by the render
-/// server, so the app does no per-frame work at all.
+/// server, so the app does no per-frame work at all. That one is told how fast,
+/// too: left to itself it drew these at a hundred and twenty frames a second,
+/// and the whole display with them.
 struct PlayingBars: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @Environment(\.underPlayer) private var underPlayer
+    #else
+    private let underPlayer = false
+    #endif
     var color: Color = .accentColor
     var moving = true
 
     var body: some View {
-        PlayingBarsLayers(color: color, animated: moving && !reduceMotion)
+        PlayingBarsLayers(color: color, animated: moving && !reduceMotion, held: underPlayer)
             .frame(width: 14, height: 11)
             .accessibilityElement()
             .accessibilityLabel(Text(LocalizedStringResource("Playing (music)", defaultValue: "Playing")))
@@ -652,6 +665,8 @@ private typealias PlayingBarsRepresentable = NSViewRepresentable
 private struct PlayingBarsLayers: PlayingBarsRepresentable {
     let color: Color
     let animated: Bool
+    /// Stopped where they are, with nobody to see them.
+    let held: Bool
 
     #if os(iOS)
     func makeUIView(context: Context) -> PlayingBarsView { PlayingBarsView() }
@@ -663,6 +678,7 @@ private struct PlayingBarsLayers: PlayingBarsRepresentable {
 
     private func update(_ view: PlayingBarsView, _ environment: EnvironmentValues) {
         view.configure(color: color.resolve(in: environment).cgColor, animated: animated)
+        view.hold(held)
     }
 }
 
@@ -683,6 +699,7 @@ private final class PlayingBarsView: PlayingBarsBase {
 
     private let bars = (0..<3).map { _ in CALayer() }
     private var animated = false
+    private var held = false
     #if os(iOS)
     private var foregroundObserver: NSObjectProtocol?
     #endif
@@ -728,6 +745,24 @@ private final class PlayingBarsView: PlayingBarsBase {
         guard animated != self.animated else { return }
         self.animated = animated
         applyAnimations()
+    }
+
+    func hold(_ held: Bool) {
+        guard held != self.held else { return }
+        self.held = held
+        for bar in bars {
+            if held {
+                let now = bar.convertTime(CACurrentMediaTime(), from: nil)
+                bar.speed = 0
+                bar.timeOffset = now
+            } else {
+                let stopped = bar.timeOffset
+                bar.speed = 1
+                bar.timeOffset = 0
+                bar.beginTime = 0
+                bar.beginTime = bar.convertTime(CACurrentMediaTime(), from: nil) - stopped
+            }
+        }
     }
 
     #if os(iOS)
@@ -785,6 +820,9 @@ private final class PlayingBarsView: PlayingBarsBase {
             swing.repeatCount = .infinity
             swing.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             swing.isRemovedOnCompletion = false
+            #if os(iOS)
+            swing.preferredFrameRateRange = .calm
+            #endif
             bar.add(swing, forKey: Self.animationKey)
         }
         CATransaction.commit()

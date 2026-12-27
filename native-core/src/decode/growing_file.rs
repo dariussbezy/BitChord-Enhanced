@@ -54,7 +54,8 @@ impl GrowingFile {
     }
 
     pub(super) fn wait_for_len(&self, needed: u64) -> std::io::Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(120);
+        let began = Instant::now();
+        let deadline = began + Duration::from_secs(120);
         loop {
             // The transport may replace a stalled progressive stream while the
             // mixer is waiting here. Release the reader so queued stop/load can run.
@@ -81,7 +82,10 @@ impl GrowingFile {
                     "timed out waiting for download",
                 ));
             }
-            std::thread::sleep(Duration::from_millis(8));
+            // Quick at first, for the song that is about to begin; a network
+            // that has gone away is not asked after a hundred times a second.
+            let slow = began.elapsed() > Duration::from_secs(1);
+            std::thread::sleep(Duration::from_millis(if slow { 40 } else { 8 }));
         }
     }
 }

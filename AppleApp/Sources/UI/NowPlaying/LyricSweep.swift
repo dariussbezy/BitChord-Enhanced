@@ -399,6 +399,9 @@ private final class WordsView: LyricStageView {
             let move = CABasicAnimation(keyPath: key)
             move.fromValue = value
             move.duration = SweptLine.rest
+            #if os(iOS)
+            move.preferredFrameRateRange = ThermalRelief.shared.hot ? .calm : .smooth
+            #endif
             move.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             layer.add(move, forKey: nil)
         }
