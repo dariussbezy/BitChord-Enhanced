@@ -17,6 +17,7 @@ import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.convert
+import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -40,10 +41,12 @@ import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSUUID
 import platform.Foundation.writeToFile
 import platform.posix.FILE
+import platform.posix.errno
 import platform.posix.fclose
 import platform.posix.fflush
 import platform.posix.fopen
 import platform.posix.fwrite
+import platform.posix.strerror
 
 /**
  * Swift-facing bridge for downloading audio streams.
@@ -305,8 +308,7 @@ object StreamDownloadBridge {
 
                 suspend fun appendChunk(bytes: ByteArray) {
                     if (file == null) {
-                        file = fopen(path, "wb")
-                            ?: throw IllegalStateException("open $path failed")
+                        file = createFile(path)
                     }
                     bytes.usePinned { pinned ->
                         val written = fwrite(
@@ -688,6 +690,22 @@ object StreamDownloadBridge {
             total?.let { expected -> check(received == expected) { "Full audio response ended early" } }
         }
         return total
+    }
+
+    /**
+     * Opens [path] for writing, making its folder again if that has gone, or
+     * says why it cannot be: without the reason a full phone, too many open
+     * files and a missing folder all read the same.
+     */
+    @OptIn(ExperimentalForeignApi::class)
+    internal fun createFile(path: String): CPointer<FILE> {
+        fopen(path, "wb")?.let { return it }
+        NSFileManager.defaultManager.createDirectoryAtPath(
+            path.substringBeforeLast('/'), withIntermediateDirectories = true, attributes = null, error = null,
+        )
+        fopen(path, "wb")?.let { return it }
+        val reason = strerror(errno)?.toKString() ?: "error $errno"
+        throw IllegalStateException("Could not create a file for the song: $reason")
     }
 
     @OptIn(ExperimentalForeignApi::class)

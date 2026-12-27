@@ -316,8 +316,14 @@ pub(super) fn loopmix_plan(
         return None;
     }
     let in_pick = loopmix_first_clean(incoming, incoming_entry(incoming), in_end, false)?;
-    // Deeper than the mixer opens a track, it would start from 0 instead.
-    if in_pick.loop_start > crate::mixer::max_mix_in_depth(in_duration) {
+    // No deeper than a song may be entered, no earlier than one may be left,
+    // and neither over its words.
+    let entry = incoming_entry(incoming);
+    if in_pick.loop_start > super::seam::latest_entry(incoming)
+        || out_pick.loop_end < super::seam::earliest_leave(outgoing)
+        || super::seam::sung_seconds(incoming, entry, in_pick.loop_start) > 1.5
+        || super::seam::sung_seconds(outgoing, out_pick.loop_end, out_duration) > 1.5
+    {
         return None;
     }
 

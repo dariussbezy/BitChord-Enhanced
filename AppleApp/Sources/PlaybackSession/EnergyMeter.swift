@@ -341,6 +341,7 @@ final class EnergyMeter {
         out.append("words are timed on the \(LyricModelFile.onNeuralEngine ? "neural engine" : "processor") (\(LyricModelFile.engineNote)), seconds a piece: "
             + (ModelWork.lyricRuns.isEmpty ? "-" : ModelWork.lyricRuns.joined(separator: ", ")))
         out.append(contentsOf: Self.systemCount)
+        out.append(contentsOf: PlaybackFailures.report)
         out.append("")
         out.append(contentsOf: WorkRecorder.shared.report)
         out.append("")

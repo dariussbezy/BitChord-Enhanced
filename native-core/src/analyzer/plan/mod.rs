@@ -375,11 +375,48 @@ pub fn plan_pair_with_phrase_bars(
             plan = finished(&leaving, &inc, shaped(&leaving, &inc));
         }
     }
+    // And no voice comes in over another, whatever was planned above.
+    if !album_sequential && !comparing() {
+        if !skip_vocals {
+            let (start, end) = (plan.transition_end_seconds - plan.fade_seconds, plan.transition_end_seconds);
+            let cue = plan.cue_seconds;
+            out = listen_for_voices(&out, outgoing_path, (start, end), &decode);
+            inc = listen_for_voices(&inc, incoming_path, (cue, cue + plan.fade_seconds * plan.playback_rate), &decode);
+        }
+        if !seam::allowed(&out, &inc, &plan) {
+            plan = kept_apart(&out, &inc, &plan, heard_until(), &finished);
+        }
+    }
     // An album is mastered to run on as it is.
     if !album_sequential { plan.ride_db = edges::level_ride(&out, &inc, &plan) }
     record_transition_edges(&out, &inc, &plan);
     log_plan(&out, &inc, &plan, tier_label);
     plan
+}
+
+/// The plan for a pair whose own put two voices together or left out too much:
+/// the same pair, joined where neither happens.
+fn kept_apart(
+    out: &Analysis, inc: &Analysis, plan: &TransitionPlan, not_before: f64,
+    finished: &impl Fn(&Analysis, &Analysis, TransitionPlan) -> TransitionPlan,
+) -> TransitionPlan {
+    let seam = seam::apart(out, inc, plan, not_before);
+    // Shorter than this there is nothing for a filter or a bass to do.
+    if seam.fade() >= 3.0 {
+        let (mut leaving, mut entered) = (Analysis::clone(out), Analysis::clone(inc));
+        leaving.leave_over = Some((seam.start, seam.end));
+        entered.enter_at = Some(seam.entry);
+        let mut made = finished(&leaving, &entered, plan_from_with_phrase_bars(&leaving, &entered, seam.fade(), false, 0, false));
+        if (made.transition_end_seconds - seam.end).abs() < 0.5 && seam::allowed(out, inc, &made) {
+            made.reason = format!("one voice at a time; {}", made.reason);
+            return made;
+        }
+    }
+    let mut simple = plain_fallback(seam.fade(), out);
+    simple.transition_end_seconds = seam.end;
+    simple.cue_seconds = seam.entry;
+    simple.reason = "one voice at a time: a plain crossing".into();
+    simple
 }
 
 /// What the listener lets a mix do.

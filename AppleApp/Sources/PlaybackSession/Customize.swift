@@ -37,7 +37,7 @@ enum PlayerFeature: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     /// What the three-dot menu and the settings page keep together.
-    enum Group: CaseIterable, Identifiable {
+    enum Group: String, CaseIterable, Identifiable {
         case song, lyrics, sound, more
 
         var id: Self { self }
@@ -251,6 +251,21 @@ enum Customize {
 
     static func key(_ feature: PlayerFeature) -> String { "place_" + feature.rawValue }
     static let styleKey = "player_button_style"
+    static let orderKey = "player_feature_order"
+    static let groupsKey = "player_menu_groups"
+
+    /// A stored order, with what it does not know put after what comes before
+    /// it by itself: a feature added by an update has a place at once.
+    static func arranged<Item: RawRepresentable & CaseIterable & Equatable>(_ stored: [String]) -> [Item] where Item.RawValue == String {
+        var order: [Item] = []
+        for item in stored.compactMap({ Item(rawValue: $0) }) where !order.contains(item) { order.append(item) }
+        let all = Array(Item.allCases)
+        for (index, item) in all.enumerated() where !order.contains(item) {
+            let before = all[..<index].last.flatMap { item in order.firstIndex { $0 == item } }
+            order.insert(item, at: before.map { $0 + 1 } ?? 0)
+        }
+        return order
+    }
     static let islandAloneKey = "lyrics_island_alone"
 
     static var movesPhoneVolume: Bool { on(.phoneVolume) }
@@ -281,6 +296,10 @@ final class PlayerLook {
     private var places: [PlayerFeature: FeaturePlace] = [:]
     private var switches: [PlayerSwitch: Bool] = [:]
     private(set) var style: PlayerButtonStyle = .glass
+    /// The order of everything, on the player and in the menu alike.
+    private(set) var order = PlayerFeature.allCases
+    /// The order of the menu's parts.
+    private(set) var groups = PlayerFeature.Group.allCases
 
     private init() {
         read()
@@ -299,13 +318,43 @@ final class PlayerLook {
         places = Dictionary(uniqueKeysWithValues: PlayerFeature.allCases.map { ($0, Customize.place($0)) })
         switches = Dictionary(uniqueKeysWithValues: PlayerSwitch.allCases.map { ($0, Customize.on($0)) })
         style = UserDefaults.standard.string(forKey: Customize.styleKey).flatMap(PlayerButtonStyle.init) ?? .glass
+        order = Customize.arranged(UserDefaults.standard.stringArray(forKey: Customize.orderKey) ?? [])
+        groups = Customize.arranged(UserDefaults.standard.stringArray(forKey: Customize.groupsKey) ?? [])
     }
 
     func place(_ feature: PlayerFeature) -> FeaturePlace { places[feature] ?? feature.standard }
     /// What stands in the row between Lyrics and Up Next: all that is on the
     /// player, but for the three that have a place of their own there.
     var barFeatures: [PlayerFeature] {
-        PlayerFeature.allCases.filter { ![.quality, .playingFrom, .bestPart].contains($0) && place($0) == .player }
+        order.filter { ![.quality, .playingFrom, .bestPart].contains($0) && place($0) == .player }
+    }
+    /// A part of the menu, as the listener ordered it.
+    func menuFeatures(_ group: PlayerFeature.Group) -> [PlayerFeature] {
+        order.filter { $0.group == group && place($0) == .menu }
+    }
+
+    /// Puts some of the features in a new order among themselves. The rest stay
+    /// where they are.
+    func arrange(_ features: [PlayerFeature]) {
+        var next = features.makeIterator()
+        let moved = order.map { features.contains($0) ? next.next() ?? $0 : $0 }
+        guard moved != order else { return }
+        order = moved
+        UserDefaults.standard.set(moved.map(\.rawValue), forKey: Customize.orderKey)
+    }
+
+    func arrange(groups: [PlayerFeature.Group]) {
+        guard groups != self.groups else { return }
+        self.groups = groups
+        UserDefaults.standard.set(groups.map(\.rawValue), forKey: Customize.groupsKey)
+    }
+
+    var hasOwnOrder: Bool { order != PlayerFeature.allCases || groups != PlayerFeature.Group.allCases }
+
+    func resetOrder() {
+        order = PlayerFeature.allCases
+        groups = PlayerFeature.Group.allCases
+        for key in [Customize.orderKey, Customize.groupsKey] { UserDefaults.standard.removeObject(forKey: key) }
     }
     func on(_ item: PlayerSwitch) -> Bool { switches[item] ?? item.standard }
 
@@ -359,10 +408,12 @@ final class PlayerLook {
         }
         for item in PlayerSwitch.allCases { set(item, preset == .original ? item.original : item.standard) }
         use(preset == .original ? .original : .glass)
+        resetOrder()
     }
 
     /// The preset everything is set to, if it is one.
     var preset: Preset? {
+        guard !hasOwnOrder else { return nil }
         let places = PlayerFeature.allCases.map(place)
         let switches = PlayerSwitch.allCases.map(on)
         if switches == PlayerSwitch.allCases.map(\.original), places == PlayerFeature.allCases.map(\.original) { return .original }

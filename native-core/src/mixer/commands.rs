@@ -70,9 +70,14 @@ pub(super) fn handle_command(state: &mut MixerState, cmd: Command, ring: &mut Pr
                             ..NerdSnapshot::default()
                         };
                     }
+                    // Where it was opened. As zero, a song taken up again half
+                    // way was at its beginning for whoever asked before its
+                    // first sound, and a stream that broke there was asked for
+                    // again from the beginning.
+                    let at = voice.emitted_position_seconds();
                     state.current = Some(voice);
                     state.playing = true;
-                    state.position_ms.store(0, Ordering::Relaxed);
+                    state.position_ms.store((at * 1000.0) as u64, Ordering::Relaxed);
                     state.heard_jump();
                     state
                         .duration_ms

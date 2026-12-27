@@ -197,10 +197,13 @@ extension NowPlayingView {
             }
         }
         if !quality.isEmpty { menu.blocks.append(.init(id: "quality", rows: quality)) }
-        let song = PlayerFeature.inGroup(.song).filter(inMenu).flatMap { songRows($0, entry) }
-        if !song.isEmpty { menu.blocks.append(.init(id: "song", rows: song)) }
-        for group in [PlayerFeature.Group.lyrics, .sound, .more] {
-            let rows = PlayerFeature.inGroup(group).filter(inMenu).compactMap(tool).flatMap { tool in
+        for group in PlayerLook.shared.groups {
+            if group == .song {
+                let rows = PlayerLook.shared.menuFeatures(.song).flatMap { songRows($0, entry) }
+                if !rows.isEmpty { menu.blocks.append(.init(id: "song", rows: rows)) }
+                continue
+            }
+            let rows = PlayerLook.shared.menuFeatures(group).compactMap(tool).flatMap { tool in
                 [row(tool)] + (tool.id == PlayerFeature.translate.rawValue && tool.on == true ? [chooseLanguageRow] : [])
             }
             if !rows.isEmpty { menu.blocks.append(.init(id: group.title, title: group.title, rows: rows)) }

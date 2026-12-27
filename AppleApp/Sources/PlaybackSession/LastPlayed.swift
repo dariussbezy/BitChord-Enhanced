@@ -106,15 +106,49 @@ enum LastPlayed {
     /// The queue the app was opened with stays as the one to fall back on.
     nonisolated(unsafe) private static var backedUp = false
 
+    /// A file of its own. Among the settings, the lists of a long playlist were
+    /// megabytes that went to disk again with every setting changed, the place
+    /// in the song every few seconds among them, and past four megabytes iOS
+    /// does not keep them at all.
+    private static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("BitChord", isDirectory: true)
+    private static let file = folder.appendingPathComponent("LastPlayed.json")
+    private static let previousFile = folder.appendingPathComponent("LastPlayed.previous.json")
+
     private static func write(_ stored: Stored, to defaults: UserDefaults) {
         guard let data = try? JSONEncoder().encode(stored) else { return }
-        if !backedUp || defaults !== UserDefaults.standard, let previous = defaults.data(forKey: key),
-           let decoded = try? JSONDecoder().decode(Stored.self, from: previous), !decoded.tracks.isEmpty {
-            defaults.set(previous, forKey: backupKey)
+        guard defaults === UserDefaults.standard else {
+            if let previous = defaults.data(forKey: key), decoded(previous) != nil { defaults.set(previous, forKey: backupKey) }
+            defaults.set(data, forKey: key)
+            defaults.removeObject(forKey: positionKey)
+            return
         }
-        if defaults === UserDefaults.standard { backedUp = true }
-        defaults.set(data, forKey: key)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if !backedUp, let previous = try? Data(contentsOf: file), decoded(previous) != nil {
+            try? previous.write(to: previousFile, options: .atomic)
+        }
+        backedUp = true
+        do { try data.write(to: file, options: .atomic) } catch { return }
         defaults.removeObject(forKey: positionKey)
+        // Where it was kept before.
+        for old in [key, backupKey] where defaults.object(forKey: old) != nil { defaults.removeObject(forKey: old) }
+    }
+
+    /// What is on disk, for the self-checks that put the listener's queue back.
+    static var kept: Data? {
+        get {
+            flush()
+            return (try? Data(contentsOf: file)) ?? UserDefaults.standard.data(forKey: key)
+        }
+        set {
+            flush()
+            if let newValue { try? newValue.write(to: file, options: .atomic) } else { try? FileManager.default.removeItem(at: file) }
+        }
+    }
+
+    private static func decoded(_ data: Data) -> Stored? {
+        guard let stored = try? JSONDecoder().decode(Stored.self, from: data), !stored.tracks.isEmpty else { return nil }
+        return stored
     }
 
     /// Where the playing song has got to since the last full save. Kept apart,
@@ -126,12 +160,9 @@ enum LastPlayed {
 
     static func load(defaults: UserDefaults = .standard) -> Snapshot? {
         flush()
-        let stored = [key, backupKey].lazy.compactMap { name -> Stored? in
-            guard let data = defaults.data(forKey: name),
-                  let decoded = try? JSONDecoder().decode(Stored.self, from: data),
-                  !decoded.tracks.isEmpty else { return nil }
-            return decoded
-        }.first
+        let files = defaults === UserDefaults.standard ? [file, previousFile] : []
+        let stored = files.lazy.compactMap { try? Data(contentsOf: $0) }.compactMap(decoded).first
+            ?? [key, backupKey].lazy.compactMap { defaults.data(forKey: $0) }.compactMap(decoded).first
         guard let stored else { return nil }
         let tracks = stored.tracks.map(\.entry)
         let index = stored.index.clamped(to: 0...max(0, tracks.count - 1))

@@ -256,6 +256,27 @@ final class ListeningStore {
         migrateV1IfNeeded()
     }
 
+    /// A copy to be read elsewhere, which writes nothing.
+    private init(copy store: ListeningStore) {
+        open = store.open
+        bucket = store.bucket
+        knownGenres = store.knownGenres
+        pastLastPlayed = store.pastLastPlayed
+        reads = true
+    }
+
+    /// Whether this is only a copy, see [`apart`].
+    private var reads = false
+
+    /// Works something out of the history away from the main thread, where every
+    /// month of it is read from disk. On a copy: a song being played writes to
+    /// this one four times a second.
+    @MainActor
+    func apart<Answer: Sendable>(_ read: @escaping @Sendable (ListeningStore) -> Answer) async -> Answer {
+        let copy = ListeningStore(copy: self)
+        return await Task.detached(priority: .userInitiated) { read(copy) }.value
+    }
+
     func onSample(
         id: String, title: String, artist: String, album: String?,
         albumId: String?, artistId: String?, art: String?, duration: Double,
@@ -297,6 +318,7 @@ final class ListeningStore {
         #if DEBUG
         if Self.persistenceDisabled { return }
         #endif
+        guard !reads else { return }
         needsPersist = true
         schedulePersist()
     }

@@ -59,6 +59,9 @@ struct BitChordApp: App {
             }
         }
         #endif
+        OpenFiles.allowMore()
+        let launched = Date()
+        Task.detached(priority: .utility) { OpenFiles.clearLeftovers(before: launched) }
         // Before the first page is asked for.
         InnertubeLocaleSync.syncFromSettings()
         // Before the system performs a widget or Control Center button here.

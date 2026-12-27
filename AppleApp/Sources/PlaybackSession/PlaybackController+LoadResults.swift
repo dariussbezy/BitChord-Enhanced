@@ -184,9 +184,16 @@ extension PlaybackController {
             return
         }
         automaticLoadEntryId = nil
+        PlaybackFailures.note(entry.title, error)
         lastError = String(localized: "Couldn't play “\(entry.title)” — \(error.localizedDescription)")
         if current?.id == entry.id {
             restoredStart = (entry.id, max(0, position))
+            // The same address would only be refused again.
+            recoveryNeedsFreshResolution = true
+            if state == .buffering, !holdAfterLoad, PlaybackFailures.worthAnotherTry(entry, after: error) {
+                tryAgain(entry)
+                return
+            }
         }
         // Somebody (pause, another load, sleep, interruption) owns the
         // transport now; their state stands and only the message is new.
@@ -201,6 +208,23 @@ extension PlaybackController {
         loadSubmissionGate.advance(to: playGeneration) { try? engine.stop() }
         nowPlaying.stop()
         deactivateAudioSessionIfIdle()
+    }
+
+    /// Asks once more by itself, a moment later and with a fresh address, what
+    /// the listener would have to press Retry for.
+    private func tryAgain(_ entry: QueueEntry) {
+        let generation = playGeneration
+        lastError = nil
+        debugLog.record("asking for the song once more", about: entry.id)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.2))
+            guard let self, self.playGeneration == generation, self.state == .buffering,
+                  self.current?.id == entry.id, self.queue.indices.contains(self.playingIndex) else { return }
+            if let videoID = self.youtubeVideoID(for: entry) { PlayerBridge.shared.forgetPlaybackUrl(videoId: videoID) }
+            let at = self.position
+            self.restoredStart = nil
+            self.loadCurrent(self.playingIndex, startAt: at > 0 ? at : nil, refreshAutoplay: false, freshResolution: true)
+        }
     }
 
     /// A streamed download is finished once `.complete` lands, or when it was

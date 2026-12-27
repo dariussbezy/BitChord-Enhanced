@@ -306,7 +306,7 @@ enum TopPicksBuilder {
         // This month's Replay chart: the app's own taste signal, second to the
         // account's history when signed in and all there is signed out. Port
         // of upstream `localTaste` (MainViewModel.kt).
-        let month = ListeningStore.shared.summary(period: .thisMonth, includeGenres: true)
+        let month = await ListeningStore.shared.apart { $0.summary(period: .thisMonth, includeGenres: true) }
         let local = month
         let mixes = await loadMixes(shelves: shelves)
         // Learn first, then rank against what was learned, so today's listening

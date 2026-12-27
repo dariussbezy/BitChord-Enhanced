@@ -27,6 +27,9 @@ extension PlaybackController {
             return // Keep source failures queued until the listener resumes.
         }
         for failure in engine.drainSourceErrors() {
+            if failure.source == loadedSourcePath, let entry = current {
+                PlaybackFailures.note(entry.title, why: "stream broke at \(Int(playbackPosition)) s: \(failure.message)")
+            }
             let explanation = PlaybackRecoveryPolicy.renditionChanged(source: failure.source)
                 ? String(localized: "The selected rendition changed; loading a fresh stream at the same position.")
                 : String(localized: "The audio stream failed; requesting a fresh stream.")
@@ -59,6 +62,7 @@ extension PlaybackController {
         restoredStart = (entry.id, at)
         recoveryNeedsFreshResolution = true
         lastError = String(localized: "Playback could not be restored automatically. Press Play to retry.")
+        PlaybackFailures.note(entry.title, why: "stopped at \(Int(at)) s, two fresh streams did not help")
         sourceDecisionNotes[entry.id] = lastError
     }
 

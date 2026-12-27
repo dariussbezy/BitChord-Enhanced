@@ -31,6 +31,11 @@ extension SettingsView {
             }
         }
 
+        rows.group(footer: "Drag the player’s buttons and the menu’s rows into the order you like.")
+        rows.row("Change the Order", "reorder", "arrange", "sort", "drag", "buttons", "menu") {
+            SettingsLink("Change the Order") { PlayerOrderView() }
+        }
+
         rows.group("Behavior")
         rows.row("Slider Moves the Phone’s Volume", "volume", "buttons", "loud") {
             look.toggle(.phoneVolume, "Slider Moves the Phone’s Volume", detail: "Off, BitChord keeps a volume of its own")

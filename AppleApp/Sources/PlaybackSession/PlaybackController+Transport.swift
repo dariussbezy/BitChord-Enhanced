@@ -58,8 +58,11 @@ extension PlaybackController {
             return
         }
         if engineLoadedId != current?.id {
-            // Only when it is still the track the position was saved for.
+            // Only when it is still the track the position was saved for. Else
+            // where the player shows it: a load given up half way, by a call or
+            // another app, had used the saved place up and began the song anew.
             let start = restoredStart.flatMap { $0.entryId == current?.id ? $0.position : nil }
+                ?? (state == .paused && position > 0 ? position : nil)
             restoredStart = nil
             let fresh = recoveryNeedsFreshResolution
             if fresh, let current { streamRecovery.select(current.id, resetAttempts: true) }

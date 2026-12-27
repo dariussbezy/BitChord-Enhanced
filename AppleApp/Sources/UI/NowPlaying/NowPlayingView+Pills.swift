@@ -145,6 +145,10 @@ extension NowPlayingView {
         if error.localizedCaseInsensitiveContains("waiting for the network")
             || error.localizedCaseInsensitiveContains("notconnected")
             || error.localizedCaseInsensitiveContains("network") { return String(localized: "Waiting for a connection.") }
+        if error.localizedCaseInsensitiveContains("no space left") {
+            return String(localized: "There is no storage left on this device.")
+        }
+        if error.localizedCaseInsensitiveContains("not a bot"), let why = error.components(separatedBy: " — ").last { return why }
         return String(localized: "Playback couldn't continue.")
     }
 

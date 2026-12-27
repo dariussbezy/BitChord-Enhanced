@@ -119,14 +119,13 @@ enum HomeLocalRows {
         let calendar = Calendar.current
         let weekAgo = calendar.date(byAdding: .day, value: -6, to: now) ?? now
         let twoWeeksAgo = calendar.date(byAdding: .day, value: -14, to: now) ?? now
-        let (week, fortnight, month) = await Task.detached(priority: .utility) {
-            let store = ListeningStore.shared
-            return (
+        let (week, fortnight, month) = await ListeningStore.shared.apart { store in
+            (
                 store.tracks(since: weekAgo),
                 store.tracks(since: twoWeeksAgo),
                 store.summary(period: .thisMonth, includeGenres: false, now: now)
             )
-        }.value
+        }
 
         let existingTitles = Set(shelves.map {
             $0.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

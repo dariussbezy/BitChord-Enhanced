@@ -38,8 +38,9 @@ fn a_long_ending_and_a_long_beginning_are_left_out() {
     let out = record(&[(16.0, 0.4, false), (64.0, 0.7, true), (64.0, 1.0, true), (48.0, 0.35, false)]);
     let inc = record(&[(40.0, 0.2, false), (64.0, 1.0, true), (64.0, 0.8, true), (32.0, 1.0, true)]);
     let seam = better_seam(&out, &inc, &at_the_edges(&out, 0.0, 8.0), 0.0).expect("a better join");
-    assert!((140.0..=162.0).contains(&seam.end), "{seam:?}");
-    assert!((20.0..=40.0).contains(&seam.entry), "{seam:?}");
+    // As much of either as may be.
+    assert!((167.0..=172.0).contains(&seam.end), "{seam:?}");
+    assert!((15.0..=25.0).contains(&seam.entry), "{seam:?}");
     // What the incoming begins with comes in as the outgoing leaves.
     let arrival = seam.entry + seam.fade();
     assert!((36.0..=44.0).contains(&arrival), "{seam:?}");
@@ -136,4 +137,40 @@ fn what_nobody_listened_to_is_found() {
     let (from, until) = a.not_listened_to(130.0, 200.0).unwrap();
     assert_eq!(from, 142.0);
     assert!(until <= 164.0 && until > 160.0);
+}
+
+/// Two songs that sing at their edges are never heard singing together, and
+/// neither loses more than 25 seconds or a word.
+#[test]
+fn one_voice_at_a_time() {
+    use super::super::seam::{allowed, apart, singing_together, sung_seconds};
+    let sings_out = record(&[(16.0, 0.6, false), (184.0, 1.0, true)]);
+    let ending = record(&[(16.0, 0.6, false), (160.0, 1.0, true), (40.0, 0.5, false)]);
+    let sings_in = record(&[(160.0, 1.0, true), (40.0, 0.6, false)]);
+    let intro = record(&[(12.0, 0.6, false), (160.0, 1.0, true), (30.0, 0.6, false)]);
+    let long_intro = record(&[(60.0, 0.5, false), (140.0, 1.0, true)]);
+    for (out, inc) in [&sings_out, &ending].iter().flat_map(|o| [&sings_in, &intro, &long_intro].map(|i| (*o, i))) {
+        for (cue, fade) in [(0.0, 8.0), (0.0, 16.0), (14.0, 12.0), (40.0, 8.0)] {
+            let plan = at_the_edges(out, cue, fade);
+            if allowed(out, inc, &plan) { continue }
+            let seam = apart(out, inc, &plan, 0.0);
+            let both = singing_together(out, inc, (seam.start, seam.end), seam.entry, 1.0);
+            assert!(both <= 0.85, "{both} s together: {seam:?}");
+            assert!(seam.fade() >= 0.75 && seam.fade() <= 12.05, "{seam:?}");
+            assert!(out.duration - seam.end <= 25.1 && seam.entry <= 25.1, "{seam:?}");
+            assert!(sung_seconds(out, seam.end, out.duration) <= 0.5, "{seam:?}");
+            assert!(sung_seconds(inc, 0.0, seam.entry) <= 0.5, "{seam:?}");
+        }
+    }
+    // An intro is there to be sung over.
+    let seam = apart(&sings_out, &intro, &at_the_edges(&sings_out, 0.0, 16.0), 0.0);
+    assert!(seam.fade() >= 6.0, "{seam:?}");
+}
+
+#[test]
+fn no_more_than_25_seconds_are_left_out() {
+    let out = record(&[(16.0, 0.4, false), (64.0, 0.7, true), (64.0, 1.0, true), (60.0, 0.35, false)]);
+    let inc = record(&[(60.0, 0.2, false), (64.0, 1.0, true), (64.0, 0.8, true), (32.0, 1.0, true)]);
+    let seam = better_seam(&out, &inc, &at_the_edges(&out, 0.0, 8.0), 0.0).expect("a better join");
+    assert!(out.duration - seam.end <= 25.05 && seam.entry <= 25.05, "{seam:?}");
 }

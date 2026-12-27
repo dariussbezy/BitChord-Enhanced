@@ -1117,7 +1117,7 @@ final class PlaybackController {
         tickHistory()
         tickListening()
         feedAnalysisGovernor()
-        if now.timeIntervalSince(lastPersistAt) >= 10 {
+        if now.timeIntervalSince(lastPersistAt) >= 5 {
             lastPersistAt = now
             // Every change of the queue saves itself; only the place in
             // the song moves on its own.

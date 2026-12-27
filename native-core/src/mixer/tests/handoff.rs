@@ -1354,3 +1354,25 @@ fn failed_progressive_end_holds_current_for_recovery() {
     std::fs::remove_file(marker).unwrap();
     std::fs::remove_file(path).unwrap();
 }
+
+/// A song taken up again half way is there from the moment it is loaded, not
+/// from its first sound on: who asks in between, to ask for a broken stream
+/// again or to keep the place, was told the beginning.
+#[test]
+fn a_song_loaded_half_way_is_there_at_once() {
+    let dir = std::env::temp_dir().join("bitchord-half-way");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (a, b) = (dir.join("a.wav"), dir.join("b.wav"));
+    test_wav(&a, 12.0, 220.0);
+    test_wav(&b, 12.0, 330.0);
+    let mut state = armed_test_state(&a, &b, Phase::Idle);
+    let (mut producer, _consumer) = rtrb::RingBuffer::<f32>::new(4096);
+    let mut request = analyzed_upgrade(&b);
+    request.start_seconds = 5.0;
+    request.plan = TransitionPlan::default();
+    let (reply, answer) = crossbeam_channel::bounded(1);
+    crate::mixer::commands::handle_command(&mut state, Command::Load { request, reply }, &mut producer);
+    answer.recv().unwrap().unwrap();
+    let at = state.position_ms.load(std::sync::atomic::Ordering::Relaxed);
+    assert!((4_900..=5_100).contains(&at), "at {at} ms");
+}

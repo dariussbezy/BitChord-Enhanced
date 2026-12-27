@@ -305,8 +305,9 @@ struct FindYourMoodShelf: View {
     private func playMood(_ mood: FindYourMood) async {
         loadingMood = mood
         defer { loadingMood = nil }
-        let genres = ListeningStore.shared.summary(period: .thisMonth, includeGenres: true)
-            .genres.prefix(3).map { $0.name }
+        let genres = await ListeningStore.shared.apart {
+            $0.summary(period: .thisMonth, includeGenres: true).genres.prefix(3).map(\.name)
+        }
         await MoodStation.play(mood, controller: controller, toast: toast, genreHints: Array(genres))
     }
 }
@@ -410,8 +411,9 @@ struct MoodGridPage: View {
     private func playMood(_ mood: FindYourMood) async {
         loadingMood = mood
         defer { loadingMood = nil }
-        let genres = ListeningStore.shared.summary(period: .thisMonth, includeGenres: true)
-            .genres.prefix(3).map { $0.name }
+        let genres = await ListeningStore.shared.apart {
+            $0.summary(period: .thisMonth, includeGenres: true).genres.prefix(3).map(\.name)
+        }
         await MoodStation.play(mood, controller: controller, toast: toast, genreHints: Array(genres))
     }
 }

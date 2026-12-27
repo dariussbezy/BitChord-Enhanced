@@ -393,9 +393,8 @@ struct NowPlayingMorePopover: View {
                     .padding(.leading, 14)
                 }
 
-                ForEach([PlayerFeature.Group.lyrics, .sound, .more]) { group in
-                    let tools = PlayerFeature.inGroup(group)
-                        .filter { $0 != .sleepTimer && PlayerLook.shared.place($0) == .menu }.compactMap(tool)
+                ForEach(PlayerLook.shared.groups.filter { $0 != .song }) { group in
+                    let tools = PlayerLook.shared.menuFeatures(group).filter { $0 != .sleepTimer }.compactMap(tool)
                     if !tools.isEmpty {
                         Text(group.title)
                             .font(.system(size: 11, weight: .semibold))

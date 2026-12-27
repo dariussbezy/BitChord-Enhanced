@@ -36,8 +36,10 @@ final class LocalLibrary {
     static let shared = LocalLibrary()
 
     private(set) var tracks: [LocalTrack] = [] {
-        didSet { viewRowsJSON = nil; visibleTracksCache = nil; tracksByPath = nil }
+        didSet { viewRowsJSON = nil; visibleTracksCache = nil; tracksByPath = nil; keptAlbums = nil; keptArtists = nil }
     }
+    @ObservationIgnored private var keptAlbums: [(name: String, artist: String, tracks: [LocalTrack])]?
+    @ObservationIgnored private var keptArtists: [(name: String, tracks: [LocalTrack])]?
     @ObservationIgnored private var viewRowsJSON: String?
     @ObservationIgnored private var tracksByPath: [String: LocalTrack]?
     @ObservationIgnored private var visibleTracksCache: (sort: LocalMusicSort, query: String, tracks: [LocalTrack])?
@@ -332,7 +334,10 @@ final class LocalLibrary {
     private var restoredViewPreferences = false
 
     var albumGroups: [(name: String, artist: String, tracks: [LocalTrack])] {
-        Dictionary(grouping: tracks) { "\($0.artist)|\($0.album.isEmpty ? "—" : $0.album)" }
+        // Asked for several times by every page that shows them.
+        let tracks = tracks
+        if let keptAlbums { return keptAlbums }
+        let made = Dictionary(grouping: tracks) { "\($0.artist)|\($0.album.isEmpty ? "—" : $0.album)" }
             .values
             .map { group in
                 let ordered = group.sorted { lhs, rhs in
@@ -344,12 +349,18 @@ final class LocalLibrary {
                 return (name: ordered.first?.album ?? "", artist: ordered.first?.artist ?? "", tracks: ordered)
             }
             .sorted { ($0.artist, $0.name) < ($1.artist, $1.name) }
+        keptAlbums = made
+        return made
     }
 
     var artistGroups: [(name: String, tracks: [LocalTrack])] {
-        Dictionary(grouping: tracks, by: \.artist)
+        let tracks = tracks
+        if let keptArtists { return keptArtists }
+        let made = Dictionary(grouping: tracks, by: \.artist)
             .map { (name: $0.key, tracks: $0.value) }
             .sorted { $0.name < $1.name }
+        keptArtists = made
+        return made
     }
 }
 

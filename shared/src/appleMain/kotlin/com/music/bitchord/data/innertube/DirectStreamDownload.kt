@@ -77,7 +77,7 @@ internal object DirectStreamDownload {
                                         fclose(lengthFile)
                                     }
                                 }
-                                output = fopen(path!!, "wb") ?: error("Cannot create audio cache file")
+                                output = StreamDownloadBridge.createFile(path!!)
                             }
                             fun append(bytes: ByteArray, count: Int) {
                                 bytes.usePinned { pinned ->
