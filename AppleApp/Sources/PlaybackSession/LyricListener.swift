@@ -63,6 +63,12 @@ actor LyricListener {
     private var model: MLModel?
     private var loadedFrom: URL?
     private var alphabet: LyricAlphabet?
+    /// The model on the Neural Engine, once iOS has made it ready, and whether
+    /// its answers have been held against the processor's.
+    private var engine: (model: MLModel, checked: Bool)?
+    private var engineTask: Task<Void, Never>?
+    /// Found right since the app began.
+    private var trusted = false
     private var releaseTask: Task<Void, Never>?
     private var opening: Opening?
 
@@ -509,8 +515,23 @@ actor LyricListener {
     /// background priority a warm phone put it off for up to half a minute, and
     /// the words ran out in the meantime.
     private func predict(_ audio: [Float], columns: [[Int]], frames: Int, ear: Ear, gently: Bool) async -> Data? {
+        if let engine, engine.checked {
+            defer { scheduleRelease() }
+            if let part = autoreleasepool(invoking: {
+                Self.logits(audio, engine.model, gently: gently).flatMap { Self.pick(columns, from: $0, frames: frames, ear: ear) }
+            }) { return part }
+            // It may answer to nobody once the app is away: no fault of its own.
+            guard await AppInFront.shared.now else { return nil }
+            giveUpEngine(String(localized: "It stopped answering."))
+        }
         guard let model = load() else { return nil }
         defer { scheduleRelease() }
+        if let engine {
+            // Its first answer beside the processor's, for the same piece.
+            guard let known = autoreleasepool(invoking: { Self.logits(audio, model) }) else { return nil }
+            if await AppInFront.shared.now { check(engine.model, on: audio, against: known) }
+            return Self.pick(columns, from: known, frames: frames, ear: ear)
+        }
         guard gently else {
             return autoreleasepool { Self.logits(audio, model).flatMap { Self.pick(columns, from: $0, frames: frames, ear: ear) } }
         }
@@ -531,6 +552,10 @@ actor LyricListener {
 
     /// How likely every letter is in every frame.
     private func logits(_ audio: [Float]) -> MLMultiArray? {
+        if let engine, engine.checked, let made = Self.logits(audio, engine.model) {
+            scheduleRelease()
+            return made
+        }
         guard let model = load() else { return nil }
         defer { scheduleRelease() }
         return Self.logits(audio, model)
@@ -593,16 +618,15 @@ actor LyricListener {
     // MARK: - The model
 
     private func load() -> MLModel? {
-        guard let url = LyricModelFile.compiled else { model = nil; loadedFrom = nil; return nil }
+        guard let url = LyricModelFile.compiled else { model = nil; engine = nil; loadedFrom = nil; return nil }
+        if loadedFrom != url { engine = nil }
+        if let engine, engine.checked { return engine.model }
         if let model, loadedFrom == url { return model }
         let configuration = MLModelConfiguration()
         // The Neural Engine is no faster here, and has to compile the model
-        // first: 20 to 40 seconds, again each time the system drops the compiled
-        // copy, which it does every few minutes on a full disk. It also took
-        // three times the memory. The answers are the same.
-        // Which of the two takes less of the battery on a phone is for the
-        // listener's own energy report to say.
-        configuration.computeUnits = LyricModelFile.onNeuralEngine ? .cpuAndNeuralEngine : .cpuOnly
+        // first; see `warmEngine`. The processor works meanwhile.
+        configuration.computeUnits = .cpuOnly
+        warmEngine(from: url)
         let began = Date()
         guard let loaded = try? MLModel(contentsOf: url, configuration: configuration) else {
             PlaybackDebugLog.shared.record("lyrics: the word timing model did not load")
@@ -635,10 +659,104 @@ actor LyricListener {
         }
     }
 
-    private func release() { model = nil }
+    private func release() {
+        model = nil
+        // The one on the Neural Engine stays while the app is open: it can take
+        // most of a minute to make ready again.
+        Task { if await !AppInFront.shared.now { engine = nil } }
+    }
 
     /// Opened again the way it is set now.
-    func reload() { model = nil }
+    func reload() {
+        model = nil
+        engine = nil
+        engineTask?.cancel()
+        engineTask = nil
+        LyricModelFile.engineNote = ""
+        if LyricModelFile.onNeuralEngine { warm() }
+    }
+
+    // MARK: - The Neural Engine
+
+    /// Has iOS prepare the model for the Neural Engine, which takes 20 to 40
+    /// seconds and more on a hot phone, and has to be done again whenever the
+    /// system drops what it made. It used to be waited for, and no word was timed
+    /// until then: with the model let go of after a pause, that was most of the
+    /// time. Now the processor goes on until this is ready.
+    private func warmEngine(from url: URL) {
+        guard LyricModelFile.onNeuralEngine, engine == nil, engineTask == nil else { return }
+        LyricModelFile.engineNote = String(localized: "Being prepared. The processor times the words meanwhile.")
+        engineTask = Task.detached(priority: .utility) { [weak self] in
+            let configuration = MLModelConfiguration()
+            configuration.computeUnits = .cpuAndNeuralEngine
+            let began = Date()
+            let made = (try? await MLModel.load(contentsOf: url, configuration: configuration)).map(Loaded.init)
+            guard !Task.isCancelled else { return }
+            await self?.engineCame(made, in: Date().timeIntervalSince(began))
+        }
+    }
+
+    private func engineCame(_ made: Loaded?, in seconds: Double) {
+        guard LyricModelFile.onNeuralEngine else { return }
+        engineTask = nil
+        guard let made else { return giveUpEngine(String(localized: "iOS could not prepare the model for it.")) }
+        ModelWork.loaded(in: seconds)
+        PlaybackDebugLog.shared.record(String(format: "lyrics: neural engine ready in %.1f s", seconds))
+        engine = (made.model, trusted)
+        LyricModelFile.engineNote = trusted ? String(localized: "In use") : String(localized: "Ready. It is tried out on the next song.")
+        if trusted { model = nil }
+    }
+
+    /// Takes the Neural Engine on when it says what the processor says. In half
+    /// precision a model can go wrong there without a word: words then light
+    /// nowhere, or anywhere.
+    private func check(_ model: MLModel, on audio: [Float], against known: MLMultiArray) {
+        let began = ProcessInfo.processInfo.systemUptime
+        guard let made = autoreleasepool(invoking: { Self.logits(audio, model) }) else {
+            return giveUpEngine(String(localized: "It gave no answer."))
+        }
+        let took = ProcessInfo.processInfo.systemUptime - began
+        let same = Self.agreement(made, known)
+        PlaybackDebugLog.shared.record(String(format: "lyrics: neural engine agrees on %.1f%%, in %.1f s", same * 100, took))
+        guard same >= 0.95 else { return giveUpEngine(String(localized: "Its answers were wrong on this phone.")) }
+        engine = (model, true)
+        trusted = true
+        self.model = nil
+        LyricModelFile.engineNote = String(localized: "In use")
+    }
+
+    private func giveUpEngine(_ why: String) {
+        PlaybackDebugLog.shared.record("lyrics: neural engine given up: \(why)")
+        engine = nil
+        trusted = false
+        LyricModelFile.engineNote = why + " " + String(localized: "The processor times the words again.")
+        UserDefaults.standard.set(false, forKey: LyricModelFile.engineKey)
+    }
+
+    /// In how many frames both hear the same letter first.
+    private static func agreement(_ one: MLMultiArray, _ other: MLMultiArray) -> Double {
+        #if arch(arm64)
+        guard one.shape == other.shape else { return 0 }
+        func firsts(_ values: MLMultiArray) -> [Int] {
+            let frames = values.shape[1].intValue, letters = values.shape[2].intValue
+            let row = values.strides[1].intValue, cell = values.strides[2].intValue
+            return values.withUnsafeBufferPointer(ofType: Float16.self) { source in
+                (0..<frames).map { frame in
+                    var best = -1, top = -Float16.infinity
+                    for letter in 0..<letters where source[frame * row + letter * cell] > top {
+                        top = source[frame * row + letter * cell]
+                        best = letter
+                    }
+                    return best
+                }
+            }
+        }
+        let a = firsts(one), b = firsts(other)
+        return Double(zip(a, b).filter { $0 == $1 && $0 >= 0 }.count) / Double(max(1, a.count))
+        #else
+        return 0
+        #endif
+    }
 }
 
 /// Whether the app is on screen, for work that waits to be looked at.
@@ -701,6 +819,12 @@ enum LyricModelFile {
     static var wanted: Bool { UserDefaults.standard.bool(forKey: switchKey) }
     static let engineKey = "lyric_neural_engine"
     static var onNeuralEngine: Bool { UserDefaults.standard.bool(forKey: engineKey) }
+    /// How it goes with it, for the settings page to say.
+    static let engineNoteKey = "lyric_neural_engine_note"
+    static var engineNote: String {
+        get { UserDefaults.standard.string(forKey: engineNoteKey) ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: engineNoteKey) }
+    }
 
     static let name = AutomixModelStore.ModelSpec.lyricsCompiledName
 

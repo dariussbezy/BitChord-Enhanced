@@ -302,6 +302,11 @@ final class PlayerLook {
     }
 
     func place(_ feature: PlayerFeature) -> FeaturePlace { places[feature] ?? feature.standard }
+    /// What stands in the row between Lyrics and Up Next: all that is on the
+    /// player, but for the three that have a place of their own there.
+    var barFeatures: [PlayerFeature] {
+        PlayerFeature.allCases.filter { ![.quality, .playingFrom, .bestPart].contains($0) && place($0) == .player }
+    }
     func on(_ item: PlayerSwitch) -> Bool { switches[item] ?? item.standard }
 
     func put(_ feature: PlayerFeature, _ place: FeaturePlace) {

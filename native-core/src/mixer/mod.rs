@@ -237,8 +237,33 @@ fn idle_state(
     }
 }
 
-/// The mixer thread entry: owns voices + the ring producer.
 #[allow(clippy::too_many_arguments)]
+/// Sends the mixer its commands, and wakes it for each.
+#[derive(Clone)]
+pub struct CommandSender {
+    commands: crossbeam_channel::Sender<Command>,
+    mixer: Arc<std::sync::OnceLock<std::thread::Thread>>,
+}
+
+impl CommandSender {
+    pub fn new(commands: crossbeam_channel::Sender<Command>) -> Self {
+        Self { commands, mixer: Arc::default() }
+    }
+
+    /// The thread [`run_mixer`] runs on, once it does.
+    pub fn wakes(&self, mixer: &std::thread::Thread) {
+        let _ = self.mixer.set(mixer.clone());
+        mixer.unpark();
+    }
+
+    pub fn send(&self, command: Command) -> Result<(), crossbeam_channel::SendError<Command>> {
+        self.commands.send(command)?;
+        if let Some(mixer) = self.mixer.get() { mixer.unpark() }
+        Ok(())
+    }
+}
+
+/// The mixer thread entry: owns voices + the ring producer.
 pub fn run_mixer(
     commands: Receiver<Command>,
     mut ring: Producer<f32>,
@@ -257,15 +282,13 @@ pub fn run_mixer(
         device_rate, buffered_frames, position_ms, duration_ms, events, flush_ring, bail_flush, nerd, mix_cell,
     );
 
-    // A command that ended a rest.
-    let mut next = None;
     loop {
         if shutdown.load(Ordering::Relaxed) {
             return;
         }
 
         // Drain commands.
-        while let Some(cmd) = next.take().or_else(|| commands.try_recv().ok()) {
+        while let Ok(cmd) = commands.try_recv() {
             if shutdown.load(Ordering::Acquire) {
                 return;
             }
@@ -294,7 +317,9 @@ pub fn run_mixer(
         state.publish_heard();
         state.publish_mix_state();
         if let Some(rest) = rest_for(&state, worked) {
-            next = commands.recv_timeout(rest).ok();
+            // Not on the channel: that tries again and again before it sleeps.
+            // [`CommandSender`] ends the rest.
+            std::thread::park_timeout(rest);
         }
     }
 }

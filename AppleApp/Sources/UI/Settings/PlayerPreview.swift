@@ -212,15 +212,9 @@ struct PlayerFootPreview: View {
         .allowsHitTesting(false)
     }
 
-    /// The buttons that stand there now, as on the player's first page.
+    /// The buttons that stand there now.
     static var tools: [PlayerTool] {
-        PlayerFeature.allCases.filter { feature in
-            guard PlayerLook.shared.place(feature) == .player else { return false }
-            switch feature {
-            case .quality, .playingFrom, .bestPart, .lyricsSource, .lyricsOffset, .redoTiming, .shareLyrics: return false
-            default: return true
-            }
-        }.map { feature in
+        PlayerLook.shared.barFeatures.map { feature in
             feature == .automix
                 ? PlayerTool(id: feature.rawValue, icon: .automix, label: feature.title)
                 : PlayerTool(feature)

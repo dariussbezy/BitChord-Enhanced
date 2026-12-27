@@ -11,6 +11,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.darwin.Darwin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -79,7 +80,10 @@ object PartyCoordinator {
     private val scope = CoroutineScope(SupervisorJob())
 
     /** One client, not one per call: each would bring its own connection pool. */
-    private val client = HttpClient(Darwin)
+    private val client = HttpClient(Darwin) {
+        // Not Dispatchers.IO: see Http.client.
+        engine { dispatcher = Dispatchers.Default }
+    }
 
     private val api = PartyClient(
         scope = scope,

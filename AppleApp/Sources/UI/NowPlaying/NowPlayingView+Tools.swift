@@ -16,18 +16,19 @@ extension NowPlayingView {
     /// The buttons between Lyrics and Up Next on the pane that is open.
     var paneTools: [PlayerTool] {
         if pane == .queue { return look.on(.queueModes) ? queueModeTools : [] }
-        return PlayerFeature.allCases.filter { feature in
-            guard look.place(feature) == .player else { return false }
-            switch feature {
-            // These have places of their own on the player.
-            case .quality, .playingFrom, .bestPart: return false
-            // About the words, so only beside them.
-            case .lyricsSource, .lyricsOffset, .redoTiming, .shareLyrics: return pane == .lyrics
-            // About the song, and one row has room for only so many.
-            case .musicVideo, .mixWithOthers, .audioPipeline, .speedPitch, .addToPlaylist, .radio, .songInfo: return pane != .lyrics
-            default: return true
-            }
-        }.compactMap(tool)
+        guard controller.current != nil else { return [] }
+        // Whatever was put on the player is there, on its first page and beside
+        // the words alike. One that cannot do anything now is grey, not gone.
+        return PlayerLook.shared.barFeatures.compactMap { feature in tool(feature) ?? asleep(feature) }
+    }
+
+    private func asleep(_ feature: PlayerFeature) -> PlayerTool? {
+        #if os(iOS)
+        if feature == .floatingLyrics { return nil }
+        #else
+        if [.floatingLyrics, .islandLyrics, .mixWithOthers].contains(feature) { return nil }
+        #endif
+        return PlayerTool(feature, enabled: false)
     }
 
     func tool(_ feature: PlayerFeature) -> PlayerTool? {

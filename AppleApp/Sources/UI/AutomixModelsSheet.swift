@@ -134,6 +134,7 @@ struct ModelDownloadRows: View {
 /// Word Timing: one switch, and the download it needs.
 struct WordTimingView: View {
     @AppStorage(LyricModelFile.engineKey) private var neuralEngine = false
+    @AppStorage(LyricModelFile.engineNoteKey) private var engineNote = ""
     @Binding var isOn: Bool
     let changed: () -> Void
 
@@ -169,11 +170,17 @@ struct WordTimingView: View {
             }
             if isOn {
                 Section {
-                    Toggle("Use the Neural Engine", isOn: $neuralEngine)
+                    Toggle("Use the Neural Engine", isOn: Binding(get: { neuralEngine }, set: { on in
+                        neuralEngine = on
+                        Task { await LyricListener.shared.reload() }
+                    }))
                 } header: {
                     Text("Experiment")
                 } footer: {
-                    Text("May keep the phone cooler. The first song waits up to a minute while iOS prepares the model, and it takes more memory. If words stop lighting, switch it off. Energy Use shows which way is lighter on your phone.")
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !engineNote.isEmpty { Text(engineNote).foregroundStyle(.primary) }
+                        Text("May keep the phone cooler. iOS prepares the model first, for up to a few minutes, and the processor times the words until then. If the answers turn out wrong, this switches itself off.")
+                    }
                 }
             }
         }
@@ -184,7 +191,6 @@ struct WordTimingView: View {
             if on { download.start() } else { download.cancel() }
             changed()
         }
-        .onChange(of: neuralEngine) { _, _ in Task { await LyricListener.shared.reload() } }
         .task { await download.store.refresh() }
     }
 }

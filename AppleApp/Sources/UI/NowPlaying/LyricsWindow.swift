@@ -427,10 +427,16 @@ private final class LyricsWindowStage: NSObject {
         )
         if let context {
             let whole = CGRect(x: 0, y: 0, width: Self.width, height: Self.height)
-            context.interpolationQuality = .low
-            context.setFillColor(gray: 0.07, alpha: 1)
-            context.fill(whole)
-            if let backdrop { context.draw(backdrop, in: whole) }
+            if let backdrop {
+                // As large as the picture and with nothing clear in it: copied.
+                context.interpolationQuality = .none
+                context.setBlendMode(.copy)
+                context.draw(backdrop, in: whole)
+                context.setBlendMode(.normal)
+            } else {
+                context.setFillColor(gray: 0.07, alpha: 1)
+                context.fill(whole)
+            }
             context.interpolationQuality = .medium
             if let turn {
                 Self.paint(turn, at: CACurrentMediaTime(), in: context)

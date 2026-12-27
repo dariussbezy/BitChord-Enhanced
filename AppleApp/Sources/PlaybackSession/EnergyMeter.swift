@@ -94,6 +94,9 @@ final class EnergyMeter {
         /// From 0 to 1; nil where there is no screen to ask.
         var brightness: Double?
         var charging: Bool
+        /// How often a second the processor was woken, and by how many threads.
+        var wakes: Double
+        var threads: Int
     }
 
     private(set) var samples: [Sample] = []
@@ -149,7 +152,8 @@ final class EnergyMeter {
             words: max(0, reading.words - last.words), songs: max(0, reading.songs - last.songs),
             level: battery.last?.level, island: island, playing: playing,
             heat: ProcessInfo.processInfo.thermalState, wifi: wifi, cellular: cellular,
-            brightness: brightness, charging: charging
+            brightness: brightness, charging: charging,
+            wakes: Double(reading.wakes &- last.wakes) / seconds, threads: reading.threads.count
         )
         samples.append(sample)
         WorkRecorder.shared.note(load: cpu / seconds, at: sample.place)
@@ -307,6 +311,11 @@ final class EnergyMeter {
         out.append("system: \(ProcessInfo.processInfo.operatingSystemVersionString)")
         out.append("heat now: \(Self.name(ProcessInfo.processInfo.thermalState)), low power mode: \(ProcessInfo.processInfo.isLowPowerModeEnabled)")
         out.append("cpu: \(percent(load())) of a core, gpu: \(percent(gpuLoad)), cpu power: \(watts.map { String(format: "%.2f W", $0) } ?? "-")")
+        if !samples.isEmpty {
+            let count = Double(samples.count)
+            out.append(String(format: "woke the processor %.0f times a second, %.0f threads",
+                              samples.reduce(0) { $0 + $1.wakes } / count, Double(samples.reduce(0) { $0 + $1.threads }) / count))
+        }
         out.append("battery drain: \(drainPerHour.map { String(format: "%.0f%%/h, whole phone", $0) } ?? "-")")
         out.append("automix: \(controller.automixEnabled) (\(controller.automixPerformanceMode)), word timing: \(LyricModelFile.wanted)")
         #if os(iOS)
@@ -329,13 +338,13 @@ final class EnergyMeter {
         }
         let words = samples.reduce(0) { $0 + $1.words }, songs = samples.reduce(0) { $0 + $1.songs }
         out.append(String(format: "models ran: words %.0f s, songs %.0f s", words, songs))
-        out.append("words are timed on the \(LyricModelFile.onNeuralEngine ? "neural engine" : "processor"), seconds a piece: "
+        out.append("words are timed on the \(LyricModelFile.onNeuralEngine ? "neural engine" : "processor") (\(LyricModelFile.engineNote)), seconds a piece: "
             + (ModelWork.lyricRuns.isEmpty ? "-" : ModelWork.lyricRuns.joined(separator: ", ")))
         out.append(contentsOf: Self.systemCount)
         out.append("")
         out.append(contentsOf: WorkRecorder.shared.report)
         out.append("")
-        out.append("time,seconds,cpu%,battery%,place,words s,songs s,island,playing,heat,wifi MB,cellular MB,brightness%,charging")
+        out.append("time,seconds,cpu%,battery%,place,words s,songs s,island,playing,heat,wifi MB,cellular MB,brightness%,charging,wakes a second,threads")
         let clock = DateFormatter()
         clock.dateFormat = "HH:mm:ss"
         for sample in samples {
@@ -346,6 +355,7 @@ final class EnergyMeter {
                 sample.island ? "yes" : "-", sample.playing ? "yes" : "-", "\(sample.heat.rawValue)",
                 String(format: "%.1f", sample.wifi), String(format: "%.1f", sample.cellular),
                 percent(sample.brightness), "\(sample.charging)",
+                String(format: "%.0f", sample.wakes), "\(sample.threads)",
             ].joined(separator: ","))
         }
         return out.joined(separator: "\n")
@@ -363,6 +373,8 @@ private struct Reading: Sendable {
     var cpu: Double
     var gpu = 0.0
     var joules = 0.0
+    /// How often the app took the processor out of its rest.
+    var wakes: UInt64 = 0
     /// Bytes in and out since the phone started, by the system's own counters,
     /// which go round at four gigabytes.
     var wifi: UInt32 = 0
@@ -391,6 +403,7 @@ private struct Reading: Sendable {
             }
         }
         guard result == KERN_SUCCESS else { return }
+        wakes = info.cpu_energy.task_interrupt_wakeups
         gpu = Double(info.gpu_energy.task_gpu_utilisation) / 1e9
         #if arch(arm64)
         joules = Double(info.task_energy) / 1e9

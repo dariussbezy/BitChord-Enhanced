@@ -659,7 +659,7 @@ struct IslandLyricsNote: View {
                     point("hand.tap", "Closes at a Touch", "iOS makes it small while you use another app. Hold it to see both lines again.")
                 } header: { Text("Animated") }
                 Section {
-                    point("rectangle.compress.vertical", "Without the Player beside Them", "While the words are up, the music player leaves the Dynamic Island. It is back when the phone is locked, the song stops or BitChord is opened.")
+                    point("rectangle.compress.vertical", "Without the Player beside Them", "For as long as these lyrics are switched on, iOS shows no music player of BitChord: not in the Dynamic Island, on the Lock Screen or in Control Center. The headphone buttons have none either, and other apps can play over the song. Switch this off to have it back.")
                 } header: { Text("Hide the Music Player There") }
             }
             .navigationTitle("Dynamic Island Lyrics")

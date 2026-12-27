@@ -42,6 +42,7 @@ import platform.Foundation.NSHTTPCookieValue
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLSessionConfiguration
 import kotlin.experimental.ExperimentalNativeApi
+import kotlinx.coroutines.Dispatchers
 import platform.Foundation.HTTPShouldHandleCookies
 import platform.Foundation.valueForHTTPHeaderField
 
@@ -112,6 +113,11 @@ actual object Http {
      */
     internal actual val client: HttpClient = HttpClient(Darwin) {
         engine {
+            // The engine's own choice, Dispatchers.IO, is a pool of threads that on
+            // Apple's systems never ends and grows to 64, and every one of them
+            // wakes ten times a second for as long as the app runs, with nothing
+            // to do. The system's own queues sleep.
+            dispatcher = Dispatchers.Default
             configureRequest {
                 // An explicit account snapshot owns this request's Cookie
                 // header. Do not let anonymous/provider jar cookies compete

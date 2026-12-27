@@ -30,7 +30,7 @@ impl Drop for OutputHold<'_> {
 #[derive(Clone)]
 pub(super) struct OutputControl {
     pub(super) shutdown: Arc<AtomicBool>,
-    pub(super) commands: crossbeam_channel::Sender<Command>,
+    pub(super) commands: crate::mixer::CommandSender,
     pub(super) stream: Arc<Mutex<Option<cpal::Stream>>>,
     pub(super) rebuilding: Arc<AtomicBool>,
     /// A forced rebuild arrived while one was already running. The worker

@@ -3,6 +3,7 @@ package com.music.bitchord.data.proxy
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.darwin.Darwin
 import io.ktor.client.plugins.HttpTimeout
+import kotlinx.coroutines.Dispatchers
 import platform.Network.nw_endpoint_create_host
 import platform.Network.nw_proxy_config_create_socksv5
 import platform.Network.nw_proxy_config_set_failover_allowed
@@ -51,6 +52,8 @@ import platform.Network.setProxyConfigurations
  */
 internal actual fun newProxiedHttpClient(config: ProxyConfig): HttpClient = HttpClient(Darwin) {
     engine {
+        // Not Dispatchers.IO: see Http.client.
+        dispatcher = Dispatchers.Default
         configureSession {
             if (config.protocol == ProxyProtocol.SOCKS5) {
                 proxyConfigurations = listOf(socks5Configuration(config))

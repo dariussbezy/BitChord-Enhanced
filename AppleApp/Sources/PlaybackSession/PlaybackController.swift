@@ -370,6 +370,9 @@ final class PlaybackController {
 
     /// Something `AudioSessionManager.mixes` depends on is different.
     func audioPolicyChanged() {
+        #if os(iOS)
+        IslandRoom.shared.tick(self)
+        #endif
         let mixes = AudioSessionManager.mixes
         guard mixes != appliedMixing else { return }
         appliedMixing = mixes

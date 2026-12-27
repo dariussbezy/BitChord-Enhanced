@@ -68,9 +68,17 @@ final class NowPlayingController {
     /// the main thread for most of a second on a skip.
     private var info: [String: Any]?
     private var publishWaiting = false
+    private static var beginsHidden: Bool {
+        #if os(iOS)
+        IslandRoom.cleared
+        #else
+        false
+        #endif
+    }
+
     /// Nothing is handed to the system while this is on; what it would have been
     /// is kept, and handed over when it goes off.
-    var hidden = false {
+    var hidden = NowPlayingController.beginsHidden {
         didSet {
             guard hidden != oldValue else { return }
             if hidden {

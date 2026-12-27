@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex};
 
 #[derive(uniffi::Object)]
 pub struct PlayerEngine {
-    pub(super) commands: crossbeam_channel::Sender<Command>,
+    pub(super) commands: crate::mixer::CommandSender,
     pub(super) command_rx: Mutex<Option<crossbeam_channel::Receiver<Command>>>,
     pub(super) events: Arc<SharedEvents>,
     pub(super) buffered_frames: Arc<AtomicU64>,
@@ -118,7 +118,7 @@ impl PlayerEngine {
     pub fn new() -> Arc<Self> {
         let (tx, rx) = crossbeam_channel::unbounded::<Command>();
         Arc::new(Self {
-            commands: tx,
+            commands: crate::mixer::CommandSender::new(tx),
             command_rx: Mutex::new(Some(rx)),
             events: Arc::new(SharedEvents::default()),
             buffered_frames: Arc::new(AtomicU64::new(0)),
@@ -256,7 +256,7 @@ impl PlayerEngine {
             .commands
             .send(Command::ObserveUnderruns(self.callback_underruns.clone()));
 
-        std::thread::Builder::new()
+        let mixer = std::thread::Builder::new()
             .name("native-core-mixer".into())
             .spawn(move || {
                 crate::qos::raise_current_thread();
@@ -276,6 +276,7 @@ impl PlayerEngine {
                 )
             })
             .map_err(|e| EngineError::StreamInit(e.to_string()))?;
+        self.commands.wakes(mixer.thread());
 
         let control = OutputControl {
             shutdown: self.shutdown.clone(),

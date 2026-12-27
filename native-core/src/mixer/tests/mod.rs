@@ -852,3 +852,23 @@ fn the_mixer_rests_while_nothing_is_due() {
     state.underrun_counter = None;
     assert_eq!(rest_for(&state, true), Some(Duration::from_millis(4)));
 }
+
+/// Asleep for a quarter of a second at a time, it still answers at once.
+#[test]
+fn a_command_ends_the_mixers_rest() {
+    let (tx, rx) = crossbeam_channel::unbounded();
+    let commands = CommandSender::new(tx);
+    let woken = Arc::new(AtomicBool::new(false));
+    let seen = woken.clone();
+    let mixer = std::thread::spawn(move || {
+        let began = std::time::Instant::now();
+        while rx.try_recv().is_err() { std::thread::park_timeout(Duration::from_secs(20)) }
+        seen.store(true, Ordering::Release);
+        began.elapsed()
+    });
+    commands.wakes(mixer.thread());
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!woken.load(Ordering::Acquire));
+    commands.send(Command::Play).unwrap();
+    assert!(mixer.join().unwrap() < Duration::from_secs(5));
+}
