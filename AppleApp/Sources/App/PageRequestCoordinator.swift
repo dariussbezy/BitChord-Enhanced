@@ -20,7 +20,7 @@ actor PageRequestCoordinator {
     private var flights: [String: Flight] = [:]
     private var revision: UInt64 = 0
     nonisolated static func digest(_ value: String) -> String {
-        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: Data(value.utf8)).hex
     }
     func fetch<T: Sendable>(_ name: String, context: PageContext, force: Bool = false,
                currentGeneration: @escaping @Sendable () -> Int64,

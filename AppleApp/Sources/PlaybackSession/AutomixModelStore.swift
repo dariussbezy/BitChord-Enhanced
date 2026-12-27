@@ -1163,7 +1163,7 @@ final class AutomixModelStore {
         while let chunk = try? handle.read(upToCount: 4 * 1024 * 1024), !chunk.isEmpty {
             hasher.update(data: chunk)
         }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        return hasher.finalize().hex
     }
 
     // MARK: - Core ML compiler

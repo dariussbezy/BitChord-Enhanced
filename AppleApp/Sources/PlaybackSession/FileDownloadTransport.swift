@@ -67,7 +67,7 @@ final class FileDownloadTransport: NSObject, URLSessionDownloadDelegate, @unchec
     }
     private func file(_ id: String, _ ext: String) -> URL {
         // runID is a UUID in production; tests may use readable IDs.
-        let key = SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
+        let key = SHA256.hash(data: Data(id.utf8)).hex
         return root.appendingPathComponent(key).appendingPathExtension(ext)
     }
     private func readRecord(_ id: String) -> Record? {

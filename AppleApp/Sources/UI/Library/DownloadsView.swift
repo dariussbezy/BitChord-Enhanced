@@ -78,7 +78,30 @@ struct DownloadsView: View {
         }
     }
 
+    /// The list as it was last put in order. The page asks for it four times
+    /// each time it is drawn, and is drawn at every step of a download.
+    private final class Ordered {
+        var items: [DownloadedTrack] = []
+        var query = ""
+        var sort: SortOption?
+        var tracks: [LocalTrack] = []
+        var albums = 0, artists = 0
+        var countedFor: [DownloadedTrack]?
+    }
+    @State private var ordered = Ordered()
+
     private var filteredAndSortedTracks: [LocalTrack] {
+        let items = store.items
+        if ordered.sort == sort, ordered.query == searchQuery, ordered.items == items { return ordered.tracks }
+        let tracks = orderedTracks()
+        ordered.items = items
+        ordered.query = searchQuery
+        ordered.sort = sort
+        ordered.tracks = tracks
+        return tracks
+    }
+
+    private func orderedTracks() -> [LocalTrack] {
         var result = localTracks
         if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let q = searchQuery.lowercased()
@@ -116,13 +139,19 @@ struct DownloadsView: View {
     }
 
     /// Live pill counts, independent of the search filter.
-    private var albumCount: Int {
-        Dictionary(grouping: localTracks) { $0.album.isEmpty ? String(localized: "Unknown Album") : $0.album }.count
+    private var albumCount: Int { counted.albums }
+    private var counted: Ordered {
+        let items = store.items
+        if ordered.countedFor != items {
+            // The nameless ones are one album, and one artist, together.
+            ordered.albums = Set(items.map(\.album)).count
+            ordered.artists = Set(items.map(\.artist)).count
+            ordered.countedFor = items
+        }
+        return ordered
     }
 
-    private var artistCount: Int {
-        Dictionary(grouping: localTracks) { $0.artist.isEmpty ? String(localized: "Unknown Artist") : $0.artist }.count
-    }
+    private var artistCount: Int { counted.artists }
 
     /// The queue section surfaces unfinished work: queued, running, failed.
     private var activeJobs: [DownloadStore.Job] {

@@ -44,7 +44,7 @@ sources="$repo/AppleApp/Sources"
 xcrun swiftc -O -disable-sandbox -parse-as-library -module-cache-path "$work/modules" -o "$work/timing" \
   -F "$shared" -framework BitChordShared -Xlinker -rpath -Xlinker "$shared/BitChordShared.framework/Versions/A" \
   "$sources/PlaybackSession/ProxyTransport.swift" "$sources/App/GuardedHTTP.swift" "$work/Map.swift" \
-  "$sources/PlaybackSession/VideoSegmentIndex.swift" "$sources/PlaybackSession/VideoIndexCache.swift" \
+  "$sources/PlaybackSession/VideoSegmentIndex.swift" "$sources/PlaybackSession/Names.swift" "$sources/PlaybackSession/VideoIndexCache.swift" \
   "$sources/PlaybackSession/VideoRangeDelivery.swift" "$sources/PlaybackSession/VideoSyncPolicy.swift" \
   "$sources/App/ResolvedVideoSide.swift" "$sources/PlaybackSession/ChunkedVideoLoader.swift" \
   "$controller" "$repo/scripts/video-timing-verify/main.swift"

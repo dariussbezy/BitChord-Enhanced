@@ -142,19 +142,21 @@ struct UpNextPane: View {
                     List {
                         // Read once: each is a pass over the whole queue.
                         let manual = manualUpcoming, context = contextUpcoming, autoplay = autoplayUpcoming
+                        let shownHistory = filteredHistoryRows, shownManual = filtered(manual)
+                        let shownContext = filtered(context), shownAutoplay = filtered(autoplay)
                         if !queueSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                           filteredHistoryRows.isEmpty, filteredManualUpcoming.isEmpty,
-                           filteredContextUpcoming.isEmpty, filteredAutoplayUpcoming.isEmpty {
+                           shownHistory.isEmpty, shownManual.isEmpty,
+                           shownContext.isEmpty, shownAutoplay.isEmpty {
                             Text("No queue matches")
                                 .font(.callout)
                                 .foregroundStyle(.white.opacity(0.55))
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
                         }
-                        if !filteredHistoryRows.isEmpty {
-                            sectionHeader(Text("Previously Played"), accessibilityTitle: String(localized: "Previously Played"), count: filteredHistoryRows.count, expanded: $historyExpanded, section: .history)
+                        if !shownHistory.isEmpty {
+                            sectionHeader(Text("Previously Played"), accessibilityTitle: String(localized: "Previously Played"), count: shownHistory.count, expanded: $historyExpanded, section: .history)
                             if historyExpanded {
-                                ForEach(filteredHistoryRows) { item in
+                                ForEach(shownHistory) { item in
                                     historyQueueRow(item)
                                 }
                             }
@@ -164,48 +166,48 @@ struct UpNextPane: View {
                             // Keep that scroll boundary without drawing the song twice.
                             queueUpcomingAnchor
                         }
-                        if !filteredManualUpcoming.isEmpty {
-                            sectionHeader(Text(manualSectionTitle), accessibilityTitle: manualSectionTitle, count: filteredManualUpcoming.count, expanded: $manualExpanded, topPadding: Self.primarySectionTopPadding, section: .manual)
+                        if !shownManual.isEmpty {
+                            sectionHeader(Text(manualSectionTitle), accessibilityTitle: manualSectionTitle, count: shownManual.count, expanded: $manualExpanded, topPadding: Self.primarySectionTopPadding, section: .manual)
                             if manualExpanded {
-                                ForEach(Array(filteredManualUpcoming.enumerated()), id: \.element.id) { localIndex, item in
+                                ForEach(Array(shownManual.enumerated()), id: \.element.id) { localIndex, item in
                                     queueListRow(item, section: 0, index: place(of: item, near: localIndex, in: manual), rows: manual)
                                 }
-                                .onMove { source, dest in move(source, dest, rows: filteredManualUpcoming) }
-                                .onDelete { offsets in remove(offsets, rows: filteredManualUpcoming) }
+                                .onMove { source, dest in move(source, dest, rows: shownManual) }
+                                .onDelete { offsets in remove(offsets, rows: shownManual) }
                             }
                         }
-                        if !filteredContextUpcoming.isEmpty {
+                        if !shownContext.isEmpty {
                             sectionHeader(
                                 Text(contextSectionTitle),
                                 accessibilityTitle: contextSectionTitle,
-                                count: filteredContextUpcoming.count,
+                                count: shownContext.count,
                                 expanded: $contextExpanded,
-                                topPadding: filteredManualUpcoming.isEmpty ? Self.primarySectionTopPadding : 12,
+                                topPadding: shownManual.isEmpty ? Self.primarySectionTopPadding : 12,
                                 section: .context
                             )
                             if contextExpanded {
-                                ForEach(Array(filteredContextUpcoming.enumerated()), id: \.element.id) { localIndex, item in
+                                ForEach(Array(shownContext.enumerated()), id: \.element.id) { localIndex, item in
                                     queueListRow(item, section: 1, index: place(of: item, near: localIndex, in: context), rows: context)
                                 }
-                                .onMove { source, dest in move(source, dest, rows: filteredContextUpcoming) }
-                                .onDelete { offsets in remove(offsets, rows: filteredContextUpcoming) }
+                                .onMove { source, dest in move(source, dest, rows: shownContext) }
+                                .onDelete { offsets in remove(offsets, rows: shownContext) }
                             }
                         }
-                        if !filteredAutoplayUpcoming.isEmpty {
+                        if !shownAutoplay.isEmpty {
                             sectionHeader(
                                 Text(autoplaySectionTitle),
                                 accessibilityTitle: autoplaySectionTitle,
-                                count: filteredAutoplayUpcoming.count,
+                                count: shownAutoplay.count,
                                 expanded: $autoplayExpanded,
-                                topPadding: filteredManualUpcoming.isEmpty && filteredContextUpcoming.isEmpty ? Self.primarySectionTopPadding : 12,
+                                topPadding: shownManual.isEmpty && shownContext.isEmpty ? Self.primarySectionTopPadding : 12,
                                 section: .autoplay
                             )
                             if autoplayExpanded {
-                                ForEach(Array(filteredAutoplayUpcoming.enumerated()), id: \.element.id) { localIndex, item in
+                                ForEach(Array(shownAutoplay.enumerated()), id: \.element.id) { localIndex, item in
                                     queueListRow(item, section: 2, index: place(of: item, near: localIndex, in: autoplay), rows: autoplay)
                                 }
-                                .onMove { source, dest in move(source, dest, rows: filteredAutoplayUpcoming) }
-                                .onDelete { offsets in remove(offsets, rows: filteredAutoplayUpcoming) }
+                                .onMove { source, dest in move(source, dest, rows: shownAutoplay) }
+                                .onDelete { offsets in remove(offsets, rows: shownAutoplay) }
                             }
                         }
                         if queueSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -650,9 +652,6 @@ struct UpNextPane: View {
     private var allQueueRows: [QueueRow] { historyRows + manualUpcoming + contextUpcoming + autoplayUpcoming }
 
     private var filteredHistoryRows: [QueueRow] { filtered(historyRows) }
-    private var filteredManualUpcoming: [QueueRow] { filtered(manualUpcoming) }
-    private var filteredContextUpcoming: [QueueRow] { filtered(contextUpcoming) }
-    private var filteredAutoplayUpcoming: [QueueRow] { filtered(autoplayUpcoming) }
 
     private var manualSectionTitle: String {
         PlaybackQueuePolicy.sourceTitle(for: .user)

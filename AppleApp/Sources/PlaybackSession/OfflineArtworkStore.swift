@@ -24,11 +24,11 @@ actor OfflineArtworkStore {
     }
 
     nonisolated static func key(url: String, headers: [String: String]) -> String {
-        let canonical = url.replacingOccurrences(of: #"w\d+-h\d+"#, with: "w*-h*", options: .regularExpression)
+        let canonical = CoverAddress.with("w*-h*", in: url)
         return digest(canonical + "\u{0}" + headers.sorted { $0.key < $1.key }.map { $0.key + ":" + $0.value }.joined(separator: "\u{0}"))
     }
     nonisolated private static func digest(_ value: String) -> String { digest(Data(value.utf8)) }
-    nonisolated private static func digest(_ value: Data) -> String { SHA256.hash(data: value).map { String(format: "%02x", $0) }.joined() }
+    nonisolated private static func digest(_ value: Data) -> String { SHA256.hash(data: value).hex }
     nonisolated static func coverURL(audioPath: String) -> URL { URL(fileURLWithPath: audioPath).appendingPathExtension("artwork") }
     nonisolated private static func recordURL(_ audioPath: String) -> URL { URL(fileURLWithPath: audioPath).appendingPathExtension("artwork.json") }
     nonisolated static func remove(audioPath: String) {
@@ -104,9 +104,8 @@ actor OfflineArtworkStore {
     /// The size a request asks for, from its `w…-h…` segment, capped at what
     /// [normalized] keeps. Zero when the URL names no size.
     nonisolated static func requestedPixels(_ url: String) -> Int {
-        guard let match = url.firstMatch(of: #/w(\d+)-h(\d+)/#),
-              let width = Int(match.1), let height = Int(match.2) else { return 0 }
-        return min(1200, max(width, height))
+        guard let size = CoverAddress.size(in: url) else { return 0 }
+        return min(1200, max(size.width, size.height))
     }
 
     /// A saved cover for this artwork at least as large as the request, or nil.
@@ -150,7 +149,7 @@ actor OfflineArtworkStore {
         // Recover covers already written by older versions, including a smaller
         // thumbnail when the larger player/lock-screen rendition was never fetched.
         let variants = [url] + [1200, 900, 600, 544, 480, 320, 256, 176, 132, 120, 112, 88].map {
-            url.replacingOccurrences(of: #"w\d+-h\d+"#, with: "w\($0)-h\($0)", options: .regularExpression)
+            CoverAddress.with("w\($0)-h\($0)", in: url)
         }
         var seen: Set<String> = []
         for variant in variants where seen.insert(variant).inserted {
@@ -244,7 +243,7 @@ enum OfflineArtwork {
         guard let url = entry.thumbnailUrl else { return nil }
         if LocalArtwork.isReference(url) { return await LocalArtwork.shared.data(for: url) }
         let headers = WebDavBridge.shared.playbackHeaders(fileUrl: url)
-        let sized = url.replacingOccurrences(of: #"w\d+-h\d+"#, with: "w544-h544", options: .regularExpression)
+        let sized = CoverAddress.with("w544-h544", in: url)
         if let saved = await store.cachedData(url: sized, headers: headers, acceptSmaller: !allowNetwork) { return saved }
         guard allowNetwork, !Task.isCancelled else { return inHand }
         if let fetched = await ArtworkRequests.shared.data(url: sized, headers: headers) { return fetched }

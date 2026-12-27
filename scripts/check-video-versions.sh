@@ -40,6 +40,7 @@ xcrun swiftc -O -module-cache-path /tmp/bitchord-swift-module-cache -o "$bin" \
   "$repo/AppleApp/Sources/PlaybackSession/PerformanceSignposts.swift" \
   "$repo/AppleApp/Sources/PlaybackSession/VideoRangeDelivery.swift" \
   "$repo/AppleApp/Sources/PlaybackSession/VideoSegmentIndex.swift" \
+  "$repo/AppleApp/Sources/PlaybackSession/Names.swift" \
   "$repo/AppleApp/Sources/PlaybackSession/VideoIndexCache.swift" \
   "$repo/AppleApp/Sources/PlaybackSession/VideoVersionAlignment.swift" \
   "$here/video-versions-verify/main.swift" || exit 2

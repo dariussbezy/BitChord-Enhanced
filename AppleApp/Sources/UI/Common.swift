@@ -355,8 +355,8 @@ final class ArtworkCache: @unchecked Sendable {
 
     private static func decode(_ data: Data, url: String) -> PlatformImage? {
         let requested: Int
-        if let range = url.range(of: #"w\d+-h\d+"#, options: .regularExpression) {
-            requested = min(2048, max(64, Int(url[range].dropFirst().split(separator: "-").first ?? "1200") ?? 1200))
+        if let size = CoverAddress.size(in: url) {
+            requested = min(2048, max(64, size.width))
         } else { requested = 1200 }
         return decode(data, pixels: requested)
     }
@@ -440,10 +440,7 @@ enum SharedArtwork {
     /// `String?.artworkAt(px)` from the shared module's model helpers.
     static func sized(_ url: String, _ px: Int) -> String? {
         if LocalArtwork.isReference(url) { return LocalArtwork.sizedReference(url, pixels: px) }
-        guard let match = url.range(of: #"w\d+-h\d+"#, options: .regularExpression) else {
-            return url
-        }
-        return url.replacingCharacters(in: match, with: "w\(px)-h\(px)")
+        return CoverAddress.with("w\(px)-h\(px)", in: url)
     }
 }
 

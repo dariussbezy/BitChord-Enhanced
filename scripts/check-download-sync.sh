@@ -39,6 +39,7 @@ xcrun swiftc -module-cache-path "$WORK/modules" -parse-as-library -o "$WORK/veri
  "$ROOT/AppleApp/Generated/NativeCore.swift" "$WORK/QueueEntry.swift" \
  "$ROOT/AppleApp/Sources/PlaybackSession/OfflineCacheRules.swift" \
  "$ROOT/AppleApp/Sources/PlaybackSession/OfflinePlaybackPolicy.swift" \
+ "$ROOT/AppleApp/Sources/PlaybackSession/Names.swift" \
  "$ROOT/AppleApp/Sources/PlaybackSession/DownloadStore.swift" \
  "$ROOT/AppleApp/Sources/PlaybackSession/DownloadActivity.swift" \
  "$ROOT/AppleApp/Sources/PlaybackSession/AudioDownloadContainer.swift" \

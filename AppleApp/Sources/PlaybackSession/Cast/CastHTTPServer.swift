@@ -39,7 +39,7 @@ final class CastHTTPServer: @unchecked Sendable {
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
             throw CastConnectionError.refused
         }
-        token = bytes.map { String(format: "%02x", $0) }.joined()
+        token = bytes.hex
         let listener = try NWListener(using: .tcp, on: .any)
         self.listener = listener
         listener.newConnectionHandler = { [weak self] in self?.accept($0) }

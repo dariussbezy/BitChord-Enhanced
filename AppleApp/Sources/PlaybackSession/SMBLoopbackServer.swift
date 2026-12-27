@@ -50,7 +50,7 @@ final class SMBLoopbackServer: @unchecked Sendable {
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
             throw SMBError.unreachable
         }
-        let token = bytes.map { String(format: "%02x", $0) }.joined()
+        let token = bytes.hex
         lock.withLock { self.token = token }
         try await listen(on: .any)
         #if os(iOS)

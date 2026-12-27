@@ -20,7 +20,7 @@ enum LyricsAlignmentCache {
         func add(_ text: String) { hasher.update(data: Data((text + "\u{1F}").utf8)) }
         add("\(version)|\(LyricModelFile.compiled != nil)|\(trackId)|\(provider ?? "")|\(Int(durationSeconds.rounded()))")
         for line in lines { describe(line, to: add) }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        return hasher.finalize().hex
     }
 
     private static func describe(_ line: LyricLineDto, to add: (String) -> Void) {
@@ -69,7 +69,7 @@ enum LyricsAlignmentCache {
     /// listener's own pick. A change to any of them looks again.
     private static func trackKey(_ id: String, settings: String) -> String {
         let name = "\(version)|\(LyricModelFile.compiled != nil)|\(id)|\(settings)"
-        return "track-" + SHA256.hash(data: Data(name.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "track-" + SHA256.hash(data: Data(name.utf8)).hex
     }
 
     static func finished(for id: String, settings: String) -> Finished? {

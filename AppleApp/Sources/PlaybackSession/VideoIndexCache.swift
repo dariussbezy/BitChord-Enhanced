@@ -25,7 +25,7 @@ actor VideoIndexCache {
     func index(source: URL, headers: [String: String]) async throws -> VideoSegmentIndex {
         let identity = source.absoluteString + headers.sorted { $0.key < $1.key }
             .map { "\u{0}\($0.key):\($0.value)" }.joined()
-        let key = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+        let key = SHA256.hash(data: Data(identity.utf8)).hex
         if let hit = entries[key], Date().timeIntervalSince(hit.saved) < Self.lifetime { return hit.index }
         if let flight = flights[key] { return try await flight.value }
         guard flights.count < Self.maxFlights else { throw URLError(.resourceUnavailable) }

@@ -59,7 +59,7 @@ actor StreamFileCache {
         var hash = SHA256()
         do { while true { let data = try file.read(upToCount: 65536) ?? Data(); if data.isEmpty { break }; hash.update(data: data) } } catch { return nil }
 
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        return hash.finalize().hex
     }
 
     var folder: URL {
@@ -162,6 +162,12 @@ actor StreamFileCache {
         return nil
     }
 
+    /// The digest found when this very file was last checked, or worked out now.
+    private func knownHash(_ path: String) -> String? {
+        if let known = verifiedFiles[path], let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+           (attributes[.size] as? NSNumber)?.int64Value == known.bytes, attributes[.modificationDate] as? Date == known.modified { return known.hash }
+        return hashFile(path)
+    }
     private struct LoudnessCache: Codable {
         var sourceSHA256: String
         var measurementVersion: String
@@ -171,11 +177,11 @@ actor StreamFileCache {
     func measuredLoudness(at path: String) -> LoudnessMeasurement? {
         let url = URL(fileURLWithPath: path).appendingPathExtension("loudness.json")
         guard let data = try? Data(contentsOf: url), let entry = try? JSONDecoder().decode(LoudnessCache.self, from: data),
-              entry.measurementVersion == "ebur128-0.1.10-stereo", entry.sourceSHA256 == hashFile(path) else { return nil }
+              entry.measurementVersion == "ebur128-0.1.10-stereo", entry.sourceSHA256 == knownHash(path) else { return nil }
         return LoudnessMeasurement(trackLufs: entry.trackLufs, albumLufs: nil, truePeakDbtp: entry.truePeakDbtp)
     }
     func storeMeasurement(_ measurement: LoudnessMeasurement, at path: String) {
-        guard let hash = hashFile(path) else { return }
+        guard let hash = knownHash(path) else { return }
         let entry = LoudnessCache(sourceSHA256: hash, measurementVersion: "ebur128-0.1.10-stereo", trackLufs: measurement.trackLufs, truePeakDbtp: measurement.truePeakDbtp)
         guard let data = try? JSONEncoder().encode(entry) else { return }
         try? data.write(to: URL(fileURLWithPath: path).appendingPathExtension("loudness.json"), options: .atomic)
@@ -1190,7 +1196,7 @@ enum DiskCache {
     private static let made = OSAllocatedUnfairLock(initialState: Set<String>())
 
     static func hashName(_ raw: String) -> String {
-        SHA256.hash(data: Data(raw.utf8)).map { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: Data(raw.utf8)).hex
     }
 
     static func touch(_ url: URL) {

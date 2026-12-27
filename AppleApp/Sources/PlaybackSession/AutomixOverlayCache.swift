@@ -98,7 +98,7 @@ enum AutomixOverlayCache {
                   let data = try? file.read(upToCount: Int(piece)) else { return nil }
             hash.update(data: data)
         }
-        let name = hash.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
+        let name = hash.finalize().prefix(16).hex
         return directory.appendingPathComponent("\(name).json")
     }
 }

@@ -10,5 +10,5 @@ cache=(-module-cache-path /tmp/bitchord-swift-module-cache -swift-version 5 -tar
 xcrun swiftc "${cache[@]}" -parse-as-library -emit-library -static -emit-module -module-name BitChordShared \
   -emit-module-path "$work/BitChordShared.swiftmodule" -o "$work/libBitChordShared.a" "$repo/scripts/proxy-verify/BitChordShared.swift"
 xcrun swiftc -suppress-warnings "${cache[@]}" -I "$work" -L "$work" -lBitChordShared -o "$work/verify" \
-  "$src/ProxyTransport.swift" "$src/FileDownloadTransport.swift" "$src/OfflineCacheRules.swift" "$repo/scripts/proxy-verify/main.swift"
+  "$src/ProxyTransport.swift" "$src/Names.swift" "$src/FileDownloadTransport.swift" "$src/OfflineCacheRules.swift" "$repo/scripts/proxy-verify/main.swift"
 "$work/verify" "$repo/scripts/proxy-verify/proxy.py"

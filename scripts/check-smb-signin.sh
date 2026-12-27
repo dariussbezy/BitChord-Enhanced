@@ -131,6 +131,7 @@ xcrun swiftc -swift-version 5 -target arm64-apple-macos15.0 \
   "$REPO/AppleApp/Sources/PlaybackSession/SMBClientConfig.swift" \
   "$REPO/AppleApp/Sources/PlaybackSession/SMBDirectLibrary.swift" \
   "$REPO/AppleApp/Sources/PlaybackSession/SMBDirectClient.swift" \
+  "$REPO/AppleApp/Sources/PlaybackSession/Names.swift" \
   "$REPO/AppleApp/Sources/PlaybackSession/SMBLoopbackServer.swift" \
   "$REPO/scripts/smb-verify/main.swift" \
   2>&1 | grep -E "error:" || true

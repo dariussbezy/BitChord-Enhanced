@@ -71,6 +71,10 @@ final class DownloadStore {
         var quality: String? = nil
         var entryKeys: Set<String>? = nil
         var recordingVerified: Bool? = nil
+        /// When the file was last changed as of its last being read through and
+        /// found whole. Kept with the index, so that a file is read once and
+        /// not once per launch.
+        var checkedAt: Date? = nil
     }
     private struct Index: Codable {
         var version = 1
@@ -111,7 +115,13 @@ final class DownloadStore {
     private var writable = true
     private let backend: any DownloadBackend
     private let workersEnabled: Bool
-    private var verified: [String: Date] = [:]
+    /// Files read through and found damaged, by when they were changed.
+    @ObservationIgnored private var damaged: [String: Date] = [:]
+    @ObservationIgnored private var checking: [String: Task<Bool, Never>] = [:]
+    @ObservationIgnored private var canonicalPaths: [String: String] = [:]
+    @ObservationIgnored private lazy var indexWriter = IndexWriter(url: indexURL) { [weak self] error in
+        Task { @MainActor [weak self] in self?.indexNotSaved(error) }
+    }
     private var artworkBackfills: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var songsByPathCache: [String: QueueEntry]?
     @ObservationIgnored private var sharpenedCovers: Set<String> = []
@@ -263,7 +273,10 @@ final class DownloadStore {
             var rebased = false
             for (id, asset) in index.assets where asset.managed {
                 let current = directory.appendingPathComponent("audio").appendingPathComponent(URL(fileURLWithPath: asset.path).lastPathComponent)
-                if asset.path != current.path, FileManager.default.fileExists(atPath: current.path), hashFile(current.path) == asset.sha256 {
+                // iOS gives the app another folder with every install. The file
+                // moved with it: reading every download through to learn that
+                // was minutes of work after each one.
+                if asset.path != current.path, let file = fileState(current.path), file.bytes == asset.bytes {
                     let previousSidecar = Self.sidecarURL(for: asset.path)
                     let currentSidecar = Self.sidecarURL(for: current.path)
                     if FileManager.default.fileExists(atPath: previousSidecar.path),
@@ -298,17 +311,19 @@ final class DownloadStore {
         } catch { return .failure(error) }
     }
 
-    nonisolated static func digest(_ text: String) -> String { SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined() }
+    nonisolated static func digest(_ text: String) -> String { SHA256.hash(data: Data(text.utf8)).hex }
     nonisolated static func hashFile(_ path: String) -> String? {
         guard let file = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? file.close() }
         var hash = SHA256()
         do {
-            while true {
-                let data = try file.read(upToCount: 65536) ?? Data()
-                if data.isEmpty { break }; hash.update(data: data)
-            }
-            return hash.finalize().map { String(format: "%02x", $0) }.joined()
+            // What is read is let go of at once, not at the end of the file.
+            while try autoreleasepool(invoking: {
+                let data = try file.read(upToCount: 1 << 20) ?? Data()
+                hash.update(data: data)
+                return !data.isEmpty
+            }) {}
+            return hash.finalize().hex
         } catch { return nil }
     }
     private func persist() {
@@ -318,12 +333,59 @@ final class DownloadStore {
         index.jobs = jobs
         refreshActivities()
         if timer != nil { paceWork() }
+        // With hundreds of downloads the index is megabytes, and a song being
+        // downloaded saves it five times.
+        if workersEnabled { return indexWriter.want(index) }
         do { try JSONEncoder().encode(index).write(to: indexURL, options: .atomic) }
-        catch { writable = false; PlaybackDebugLog.shared.record("download index save failed: \(error)") }
+        catch { indexNotSaved(error) }
     }
+    private func indexNotSaved(_ error: Error) {
+        writable = false
+        PlaybackDebugLog.shared.record("download index save failed: \(error)")
+    }
+
+    /// Writes the index away from the main thread, always the latest of it.
+    private final class IndexWriter: @unchecked Sendable {
+        private let url: URL
+        private let failed: @Sendable (Error) -> Void
+        private let queue = DispatchQueue(label: "bitchord.download-index", qos: .utility)
+        private let lock = NSLock()
+        private var wanted: Index?
+
+        init(url: URL, failed: @escaping @Sendable (Error) -> Void) {
+            self.url = url
+            self.failed = failed
+        }
+
+        func want(_ index: Index) {
+            lock.lock()
+            let waiting = wanted != nil
+            wanted = index
+            lock.unlock()
+            if !waiting { queue.async { self.write() } }
+        }
+
+        private func write() {
+            lock.lock()
+            let index = wanted
+            wanted = nil
+            lock.unlock()
+            guard let index else { return }
+            do { try JSONEncoder().encode(index).write(to: url, options: .atomic) } catch { failed(error) }
+        }
+    }
+
+    /// Asked for every download at a time, and each answer is several looks at
+    /// the disk.
     private func canonicalPath(_ path: String) -> String {
         guard path.hasPrefix("/") else { return path }
-        return URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        if let known = canonicalPaths[path] { return known }
+        let found = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        // A file still to come may resolve differently once it is there.
+        guard FileManager.default.fileExists(atPath: path) else { return found }
+        if canonicalPaths.count > 8_000 { canonicalPaths.removeAll() }
+        canonicalPaths[path] = found
+        return found
     }
     private func requestId(_ entry: QueueEntry, quality: String) -> String { Self.digest(entry.source + "|" + entry.id + "|" + quality) }
     /// Remembers which song a request id was filed for, so the sync can compare
@@ -341,21 +403,25 @@ final class DownloadStore {
     private func refreshActivities() {
         let retained = Set(jobs.map { entryKey($0.entry) })
         for key in Array(activities.keys) where !retained.contains(key) { activities[key] = nil }
+        let connected = NetworkQuality.shared.connected
+        let waitsForWiFi = NetworkQuality.shared.metered && PlatformSettings.shared.getBoolean(key: "wifi_only_downloads", default: true)
         for job in jobs {
             let key = entryKey(job.entry)
             let activity = activities[key] ?? DownloadActivity()
             if activities[key] == nil { activities[key] = activity }
-            activity.detail = job.message
+            var phase = activity.phase
             switch job.status {
-            case .queued:
-                activity.phase = !NetworkQuality.shared.connected ? .waitingForNetwork
-                    : (NetworkQuality.shared.metered && PlatformSettings.shared.getBoolean(key: "wifi_only_downloads", default: true) ? .waitingForWiFi : .queued)
+            case .queued: phase = !connected ? .waitingForNetwork : waitsForWiFi ? .waitingForWiFi : .queued
             case .running:
-                if !NetworkQuality.shared.connected { activity.phase = .waitingForNetwork }
-                else if activity.phase != .transferring && activity.phase != .verifying { activity.phase = .resolving }
-            case .done: activity.phase = .saved
-            case .failed: activity.phase = job.cancelled ? .cancelled : .failed
+                if !connected { phase = .waitingForNetwork }
+                else if phase != .transferring && phase != .verifying { phase = .resolving }
+            case .done: phase = .saved
+            case .failed: phase = job.cancelled ? .cancelled : .failed
             }
+            // Written only when it changes: a row redraws at each write, and
+            // this looks over every song every other second of a download.
+            if activity.detail != job.message { activity.detail = job.message }
+            if activity.phase != phase { activity.phase = phase }
         }
     }
     /// A presence snapshot for rows; menus still validate the rendition with asset(for:).
@@ -364,7 +430,7 @@ final class DownloadStore {
         for job in jobs {
             if let assetId = index.bindings[job.id], var asset = index.assets[assetId] {
                 var keys = asset.entryKeys ?? []
-                keys.insert(entryKey(job.entry))
+                guard keys.insert(entryKey(job.entry)).inserted else { continue }
                 asset.entryKeys = keys
                 index.assets[assetId] = asset
             }
@@ -376,13 +442,38 @@ final class DownloadStore {
         }
         if keys != downloadedEntryKeys { downloadedEntryKeys = keys }
     }
+    nonisolated private static func fileState(_ path: String) -> (bytes: Int64, modified: Date)? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let bytes = attributes[.size] as? NSNumber else { return nil }
+        return (bytes.int64Value, attributes[.modificationDate] as? Date ?? .distantPast)
+    }
+    /// Whether the file is there at its full size and was not found damaged.
+    /// It is read through only before it is played: lists ask this of every
+    /// song in them, on the main thread.
     private func valid(_ asset: Asset) -> Bool {
-        guard let bytes = (try? FileManager.default.attributesOfItem(atPath: asset.path)[.size]) as? NSNumber,
-              bytes.int64Value == asset.bytes else { return false }
-        let modified = ((try? FileManager.default.attributesOfItem(atPath: asset.path)[.modificationDate]) as? Date) ?? .distantPast
-        if verified[asset.id] == modified { return true }
-        guard Self.hashFile(asset.path) == asset.sha256 else { return false }
-        verified[asset.id] = modified; return true
+        guard let file = Self.fileState(asset.path), file.bytes == asset.bytes else { return false }
+        return damaged[asset.id] != file.modified
+    }
+    /// The same, with the file read through if it has not been since it was
+    /// last changed.
+    private func whole(_ asset: Asset) async -> Bool {
+        guard valid(asset), let file = Self.fileState(asset.path) else { return false }
+        if let checked = asset.checkedAt, abs(checked.timeIntervalSince(file.modified)) < 0.01 { return true }
+        if let running = checking[asset.id] { return await running.value }
+        let path = asset.path, expected = asset.sha256
+        let task = Task.detached(priority: .userInitiated) { Self.hashFile(path) == expected }
+        checking[asset.id] = task
+        let found = await task.value
+        checking[asset.id] = nil
+        guard index.assets[asset.id]?.sha256 == expected else { return found }
+        if found {
+            index.assets[asset.id]?.checkedAt = file.modified
+            persist()
+        } else {
+            damaged[asset.id] = file.modified
+            PlaybackDebugLog.shared.record("a download is damaged and is passed over", about: asset.entry.id)
+        }
+        return found
     }
     private func migrateLegacy() {
         guard writable, !index.migrated else { return }
@@ -439,9 +530,10 @@ final class DownloadStore {
         refreshTask = Task {
             let (scanned, requestSizes, totalBytes) = await work.value
             guard refreshID == id, !Task.isCancelled else { return }
-            items = scanned
-            storedBytesByRequest = requestSizes
-            downloadedBytes = totalBytes
+            // Each of these redraws whoever shows it.
+            if items != scanned { items = scanned }
+            if storedBytesByRequest != requestSizes { storedBytesByRequest = requestSizes }
+            if downloadedBytes != totalBytes { downloadedBytes = totalBytes }
             onChange?()
         }
     }
@@ -467,21 +559,42 @@ final class DownloadStore {
     }
     func waitForRefresh() async { await refreshTask?.value }
     func asset(for entry: QueueEntry, quality: String? = nil, onlyOriginal: Bool = false) -> Asset? {
-        let candidates = index.assets.values.filter { asset in
-            (!onlyOriginal || asset.youtubeVideoId == entry.videoId) && (
-                (asset.entry.source == entry.source && asset.entry.id == entry.id) || canonicalPath(asset.path) == canonicalPath(entry.source) ||
-                ["STANDARD", "HIGH", "LOSSLESS"].contains { quality in index.bindings[requestId(entry, quality: quality)] == asset.id }
-            )
+        asset(for: entry, quality: quality, onlyOriginal: onlyOriginal, among: nil)
+    }
+    /// `among`: the downloads by `songKey`, for asking about many songs.
+    private func asset(for entry: QueueEntry, quality: String?, onlyOriginal: Bool, among songs: [String: [String]]?) -> Asset? {
+        // Worked out once, not again for every download there is.
+        var ids = Set(["STANDARD", "HIGH", "LOSSLESS"].compactMap { index.bindings[requestId(entry, quality: $0)] })
+        if let songs, !entry.source.hasPrefix("/") {
+            ids.formUnion(songs[Self.songKey(entry)] ?? [])
+        } else {
+            let path = entry.source.hasPrefix("/") ? canonicalPath(entry.source) : nil
+            for (id, asset) in index.assets
+            where (asset.entry.id == entry.id && asset.entry.source == entry.source) || (path != nil && canonicalPath(asset.path) == path) {
+                ids.insert(id)
+            }
         }
+        let candidates = ids.compactMap { index.assets[$0] }.filter { !onlyOriginal || $0.youtubeVideoId == entry.videoId }
         return candidates.sorted { ($0.lossless ? Int.max : $0.kbps) > ($1.lossless ? Int.max : $1.kbps) }.first {
             (quality != "LOSSLESS" || $0.lossless) && (quality != "HIGH" || $0.lossless || $0.kbps >= 128) && valid($0)
         }
     }
-    func provenance(for path: String) -> String? { index.assets.values.first { canonicalPath($0.path) == canonicalPath(path) }?.youtubeVideoId }
+    private static func songKey(_ entry: QueueEntry) -> String { entry.source + "|" + entry.id }
+    func provenance(for path: String) -> String? {
+        let path = canonicalPath(path)
+        return index.assets.values.first { canonicalPath($0.path) == path }?.youtubeVideoId
+    }
     /// Older downloads retain their files, but automatic substitutions must
     /// establish audio identity before being reused for a YouTube selection.
     func playbackAsset(for entry: QueueEntry, onlyOriginal: Bool = false) async -> Asset? {
-        guard var asset = asset(for: entry, onlyOriginal: onlyOriginal) else { return nil }
+        var found = asset(for: entry, onlyOriginal: onlyOriginal)
+        // One found damaged is not offered again; the next best may be whole.
+        while let candidate = found, await !whole(candidate) {
+            let next = asset(for: entry, onlyOriginal: onlyOriginal)
+            guard !Task.isCancelled, next?.id != candidate.id else { return nil }
+            found = next
+        }
+        guard let id = found?.id, var asset = index.assets[id] else { return nil }
         if entry.source.hasPrefix("yt:"), asset.youtubeVideoId != entry.videoId, asset.recordingVerified != true {
             do { try await backend.verify(path: asset.path, entry: entry, provider: asset.provider) }
             catch { return nil }
@@ -556,19 +669,23 @@ final class DownloadStore {
             index.owners[id] = owner
         }
     }
-    private func enqueue(_ entry: QueueEntry, quality: String) -> RequestResult {
+    private func enqueue(_ entry: QueueEntry, quality: String, among songs: [String: [String]]? = nil) -> RequestResult {
         let id = requestId(entry, quality: quality)
-        if var existing = asset(for: entry, quality: quality) {
+        if var existing = asset(for: entry, quality: quality, onlyOriginal: false, among: songs) {
             index.bindings[id] = existing.id
             var keys = existing.entryKeys ?? []
             keys.insert(entryKey(entry))
             existing.entryKeys = keys; index.assets[existing.id] = existing
             noteRequestEntry(id, entry)
-            refreshDownloadedEntryKeys()
+            // Its file is there: no need to look for every other one.
+            keys.insert(entryKey(existing.entry))
+            if !keys.isSubset(of: downloadedEntryKeys) { downloadedEntryKeys.formUnion(keys) }
             return .alreadyExists
         }
-        if jobs.contains(where: { $0.id == id && ($0.status == .queued || $0.status == .running) }) { return .alreadyExists }
-        jobs.removeAll { $0.id == id }
+        if let i = jobs.firstIndex(where: { $0.id == id }) {
+            if jobs[i].status == .queued || jobs[i].status == .running { return .alreadyExists }
+            jobs.removeAll { $0.id == id }
+        }
         jobs.append(Job(id: id, runID: UUID().uuidString, title: entry.title, status: .queued, entry: entry, quality: quality))
         noteRequestEntry(id, entry)
         return .started
@@ -613,9 +730,10 @@ final class DownloadStore {
             guard accountId == scope, generation == PageSession.generation() else { return .ignoredLocalTrack }
             let quality = PlatformSettings.shared.getString(key: "download_quality", default: "LOSSLESS")
             var requests: [String] = []
+            let songs = Dictionary(grouping: index.assets.values, by: { Self.songKey($0.entry) }).mapValues { $0.map(\.id) }
             for song in page.songs {
                 let entry = song.asEntry(fallbackArt: page.thumbnailUrl), id = requestId(entry, quality: quality)
-                requests.append(id); _ = enqueue(entry, quality: quality)
+                requests.append(id); _ = enqueue(entry, quality: quality, among: songs)
             }
             index.owners[ownerId] = Owner(id: ownerId, browseId: browseId, accountId: scope, title: page.title, requests: requests)
             persist(); prune(); pump()
@@ -914,7 +1032,8 @@ final class DownloadStore {
     func clearFinishedJobs() { if afterRestore({ self.clearFinishedJobs() }) { return }; jobs.removeAll { $0.status == .done || $0.status == .failed }; persist() }
     func delete(_ path: String) {
         if afterRestore({ self.delete(path) }) { return }
-        guard let asset = index.assets.values.first(where: { canonicalPath($0.path) == canonicalPath(path) }) else { return }
+        let wanted = canonicalPath(path)
+        guard let asset = index.assets.values.first(where: { canonicalPath($0.path) == wanted }) else { return }
         let requests = Set(index.bindings.filter { $0.value == asset.id }.map(\.key))
         // A song the listener deleted is still named by this mark, so the sync
         // does not fetch it back on the next check (upstream: "a track the
@@ -1081,11 +1200,11 @@ final class DownloadStore {
         let assetId = Self.digest(hit.provider + "|" + identity + "|" + codec + "|\(hit.kbps ?? 0)|\(hit.sampleRate ?? 0)|\(hit.bitDepth ?? 0)|\(hit.lossless ?? false)")
         while transferring.contains(assetId) { try await Task.sleep(for: .milliseconds(100)) }
         try Task.checkCancellation()
-        if var existing = index.assets[assetId], valid(existing) {
+        if var existing = index.assets[assetId], await whole(existing) {
             if existing.recordingVerified != true {
                 try await backend.verify(path: existing.path, entry: job.entry, provider: hit.provider)
                 try Task.checkCancellation()
-                existing.recordingVerified = true; index.assets[assetId] = existing
+                existing.recordingVerified = true; index.assets[assetId]?.recordingVerified = true
             }
             guard finishJob(job, asset: existing) else { return }
             persist(); backend.finish(id: job.runID); return
@@ -1153,7 +1272,8 @@ final class DownloadStore {
         var savedEntry = job.entry; savedEntry.artworkData = nil
         let asset = Asset(id: assetId, path: destination.path, provider: hit.provider, recordingIdentity: identity, codec: codec,
                           kbps: hit.kbps ?? 0, lossless: hit.lossless ?? false, youtubeVideoId: hit.youtubeVideoId,
-                          bytes: bytes.int64Value, sha256: hash, entry: savedEntry, managed: true, sampleRate: hit.sampleRate, bitDepth: hit.bitDepth, quality: job.quality, recordingVerified: true)
+                          bytes: bytes.int64Value, sha256: hash, entry: savedEntry, managed: true, sampleRate: hit.sampleRate, bitDepth: hit.bitDepth, quality: job.quality, recordingVerified: true,
+                          checkedAt: Self.fileState(destination.path)?.modified)
         index.assets[assetId] = asset
         guard finishJob(job, asset: asset) else {
             index.assets.removeValue(forKey: assetId)

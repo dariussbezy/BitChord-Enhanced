@@ -21,7 +21,7 @@ enum LyricHearingStore {
     }
 
     private static func folder(_ song: String) -> URL {
-        let name = SHA256.hash(data: Data(song.utf8)).map { String(format: "%02x", $0) }.joined()
+        let name = SHA256.hash(data: Data(song.utf8)).hex
         return root.appendingPathComponent(name, isDirectory: true)
     }
 

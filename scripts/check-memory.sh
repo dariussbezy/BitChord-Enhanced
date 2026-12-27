@@ -27,6 +27,7 @@ xcrun swiftc -O -disable-sandbox -parse-as-library -module-cache-path "$work/mod
  -Xlinker -rpath -Xlinker "$shared/BitChordShared.framework/Versions/A" \
  "$repo/AppleApp/Generated/NativeCore.swift" "$work/ModuleJsEngine.swift" \
  "$repo/AppleApp/Sources/PlaybackSession/LocalArtwork.swift" \
+ "$repo/AppleApp/Sources/PlaybackSession/Names.swift" \
  "$repo/AppleApp/Sources/PlaybackSession/OfflineArtworkStore.swift" \
  "$repo/AppleApp/Sources/PlaybackSession/ArtworkRequests.swift" \
  "$repo/AppleApp/Sources/PlaybackSession/QueueEntry.swift" \
