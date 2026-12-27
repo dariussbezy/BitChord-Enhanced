@@ -486,7 +486,9 @@ pub fn rank_automix_candidates(
     candidate_texts: Vec<String>,
     crossfade_seconds: f64,
     skip_vocals: bool,
+    study: u32,
 ) -> Vec<u32> {
+    let _paced = crate::pace::Paced::arm(Some(crate::pace::BACKGROUND_DUTY));
     crate::analyzer::rank_candidate_indices(
         &current_path,
         &candidate_paths,
@@ -494,6 +496,7 @@ pub fn rank_automix_candidates(
         &candidate_texts,
         crossfade_seconds,
         skip_vocals,
+        study,
         |path, start, dur, mono| {
             decode_region_impl(path, start, dur, mono)
                 .ok()

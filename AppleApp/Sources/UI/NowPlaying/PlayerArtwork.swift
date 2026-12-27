@@ -33,8 +33,21 @@ private func normalizedForMatch(_ raw: String) -> String {
 /// folded) does not tear down a playing canvas and restart it — upstream
 /// keys the canvas on title and artist for exactly this reason.
 private func canvasIdentityToken(for entry: QueueEntry?) -> String? {
-    entry.map { "\($0.id)|\(normalizedForMatch($0.title))|\(normalizedForMatch($0.artist))" }
+    guard let entry else { return nil }
+    // Asked for on every redraw of the cover, and folding the names takes four
+    // regular expressions.
+    let key = "\(entry.id)|\(entry.title)|\(entry.artist)" as NSString
+    if let known = canvasTokens.object(forKey: key) { return known as String }
+    let token = "\(entry.id)|\(normalizedForMatch(entry.title))|\(normalizedForMatch(entry.artist))"
+    canvasTokens.setObject(token as NSString, forKey: key)
+    return token
 }
+
+private let canvasTokens: NSCache<NSString, NSString> = {
+    let cache = NSCache<NSString, NSString>()
+    cache.countLimit = 32
+    return cache
+}()
 
 /// Square sleeve: still art, motion canvas cropped to fill, Apple Music pause
 /// shrink inside a fixed slot so the column does not reflow. Used when the

@@ -1056,8 +1056,7 @@ final class VideoPlayback: NSObject {
 
     // MARK: - Warming while the switch is off
 
-    /// Listeners who used the switch in the last two weeks get the parked item;
-    /// everyone else pays only for the cheap requests.
+    /// Listeners who used the switch in the last two weeks.
     private static var recentSwitchUser: Bool {
         let lastUsed = UserDefaults.standard.double(forKey: Self.lastUsedKey)
         return lastUsed > 0 && Date().timeIntervalSince1970 - lastUsed < 14 * 24 * 3600
@@ -1070,6 +1069,10 @@ final class VideoPlayback: NSObject {
     private func warmWhileOff() {
         guard !warmingBlocked, !gate.enabled, gate.canWarm, networkAllowed,
               let id = gate.trackId, !id.isEmpty else { return }
+        // For who watches them. Every song had its video looked for, and frames
+        // of it fetched and measured for black bars, with the switch never used
+        // or not even on the player. A first tap ever looks for it then.
+        guard Self.recentSwitchUser, Customize.place(.musicVideo) != .off else { return }
         guard warmTasks[id] == nil else { return }
         // A fresh prepared choice or a remembered no means there is nothing
         // to warm.

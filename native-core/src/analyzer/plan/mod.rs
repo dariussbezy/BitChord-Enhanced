@@ -333,7 +333,7 @@ pub fn plan_pair_with_phrase_bars(
     let (mut out, mut inc) = (with_lyric(outgoing_path, out), with_lyric(incoming_path, inc));
     let mut plan = ordinary(&out, &inc);
     // An album's songs follow each other as they were put together.
-    if !album_sequential && wishes().free_joins {
+    if !album_sequential && wishes().free_joins && !comparing() {
         let mut found = seam::compare(&out, &inc, &plan, heard_until(), !skip_vocals);
         // Voices decide most of it, and most of a record was only guessed at:
         // they are listened for where it matters, and the pair compared again.
@@ -403,6 +403,37 @@ pub(crate) fn wishes() -> Wishes {
 pub(crate) fn set_wishes(wishes: Wishes) {
     FREE_JOINS.store(wishes.free_joins, Ordering::Relaxed);
     MAY_SPEED_UP.store(wishes.may_speed_up, Ordering::Relaxed);
+}
+
+thread_local! {
+    static COMPARING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While it lives, plans made on this thread are for comparing pairs, not for
+/// playing one: where exactly two songs would be joined is not looked for, which
+/// takes the vocal model several listens for every pair.
+pub(crate) struct Comparing(());
+
+impl Comparing {
+    pub(crate) fn start() -> Self {
+        COMPARING.with(|c| c.set(true));
+        Self(())
+    }
+}
+
+impl Drop for Comparing {
+    fn drop(&mut self) {
+        COMPARING.with(|c| c.set(false));
+    }
+}
+
+fn comparing() -> bool {
+    COMPARING.with(std::cell::Cell::get)
+}
+
+/// Whether a song has been studied already.
+pub(crate) fn studied(path: &str, skip_vocals: bool) -> bool {
+    cache::analysis_cache::has(path, skip_vocals)
 }
 
 /// How many times the voices around a pair's joins are listened to.

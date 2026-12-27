@@ -259,6 +259,7 @@ struct BitChordApp: App {
                         // and serves Automix from its disk cache instead.
                         MusicUnderstandingAnalyzer.noteBackground()
                         controller.persistSession()
+                        LastPlayed.flush()
                         ListeningStore.shared.writeNow(wait: true)
                         // Keep the offer current as the app goes away. The
                         // playhead is written at save time, so this is about the

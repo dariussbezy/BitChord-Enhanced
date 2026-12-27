@@ -32,9 +32,9 @@ pub(super) mod analysis_cache {
     use std::sync::{Arc, Condvar, Mutex, OnceLock};
     use std::time::UNIX_EPOCH;
 
-    /// Enough for the head and tail of a queue; beyond that, re-decoding costs
-    /// less than holding it. Each entry is tens to hundreds of kilobytes.
-    const CAPACITY: usize = 6;
+    /// The songs around the one playing, and those a queue is put in order by.
+    /// Each entry is tens to hundreds of kilobytes.
+    const CAPACITY: usize = 16;
     const DISK_LIMIT_BYTES: u64 = 50 * 1024 * 1024;
     const SCHEMA_VERSION: u32 = 5;
     /// Seconds two reported lengths of one file may differ by.
@@ -251,18 +251,7 @@ pub(super) mod analysis_cache {
         duration: f64,
         compute: impl FnOnce() -> Analysis,
     ) -> Arc<Analysis> {
-        let mut identity = crate::analyzer::models::analysis_identity();
-        if let Some(overlay) = super::overlays::identity(path) {
-            identity.push_str(";overlay=");
-            identity.push_str(&overlay);
-        }
-        get_or_compute_for_identity(
-            path,
-            skip_vocals,
-            duration,
-            identity,
-            compute,
-        )
+        get_or_compute_for_identity(path, skip_vocals, duration, current_identity(path), compute)
     }
 
     pub(crate) fn get_or_compute_for_identity(
@@ -364,6 +353,29 @@ pub(super) mod analysis_cache {
             drop(guard);
             return analysis;
         }
+    }
+
+    /// Whether this record has been studied, so that asking for its analysis
+    /// costs nothing to speak of.
+    pub(crate) fn has(path: &str, skip_vocals: bool) -> bool {
+        let known = |key: &Key| key.0 == path && key.5 == skip_vocals;
+        let (size, modified) = file_identity(path);
+        if cache().lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entries.iter().any(|(key, a)| known(key) && key.1 == size && key.2 == modified && a.bpm > 0.0)
+        {
+            return true;
+        }
+        let key: Key = (path.to_string(), size, modified, 0, current_identity(path), skip_vocals);
+        size > 0 && disk_dir().is_some_and(|dir| dir.join(format!("{}.json", disk_key(&key))).exists())
+    }
+
+    fn current_identity(path: &str) -> String {
+        let mut identity = crate::analyzer::models::analysis_identity();
+        if let Some(overlay) = super::overlays::identity(path) {
+            identity.push_str(";overlay=");
+            identity.push_str(&overlay);
+        }
+        identity
     }
 
     /// Keeps what the vocal model heard in more of a record: `heard` is the

@@ -94,6 +94,30 @@ fn a_key_that_comes_later_does_not_start_the_study_again() {
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
 
+/// A queue is put in order at the start of every song: from what is known of
+/// its songs, and with no more than the asked for number studied for it.
+#[test]
+fn an_order_is_made_without_studying_the_whole_queue() {
+    let song = |n: usize| format!("/nonexistent/order-{}-{n}.m4a", std::process::id());
+    for (n, bpm) in [(0, 120.0), (1, 90.0), (3, 121.0)] {
+        analysis_cache::get_or_compute(&song(n), false, 200.0, || Analysis {
+            bpm, duration: 200.0, beat_interval: 60.0 / bpm, beat_confidence: 0.9, content_end: 199.0, ..Default::default()
+        });
+    }
+    let decoded = AtomicUsize::new(0);
+    let order = |study: u32| crate::analyzer::rank_candidate_indices(
+        &song(0), &[song(1), song(2), song(3), song(4)], "", &vec![String::new(); 4], 0.0, false, study,
+        |_, _, _, _| { decoded.fetch_add(1, Ordering::SeqCst); None },
+        |_| 200.0,
+    );
+    let mut known = order(0);
+    assert_eq!(decoded.load(Ordering::SeqCst), 0, "nothing is listened to");
+    known.sort();
+    assert_eq!(known, [0, 2]);
+    assert_eq!(order(1).len(), 3);
+    assert!(decoded.load(Ordering::SeqCst) > 0);
+}
+
 /// The cache is what stops a transport command from re-decoding both tracks.
 /// It must key on the file's *content identity*, not just its path: a
 /// streamed download is appended to under a stable name, and serving a

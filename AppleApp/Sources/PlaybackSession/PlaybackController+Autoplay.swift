@@ -173,6 +173,9 @@ extension PlaybackController {
             var analyzedBytes: Int64 = 0
             var skippedForBudget = 0
             let analysisByteBudget: Int64 = 512 * 1024 * 1024
+            // One song a time, and none on a phone that is hot, saving its
+            // battery or doing something else.
+            var study: UInt32 = Self.holdsEarlyAnalysis ? 0 : 1
 
             if let currentPath, FileManager.default.fileExists(atPath: currentPath), listPositions.count > 1 {
                 var candidates: [(position: Int, path: String, text: String)] = []
@@ -204,13 +207,15 @@ extension PlaybackController {
                 var previousText = current.itemText
                 while !remaining.isEmpty {
                     if Task.isCancelled { return }
-                    let ranked = await AutomixQueueRanker.shared.rank(
-                        currentPath: previousPath,
-                        candidatePaths: remaining.map(\.path),
-                        currentText: previousText,
-                        candidateTexts: remaining.map(\.text),
-                        crossfadeSeconds: fade, skipVocals: skipVocals
-                    )
+                    let from = previousPath, text = previousText, some = study
+                    let paths = remaining.map(\.path), texts = remaining.map(\.text)
+                    study = 0
+                    let ranked = await AnalysisTurns.take {
+                        await AutomixQueueRanker.shared.rank(
+                            currentPath: from, candidatePaths: paths, currentText: text, candidateTexts: texts,
+                            crossfadeSeconds: fade, skipVocals: skipVocals, study: some
+                        )
+                    }
                     var rankOrder: [Int] = []
                     for raw in ranked {
                         let candidateIndex = Int(raw)
@@ -247,11 +252,14 @@ extension PlaybackController {
                     }
                     guard !Task.isCancelled else { return }
                     if paths.count > 1 {
-                        let ranked = await AutomixQueueRanker.shared.rank(
-                            currentPath: currentPath, candidatePaths: paths,
-                            currentText: current.itemText, candidateTexts: texts,
-                            crossfadeSeconds: fade, skipVocals: skipVocals
-                        )
+                        let songs = paths, words = texts, text = current.itemText, some = study
+                        study = 0
+                        let ranked = await AnalysisTurns.take {
+                            await AutomixQueueRanker.shared.rank(
+                                currentPath: currentPath, candidatePaths: songs, currentText: text, candidateTexts: words,
+                                crossfadeSeconds: fade, skipVocals: skipVocals, study: some
+                            )
+                        }
                         for (rank, value) in ranked.enumerated() {
                             let candidate = Int(value)
                             if available.indices.contains(candidate) {

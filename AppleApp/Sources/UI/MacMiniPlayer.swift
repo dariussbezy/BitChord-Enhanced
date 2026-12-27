@@ -196,6 +196,7 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         ListeningStore.shared.writeNow(wait: true)
+        LastPlayed.flush()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

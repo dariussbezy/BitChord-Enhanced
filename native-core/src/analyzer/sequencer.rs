@@ -30,11 +30,25 @@ pub fn rank_candidates(
     candidate_texts: &[String],
     crossfade_seconds: f64,
     skip_vocals: bool,
+    study: u32,
     decode: impl Fn(&str, f64, f64, bool) -> Option<(Vec<f32>, u32, f64)> + Copy,
     duration_of: impl Fn(&str) -> f64 + Copy,
 ) -> Vec<CandidateScore> {
+    // Ten songs from the cache were ten studied from end to end at the start of
+    // every song, and each pair of them listened to for voices. An order is made
+    // from what is known; a few more songs become known each time.
+    let _comparing = super::plan::Comparing::start();
+    let mut study = study;
+    let mut known = |path: &str| {
+        if super::plan::studied(path, skip_vocals) { return true }
+        if study == 0 { return false }
+        study -= 1;
+        true
+    };
     let mut scored = Vec::with_capacity(candidate_paths.len());
+    if !known(current_path) { return scored }
     for (index, path) in candidate_paths.iter().enumerate() {
+        if !known(path) { continue }
         let text = candidate_texts.get(index).map(String::as_str).unwrap_or("");
         let plan = plan_pair(
             current_path,
@@ -113,6 +127,7 @@ pub fn rank_candidate_indices(
     candidate_texts: &[String],
     crossfade_seconds: f64,
     skip_vocals: bool,
+    study: u32,
     decode: impl Fn(&str, f64, f64, bool) -> Option<(Vec<f32>, u32, f64)> + Copy,
     duration_of: impl Fn(&str) -> f64 + Copy,
 ) -> Vec<u32> {
@@ -123,6 +138,7 @@ pub fn rank_candidate_indices(
         candidate_texts,
         crossfade_seconds,
         skip_vocals,
+        study,
         decode,
         duration_of,
     )

@@ -47,29 +47,74 @@ enum LastPlayed {
         let window = Array(tracks[start..<end])
         let safeSeconds = position.isFinite ? min(max(0, position), Double(Int64.max / 4) / 1000) : 0
         let droppedContextRows = tracks.prefix(start).filter { $0.contextOrder != nil }.count
-        let stored = Stored(
-            tracks: window.map(StoredTrack.init),
-            index: (index - start).clamped(to: 0...max(0, window.count - 1)),
-            positionMs: Int64(safeSeconds * 1000),
-            repeatMode: repeatMode.rawValue,
-            shuffle: shuffleEnabled,
-            volume: boundedVolume(volume),
-            contextID: contextID,
-            contextTitle: contextTitle,
-            contextEntries: contextEntries.map(StoredTrack.init),
-            orderedContextEntries: orderedContextEntries.map(StoredTrack.init),
-            contextContinuation: contextContinuation,
-            contextCursor: contextCursor,
-            contextBaseIndex: max(0, contextBaseIndex) + droppedContextRows
-        )
-        if let data = try? JSONEncoder().encode(stored) {
-            if let previous = defaults.data(forKey: key),
-               let decoded = try? JSONDecoder().decode(Stored.self, from: previous), !decoded.tracks.isEmpty {
-                defaults.set(previous, forKey: backupKey)
-            }
-            defaults.set(data, forKey: key)
-            defaults.removeObject(forKey: positionKey)
+        let make = { @Sendable in
+            Stored(
+                tracks: window.map(StoredTrack.init),
+                index: (index - start).clamped(to: 0...max(0, window.count - 1)),
+                positionMs: Int64(safeSeconds * 1000),
+                repeatMode: repeatMode.rawValue,
+                shuffle: shuffleEnabled,
+                volume: boundedVolume(volume),
+                contextID: contextID,
+                contextTitle: contextTitle,
+                contextEntries: contextEntries.map(StoredTrack.init),
+                orderedContextEntries: orderedContextEntries.map(StoredTrack.init),
+                contextContinuation: contextContinuation,
+                contextCursor: contextCursor,
+                contextBaseIndex: max(0, contextBaseIndex) + droppedContextRows
+            )
         }
+        guard defaults === UserDefaults.standard else { return write(make(), to: defaults) }
+        writer.want(make)
+    }
+
+    /// Puts what is still waiting on disk. For the moment the app goes away.
+    static func flush() { writer.flush() }
+
+    /// Writes the queue away from the main thread, and once for the handful of
+    /// times a change of song asks for it. With a playlist of thousands behind
+    /// the queue each of those wrote all of it out twice, and read the last one
+    /// back, while the screen waited.
+    private final class Writer: @unchecked Sendable {
+        private let queue = DispatchQueue(label: "bitchord.last-played", qos: .utility)
+        // Touched on `queue` only.
+        private var wanted: (@Sendable () -> Stored)?
+        private var waiting = false
+
+        func want(_ make: @escaping @Sendable () -> Stored) {
+            queue.async { [self] in
+                wanted = make
+                guard !waiting else { return }
+                waiting = true
+                queue.asyncAfter(deadline: .now() + 0.8) { [self] in
+                    waiting = false
+                    write()
+                }
+            }
+        }
+
+        func flush() { queue.sync { write() } }
+
+        private func write() {
+            guard let make = wanted else { return }
+            wanted = nil
+            LastPlayed.write(make(), to: .standard)
+        }
+    }
+    private static let writer = Writer()
+
+    /// The queue the app was opened with stays as the one to fall back on.
+    nonisolated(unsafe) private static var backedUp = false
+
+    private static func write(_ stored: Stored, to defaults: UserDefaults) {
+        guard let data = try? JSONEncoder().encode(stored) else { return }
+        if !backedUp || defaults !== UserDefaults.standard, let previous = defaults.data(forKey: key),
+           let decoded = try? JSONDecoder().decode(Stored.self, from: previous), !decoded.tracks.isEmpty {
+            defaults.set(previous, forKey: backupKey)
+        }
+        if defaults === UserDefaults.standard { backedUp = true }
+        defaults.set(data, forKey: key)
+        defaults.removeObject(forKey: positionKey)
     }
 
     /// Where the playing song has got to since the last full save. Kept apart,
@@ -80,6 +125,7 @@ enum LastPlayed {
     }
 
     static func load(defaults: UserDefaults = .standard) -> Snapshot? {
+        flush()
         let stored = [key, backupKey].lazy.compactMap { name -> Stored? in
             guard let data = defaults.data(forKey: name),
                   let decoded = try? JSONDecoder().decode(Stored.self, from: data),
