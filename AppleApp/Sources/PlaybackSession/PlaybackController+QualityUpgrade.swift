@@ -144,7 +144,7 @@ extension PlaybackController {
             debugLog.record("re-offering the upgrade already proved", about: mediaId)
             QualityUpgrade.onRaceStart(mediaId)
             racingLossless = true
-            startUpgradeJob(entry: entry, prefs: prefs, shelved: shelved)
+            startUpgradeJob(entry: entry, prefs: prefs, shelved: shelved, codec: codec, kbps: kbps)
             return
         }
         if !QualityUpgrade.isPending(mediaId) {
@@ -185,7 +185,7 @@ extension PlaybackController {
         if QualityUpgrade.isPending(mediaId) {
             debugLog.record("looking again for a better copy", about: mediaId)
         }
-        startUpgradeJob(entry: entry, prefs: prefs, shelved: nil)
+        startUpgradeJob(entry: entry, prefs: prefs, shelved: nil, codec: codec, kbps: kbps)
     }
 
     /// Lets the player name the upgrade for a few seconds. Called only once the
@@ -206,7 +206,7 @@ extension PlaybackController {
     }
 
     private func startUpgradeJob(
-        entry: QueueEntry, prefs: ResolvePrefs, shelved: QualityUpgrade.Candidate?
+        entry: QueueEntry, prefs: ResolvePrefs, shelved: QualityUpgrade.Candidate?, codec: String, kbps: UInt32
     ) {
         guard !OfflinePlaybackPolicy.isEnabled else {
             QualityUpgrade.forget(entry.id)
@@ -214,6 +214,11 @@ extension PlaybackController {
             return
         }
         let mediaId = entry.id
+        // The song playing has its better copy half fetched when the next one's
+        // turn comes, fifteen seconds in: that is finished first. It was dropped
+        // there, with the data and the work it had cost, and the song went on in
+        // the lesser copy.
+        let before = upgradeFor != nil && upgradeFor == current?.id && upgradeFor != mediaId ? qualityUpgradeTask : nil
         upgradeJobID &+= 1
         let jobID = upgradeJobID
         upgradeFor = mediaId
@@ -233,45 +238,66 @@ extension PlaybackController {
         // better audio…" forever. Cancelled by the job's own defer on normal
         // completion; fires only when the job hangs (e.g. a network call that
         // never returns, or a mixer confirmation that never arrives).
-        let watchdog = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(QualityUpgrade.raceTimeoutSeconds * 1_000_000_000))
-            guard let self, !Task.isCancelled else { return }
-            guard self.upgradeJobID == jobID, self.upgradeFor == mediaId else { return }
-            // Cancel the hung task first, then release the references.
-            self.qualityUpgradeTask?.cancel()
-            self.upgradeFor = nil
-            self.qualityUpgradeTask = nil
-            QualityUpgrade.onRaceEnd(mediaId)
-            if self.current?.id == mediaId {
-                self.racingLossless = false
+        let watch: @Sendable (Double) -> Task<Void, Never> = { [weak self] seconds in
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(seconds))
+                guard let self, !Task.isCancelled else { return }
+                guard self.upgradeJobID == jobID, self.upgradeFor == mediaId else { return }
+                // Cancel the hung task first, then release the references.
+                self.qualityUpgradeTask?.cancel()
+                self.upgradeFor = nil
+                self.qualityUpgradeTask = nil
+                QualityUpgrade.onRaceEnd(mediaId)
+                if self.current?.id == mediaId {
+                    self.racingLossless = false
+                }
+                log.record("upgrade lookup timed out; racing state cleared", about: mediaId)
             }
-            log.record("upgrade lookup timed out; racing state cleared", about: mediaId)
         }
 
-        qualityUpgradeTask?.cancel()
+        // Of the song in question, which may be the next one. Held against the
+        // length of the one playing, hardly any copy of it was ever the same
+        // recording, and it was not asked about again.
+        let named = entry.durationSeconds > 0 ? Int(entry.durationSeconds.rounded()) : nil
+        let length: @Sendable () async -> Int? = { [weak self] in
+            await MainActor.run { [weak self] () -> Int? in
+                guard let self, self.current?.id == mediaId, self.duration > 0 else { return named }
+                return Int(self.duration.rounded())
+            }
+        }
+
+        if before == nil { qualityUpgradeTask?.cancel() }
         qualityUpgradeTask = Task.detached(priority: .utility) { [weak self] in
+            if let before {
+                let turnWatch = watch(200)
+                await withTaskCancellationHandler { await before.value } onCancel: { before.cancel() }
+                turnWatch.cancel()
+                guard !Task.isCancelled else { return }
+                QualityUpgrade.onRaceStart(mediaId)
+            }
+            let lookupWatch = watch(QualityUpgrade.raceTimeoutSeconds)
             let better: QualityUpgrade.Candidate?
             if let shelved {
                 better = shelved
             } else {
                 better = await QualityUpgrade.lookAgain(
                     mediaId: mediaId,
-                    playingDurationSec: await MainActor.run { [weak self] () -> Int? in
-                        guard let self, self.duration > 0 else { return nil }
-                        return Int(self.duration.rounded())
-                    },
+                    playingDurationSec: await length(),
                     search: {
                         let playing = await MainActor.run { [weak self] () -> QualityUpgrade.Format? in
                             guard let self else { return nil }
-                            let kbps = self.nerd?.kbps ?? 0
-                            let codec = self.nerd?.codec
-                            return QualityUpgrade.Format(codec: codec, kbps: kbps > 0 ? Int(kbps) : nil,
-                                lossless: QualityUpgrade.Format.isLosslessCodec(codec))
+                            guard self.current?.id == mediaId else {
+                                return QualityUpgrade.Format(
+                                    codec: codec.isEmpty ? nil : codec, kbps: kbps > 0 ? Int(kbps) : nil,
+                                    lossless: QualityUpgrade.Format.isLosslessCodec(codec)
+                                )
+                            }
+                            let rate = self.nerd?.kbps ?? 0
+                            let heard = self.nerd?.codec
+                            return QualityUpgrade.Format(codec: heard, kbps: rate > 0 ? Int(rate) : nil,
+                                lossless: QualityUpgrade.Format.isLosslessCodec(heard))
                         }
-                        let dur = await MainActor.run { [weak self] () -> Int? in
-                            guard let self, self.duration > 0 else { return nil }
-                            return Int(self.duration.rounded())
-                        }
+                        let dur = await length()
                         guard let hit = await Self.resolveSubstitute(
                             entry, prefs: prefs, waitForAll: true, playingDurationSec: dur, playing: playing
                         ) else { return nil }
@@ -289,8 +315,14 @@ extension PlaybackController {
                     }
                 )
             }
+            // The lookup has its answer. What follows is a whole file to fetch and
+            // to compare with this recording, which waits its turn: under the same
+            // twenty seconds it was often thrown away when all but done, and the
+            // song fetched and compared again once it played.
+            lookupWatch.cancel()
+            let fetchWatch = better == nil ? nil : watch(180)
             defer {
-                watchdog.cancel()
+                fetchWatch?.cancel()
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     guard self.upgradeJobID == jobID, self.playGeneration == generation else { return }
@@ -337,6 +369,12 @@ extension PlaybackController {
                 log.record("upgrade proved but the queue moved on; shelved", about: mediaId)
             }
         }
+    }
+
+    /// A better copy of one of these songs is being looked for or fetched.
+    func betterCopyComing(for ids: [String]) -> Bool {
+        guard let upgradeFor, qualityUpgradeTask != nil else { return false }
+        return ids.contains(upgradeFor)
     }
 
     nonisolated private func installUpgradedIncoming(
@@ -414,6 +452,28 @@ extension PlaybackController {
         let incomingDuration = entry.durationSeconds > 0
             ? entry.durationSeconds : Double(stream.durationSec ?? 0)
         let allowEffects = self.pacing.allowsEffect(for: TransitionPair(outgoing: outgoingId, incoming: mediaId))
+        // As for any other pair: the key from the phone's own analysis, and when
+        // each song is sung, so that no line is cut.
+        if MusicUnderstandingAnalyzer.isAvailable {
+            let allowed = PlatformSettings.shared.getString(key: "automix_performance", default: "BALANCED") != "EFFICIENT"
+            let pair: [(String, [String: String], Double)] = [
+                (outgoing, outgoingHeaders, outgoingDuration), (path, [:], incomingDuration),
+            ]
+            for (file, headers, length) in pair {
+                _ = await AnalysisTurns.take {
+                    await MusicUnderstandingAnalyzer.analyzeAndSeed(filePath: file, allowAccelerator: allowed) { from, destination in
+                        engine.writeAnalysisWav(
+                            source: from, dest: destination.path, headers: headers,
+                            maxSeconds: length > 0 ? length + 5 : 0, targetRate: nil
+                        )
+                    }
+                }
+            }
+        }
+        await MainActor.run {
+            Self.seedSungLines(of: outgoingId, at: outgoing)
+            Self.seedSungLines(of: mediaId, at: path)
+        }
         let plan = await AnalysisTurns.take {
             engine.planAutomix(
                 outgoingPath: outgoing,
@@ -472,6 +532,16 @@ extension PlaybackController {
                   PageSession.generation() == accountGeneration, self.nextEntry?.id == mediaId else { return }
             self.adoptAutomixPlan(plan)
             self.resolvedOrigin[mediaId] = .substitute
+            // What comes after a plan, whoever made it. The task that prepared
+            // the other copy ends by itself.
+            if self.automixEnabled, self.queueNextRevision == revision {
+                self.nextPreparationTask = Task { [weak self] in
+                    await self?.studyAhead(
+                        of: path, headers: [:], duration: incomingDuration, generation: generation,
+                        revision: revision, accountGeneration: accountGeneration, prefs: ResolvePrefs.current()
+                    )
+                }
+            }
         }
         QualityUpgrade.unshelve(mediaId)
         log.record("upgrade joined the blend as \(stream.format.summary)", about: mediaId)
@@ -676,7 +746,14 @@ extension PlaybackController {
                 self.nerd = engine.nerdStats()
                 self.racingLossless = false
                 self.announceUpgrade(mediaId)
-                // No syncEngineQueueNext here on purpose: the armed blend
+                // Swapped before the pair was studied, which starts from the file
+                // that has just gone: nothing would come of it, and the plain
+                // overlap would stand. With time left it starts over from here.
+                if self.automixEnabled, self.pendingAutomixPlan?.reason.hasPrefix("safety:") ?? true,
+                   self.duration - self.position > 90 {
+                    self.syncEngineQueueNext()
+                }
+                // Otherwise no syncEngineQueueNext, on purpose: the armed blend
                 // survives the swap untouched — the mixer renders the current
                 // voice (now the new file, same recording, aligned), and the
                 // baked-in plan still applies. Re-arming would clear the

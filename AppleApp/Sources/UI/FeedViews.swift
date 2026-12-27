@@ -660,9 +660,12 @@ struct ShelfScroller<Content: View>: View {
     @ViewBuilder var content: Content
 
     @State private var position = ScrollPosition(edge: .leading)
-    @State private var offset: CGFloat = 0
-    @State private var viewport: CGFloat = 0
-    @State private var extent: CGFloat = 0
+    /// Where the row is, for the chevrons. Not observed: it changes with every
+    /// frame of a swipe, and the row was worked out again each time.
+    private final class Place { var offset: CGFloat = 0, viewport: CGFloat = 0, extent: CGFloat = 0 }
+    @State private var place = Place()
+    /// Whether there is more to either side.
+    @State private var more = (back: false, forward: false)
     @State private var hovering = false
     /// Whether the listener has scrolled this row. Until then it stays at its
     /// start while its cards settle to the size the page has room for.
@@ -678,8 +681,10 @@ struct ShelfScroller<Content: View>: View {
         .onScrollGeometryChange(for: [CGFloat].self) { geometry in
             [geometry.contentOffset.x, geometry.containerSize.width, geometry.contentSize.width]
         } action: { _, value in
-            let resized = viewport != value[1] || extent != value[2]
-            offset = value[0]; viewport = value[1]; extent = value[2]
+            let resized = place.viewport != value[1] || place.extent != value[2]
+            place.offset = value[0]; place.viewport = value[1]; place.extent = value[2]
+            let now = (back: value[0] > -inset + 1, forward: value[0] + value[1] < value[2] - 1)
+            if now != more { more = now }
             if resized, !scrolled { position.scrollTo(edge: .leading) }
         }
         .onScrollPhaseChange { _, phase in
@@ -693,14 +698,13 @@ struct ShelfScroller<Content: View>: View {
 
     @ViewBuilder
     private func pager(forward: Bool) -> some View {
-        let canPage = forward ? offset + viewport < extent - 1 : offset > -inset + 1
-        if hovering, canPage {
+        if hovering, forward ? more.forward : more.back {
             Button {
                 scrolled = true
-                let page = max(viewport - inset * 3, 120)
+                let page = max(place.viewport - inset * 3, 120)
                 let target = forward
-                    ? min(offset + page, extent - viewport)
-                    : max(offset - page, -inset)
+                    ? min(place.offset + page, place.extent - place.viewport)
+                    : max(place.offset - page, -inset)
                 withAnimation(.smooth(duration: 0.35)) { position.scrollTo(x: target) }
             } label: {
                 Image(systemName: forward ? "chevron.forward" : "chevron.backward")

@@ -85,6 +85,7 @@ final class NowPlayingController {
                 MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             } else if let info {
                 publish(info)
+                prewarmLockScreenCanvas()
             }
         }
     }
@@ -328,6 +329,8 @@ final class NowPlayingController {
         // still resolve normally through the same cache.
         let thermalState = ProcessInfo.processInfo.thermalState
         guard thermalState != .serious, thermalState != .critical else { return }
+        // Nor is it made for a player that iOS is not shown.
+        guard !hidden else { return }
         let preferTall = MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys.contains(MPNowPlayingInfoProperty3x4AnimatedArtwork)
         let targetRatio: CGFloat = preferTall ? 3.0 / 4.0 : 1.0
         guard let selected = NowPlayingCanvasPolicy.videoURL(

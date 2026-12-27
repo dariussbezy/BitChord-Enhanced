@@ -640,11 +640,7 @@ struct EmptyStateView: View {
 /// and the whole display with them.
 struct PlayingBars: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    #if os(iOS)
     @Environment(\.underPlayer) private var underPlayer
-    #else
-    private let underPlayer = false
-    #endif
     var color: Color = .accentColor
     var moving = true
 

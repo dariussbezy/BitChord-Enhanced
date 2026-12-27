@@ -35,6 +35,65 @@ fn changed_overlay_cannot_reuse_an_old_disk_analysis() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The first time a song is heard its file has a made-up name, the next time it
+/// lies in the cache, and a new install moves the lot. It is studied once.
+#[test]
+fn a_song_is_studied_once_wherever_its_file_lies() {
+    let dir = std::env::temp_dir().join(format!("bitchord-moved-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("cache")).unwrap();
+    analysis_cache::set_test_disk_dir(dir.join("analysis"));
+    let first = dir.join("bitchord-1F2E.m4a");
+    let bytes: Vec<u8> = (0..400_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&first, &bytes).unwrap();
+    let calls = AtomicUsize::new(0);
+    let study = |path: &std::path::Path, duration: f64| {
+        analysis_cache::clear();
+        analysis_cache::get_or_compute(&path.to_string_lossy(), false, duration, || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Analysis { bpm: 120.0, duration, ..Default::default() }
+        })
+    };
+    study(&first, 213.0);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let kept = dir.join("cache/song.m4a");
+    std::fs::write(&kept, &bytes).unwrap();
+    // The decoder's own length, a little off the catalogue's.
+    study(&kept, 212.4);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    // Another length is another song, and so is another ending.
+    study(&kept, 180.0);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    let mut other = bytes.clone();
+    *other.last_mut().unwrap() ^= 1;
+    std::fs::write(&kept, &other).unwrap();
+    study(&kept, 213.0);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The key comes from the phone's own analysis, which cannot run with the app
+/// away: it may turn up long after the rest is known.
+#[test]
+fn a_key_that_comes_later_does_not_start_the_study_again() {
+    let path = format!("/nonexistent/key-{}.m4a", std::process::id());
+    let calls = AtomicUsize::new(0);
+    let study = || analysis_cache::get_or_compute(&path, false, 90.0, || {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Analysis { bpm: 100.0, key: "C major".into(), ..Default::default() }
+    });
+    study();
+    let key = super::super::cache::AnalysisOverlay { key: Some("A minor".into()), key_confidence: Some(0.8), source: "music_understanding".into(), ..Default::default() };
+    assert!(seed_analysis_overlay(&path, key.clone()));
+    study();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(super::super::cache::cached_analysis_info(&path).unwrap().key, "A minor");
+    // A beat grid is something to work from.
+    assert!(seed_analysis_overlay(&path, super::super::cache::AnalysisOverlay { bpm: Some(99.0), ..key }));
+    study();
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
 /// The cache is what stops a transport command from re-decoding both tracks.
 /// It must key on the file's *content identity*, not just its path: a
 /// streamed download is appended to under a stable name, and serving a

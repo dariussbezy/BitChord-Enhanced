@@ -1,6 +1,15 @@
 import SwiftUI
 #if os(iOS)
 import UIKit
+#endif
+
+extension EnvironmentValues {
+    /// The player covers this page. The page stays where it is under it, and
+    /// what moves there would go on moving for nobody.
+    @Entry var underPlayer = false
+}
+
+#if os(iOS)
 
 // What goes round for as long as it is on screen: the loading blocks, the ring
 // around a busy button, the light over the quality mark.
@@ -13,12 +22,6 @@ extension CAFrameRateRange {
     /// For something small and slow that nobody looks at for its own sake.
     static var calm: CAFrameRateRange { CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30) }
     static var smooth: CAFrameRateRange { CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60) }
-}
-
-extension EnvironmentValues {
-    /// The player covers this page. The page stays where it is under it, and
-    /// what moves there would go on moving for nobody.
-    @Entry var underPlayer = false
 }
 
 /// Tells a page when the player has come to rest over it.

@@ -238,7 +238,7 @@ pub(super) fn analyze(
     // Engine model is not loaded, which is when this pass would run on the CPU.
     // The DSP grid above stays, and is what the overlay's octave check
     // compares against.
-    let overlay_has_grid = overlays::get(path).is_some_and(|o| {
+    let overlay_has_grid = overlays::studied(path).is_some_and(|o| {
         o.beats.as_ref().is_some_and(|b| b.len() >= 2)
             && o.downbeats.as_ref().is_some_and(|d| !d.is_empty())
     });
@@ -320,7 +320,7 @@ pub(super) fn analyze(
             }
         }
     }
-    if let Some(overlay) = overlays::get(path) {
+    if let Some(overlay) = overlays::studied(path) {
         apply_overlay(&mut analysis, &overlay);
     }
     // Counted in one octave before anything plans from it: a detector that

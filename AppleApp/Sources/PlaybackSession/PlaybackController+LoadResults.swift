@@ -236,8 +236,8 @@ extension PlaybackController {
     /// minutes when nothing else is going on: that song then opens without it,
     /// and where it will mix into this one is on its bar within seconds. Not on
     /// a metered connection, on a hot or saving device, or near a transition.
-    private func studyAhead(
-        of next: ResolvedSource, duration nextDuration: Double, generation: UInt64, revision: UInt64,
+    func studyAhead(
+        of nextSource: String, headers nextHeaders: [String: String], duration nextDuration: Double, generation: UInt64, revision: UInt64,
         accountGeneration: Int64, prefs: ResolvePrefs
     ) async {
         guard let entry = followingEntry, studiedAheadID != entry.id, entry.id != nextEntry?.id, !entry.isLocal,
@@ -265,6 +265,10 @@ extension PlaybackController {
             if file == nil { try? await Task.sleep(for: .seconds(2)) }
         }
         guard wanted(), let file else { return }
+        // A better copy is looked for when its turn comes, and studied then.
+        // Until then this one is worth having on the phone, and no more.
+        if prefs.wantLossless, !arriving.lossless,
+           QualityUpgrade.couldStillUpgrade(mediaId: entry.id, canSubstitute: prefs.canSubstitute) { return }
         let engine = engine
         let length = entry.durationSeconds > 0 ? entry.durationSeconds : Double(arriving.durationSec ?? 0)
         if MusicUnderstandingAnalyzer.isAvailable {
@@ -282,10 +286,10 @@ extension PlaybackController {
         // The plan itself is thrown away; the study of each song is kept.
         _ = await AnalysisTurns.take {
             engine.planAutomix(
-                outgoingPath: next.source, incomingPath: file, outgoingText: nextText, incomingText: text,
+                outgoingPath: nextSource, incomingPath: file, outgoingText: nextText, incomingText: text,
                 albumSequential: false, crossfadeSeconds: 0,
                 outgoingDurationSeconds: nextDuration, incomingDurationSeconds: length,
-                outgoingHeaders: next.headers, incomingHeaders: [:], allowEffects: false,
+                outgoingHeaders: nextHeaders, incomingHeaders: [:], allowEffects: false,
                 outgoingIsPlaying: false
             )
         }
@@ -573,15 +577,29 @@ extension PlaybackController {
                     // three minutes to go, not with one: in the last minute the
                     // engine stops spreading the work out, so holding it until
                     // then made a hot phone do all of it at once.
+                    // And while a better copy of either song is on its way, for
+                    // it takes this one's place: a song used to be studied from
+                    // end to end twice over, once in each copy.
                     while true {
                         let remaining = outgoingDuration - engine.positionSeconds()
-                        guard Date() < quietUntil
+                        let better = remaining > safetyFade + 90
+                            ? await self.betterCopyComing(for: [nextId, outgoingId].compactMap { $0 }) : false
+                        guard Date() < quietUntil || better
                             || !(Self.fileSettled(currentSource) && Self.fileSettled(resolved.source))
                             || (Self.holdsEarlyAnalysis && remaining > safetyFade + 180) else { break }
                         if outgoingDuration <= 0 || remaining < safetyFade + 60 { break }
                         if PageSession.generation() != accountGeneration { return }
                         try await Task.sleep(nanoseconds: 2_000_000_000)
                     }
+                    // The better copy has been joined up with a plan of its own,
+                    // or has taken over from the file this was to start from.
+                    let unchanged = await MainActor.run { [weak self] in
+                        guard let self else { return false }
+                        return self.playGeneration == generation && self.nextEntry?.id == nextId
+                            && self.current?.id == outgoingId && self.queueNextRevision == revision
+                            && self.loadedSourcePath ?? "" == currentSource
+                    }
+                    guard unchanged else { return }
                     // C's instrumentation: a transition is being armed against
                     // an outgoing track whose analysed tail is unknown. One line
                     // per transition says how often that happens and whether the
@@ -745,7 +763,7 @@ extension PlaybackController {
                     let settled = Self.fileSettled(currentSource) && Self.fileSettled(resolved.source)
                     if settled {
                         await self.studyAhead(
-                            of: resolved, duration: incomingDuration, generation: generation, revision: revision,
+                            of: resolved.source, headers: resolved.headers, duration: incomingDuration, generation: generation, revision: revision,
                             accountGeneration: accountGeneration, prefs: prefs
                         )
                         return

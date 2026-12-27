@@ -36,7 +36,7 @@ pub(super) mod analysis_cache {
     /// less than holding it. Each entry is tens to hundreds of kilobytes.
     const CAPACITY: usize = 6;
     const DISK_LIMIT_BYTES: u64 = 50 * 1024 * 1024;
-    const SCHEMA_VERSION: u32 = 4;
+    const SCHEMA_VERSION: u32 = 5;
     /// Seconds two reported lengths of one file may differ by.
     const DURATION_SLACK: f64 = 2.0;
 
@@ -139,25 +139,62 @@ pub(super) mod analysis_cache {
         TEST_DISK_DIR.with(|value| *value.borrow_mut() = Some(dir));
     }
 
+    /// What a file sounds like, as far as three pieces of it tell: its length,
+    /// its beginning, its middle and its end. `None` for what is not the file of
+    /// `size` bytes any more, or not a file at all.
+    fn contents(path: &str, size: u64) -> Option<[u8; 32]> {
+        use sha2::Digest;
+        use std::io::{Read, Seek, SeekFrom};
+        const PIECE: u64 = 64 * 1024;
+        let mut file = std::fs::File::open(path.strip_prefix("file://").unwrap_or(path)).ok()?;
+        if size == 0 || file.metadata().ok()?.len() != size {
+            return None;
+        }
+        let mut hasher = sha2::Sha256::new();
+        hasher.update(size.to_le_bytes());
+        for from in [0, (size / 2).saturating_sub(PIECE / 2), size.saturating_sub(PIECE)] {
+            file.seek(SeekFrom::Start(from)).ok()?;
+            let mut piece = Vec::with_capacity(PIECE as usize);
+            Read::by_ref(&mut file).take(PIECE).read_to_end(&mut piece).ok()?;
+            hasher.update(&piece);
+        }
+        Some(hasher.finalize().into())
+    }
+
+    /// The name an analysis is kept under on disk.
+    ///
+    /// By what is in the file, not by where it lies: a song is heard the first
+    /// time from a temporary file with a made-up name, the next time from the
+    /// cache, and after the app has been installed anew from another folder
+    /// altogether. Named after its path, each of those was the same record
+    /// studied from the beginning again. Its length is checked in the entry.
     pub(crate) fn disk_key(key: &Key) -> String {
         let mut hasher = sha2::Sha256::new();
         use sha2::Digest;
         hasher.update(SCHEMA_VERSION.to_le_bytes());
-        hasher.update(serde_json::to_vec(key).unwrap_or_default());
+        match contents(&key.0, key.1) {
+            Some(contents) => hasher.update(contents),
+            None => hasher.update(serde_json::to_vec(&(&key.0, key.1, key.2, key.3)).unwrap_or_default()),
+        }
+        hasher.update(serde_json::to_vec(&(&key.4, key.5)).unwrap_or_default());
         // sha2 0.11: digest output no longer implements `LowerHex`.
         let digest = hasher.finalize();
         digest.iter().map(|b| format!("{b:02x}")).collect()
     }
 
-    fn read_disk(key: &Key) -> Option<Analysis> {
-        let path = disk_dir()?.join(format!("{}.json", disk_key(key)));
-        let bytes = std::fs::read(path).ok()?;
-        let value = serde_json::from_slice(&bytes).ok()?;
+    fn read_disk(key: &Key, name: &str) -> Option<Analysis> {
+        let path = disk_dir()?.join(format!("{name}.json"));
+        let bytes = std::fs::read(&path).ok()?;
+        let value: Analysis = serde_json::from_slice(&bytes).ok()?;
+        let wanted = f64::from_bits(key.3);
+        if value.duration > 0.0 && wanted > 0.0 && (value.duration - wanted).abs() > DURATION_SLACK {
+            return None;
+        }
         // Updating the access time makes filesystem modification time the LRU
         // signal used by the size cap.
         if let Ok(file) = std::fs::File::options()
             .append(true)
-            .open(disk_dir()?.join(format!("{}.json", disk_key(key))))
+            .open(path)
         {
             let _ = file
                 .set_times(std::fs::FileTimes::new().set_modified(std::time::SystemTime::now()));
@@ -165,13 +202,13 @@ pub(super) mod analysis_cache {
         Some(value)
     }
 
-    fn write_disk(key: &Key, analysis: &Analysis) {
+    fn write_disk(name: &str, analysis: &Analysis) {
         let Some(dir) = disk_dir() else { return };
         if std::fs::create_dir_all(&dir).is_err() {
             return;
         }
-        let path = dir.join(format!("{}.json", disk_key(key)));
-        let temp = dir.join(format!("{}.tmp", disk_key(key)));
+        let path = dir.join(format!("{name}.json"));
+        let temp = dir.join(format!("{name}.tmp"));
         let Ok(bytes) = serde_json::to_vec(analysis) else {
             return;
         };
@@ -299,15 +336,20 @@ pub(super) mod analysis_cache {
                 key: key.clone(),
                 flight,
             };
-            let analysis = Arc::new(if let Some(hit) = read_disk(&key) {
+            let mut computed = false;
+            // Named before the work: a file that grows meanwhile is another
+            // file by the end of it, and this is not what it sounds like.
+            let name = if duration > 0.0 && disk_dir().is_some() { disk_key(&key) } else { String::new() };
+            let analysis = Arc::new(if let Some(hit) = Some(&name).filter(|n| !n.is_empty()).and_then(|n| read_disk(&key, n)) {
                 hit
             } else {
+                computed = true;
                 compute.take().expect("only the in-flight owner computes")()
             });
             // A transient decode failure or a short/incomplete file can produce a
             // default analysis. Keep it only in memory so a later call can retry.
-            if duration > 0.0 && (analysis.bpm > 0.0 || !analysis.beats.is_empty()) {
-                write_disk(&key, &analysis);
+            if !name.is_empty() && computed && (analysis.bpm > 0.0 || !analysis.beats.is_empty()) {
+                write_disk(&name, &analysis);
             }
             let mut guard = cache()
                 .lock()
@@ -324,17 +366,27 @@ pub(super) mod analysis_cache {
         }
     }
 
-    /// Puts a fuller analysis of a record in the place of `old`.
-    pub(crate) fn update(path: &str, old: &Arc<Analysis>, new: Arc<Analysis>) {
-        let key = {
+    /// Keeps what the vocal model heard in more of a record: `heard` is the
+    /// analysis of `path`, listened to in more places than the one kept.
+    pub(crate) fn update(path: &str, heard: &Analysis) {
+        let (key, known) = {
             let mut guard = cache().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let Some(key) = guard.entries.iter()
-                .find(|(key, value)| key.0 == path && Arc::ptr_eq(value, old))
-                .map(|(key, _)| key.clone()) else { return };
-            guard.entries.insert(key.clone(), new.clone());
-            key
+            let Some(key) = guard.order.iter().rev().find(|key| key.0 == path && !key.5).cloned() else { return };
+            let Some(kept) = guard.entries.get(&key) else { return };
+            if heard.voice_from_lyric
+                || heard.voice_windows.len() <= kept.voice_windows.len()
+                || heard.vocal_activity_mask.len() != kept.vocal_activity_mask.len()
+            {
+                return;
+            }
+            let mut known = Analysis::clone(kept);
+            known.voice_windows = heard.voice_windows.clone();
+            known.vocal_activity_mask = heard.vocal_activity_mask.clone();
+            let known = Arc::new(known);
+            guard.entries.insert(key.clone(), known.clone());
+            (key, known)
         };
-        write_disk(&key, &new);
+        if f64::from_bits(key.3) > 0.0 && disk_dir().is_some() { write_disk(&disk_key(&key), &known) }
     }
 
     pub(crate) fn invalidate(path: &str) {
@@ -416,7 +468,7 @@ pub struct CachedAnalysisInfo {
 /// The cached analysis of `path`, if this file has been analysed. Reads the
 /// cache only — a miss is never a reason to analyse now.
 pub(crate) fn cached_analysis_info(path: &str) -> Option<CachedAnalysisInfo> {
-    let analysis = analysis_cache::get_cached_analysis(path)?;
+    let analysis = with_key(path, analysis_cache::get_cached_analysis(path)?);
     Some(CachedAnalysisInfo {
         bpm: analysis.bpm,
         beat_interval: analysis.beat_interval,
@@ -513,6 +565,22 @@ pub struct AnalysisOverlay {
     pub source: String,
 }
 
+impl AnalysisOverlay {
+    /// It knows the key and nothing else. That is written over an analysis when
+    /// it is used, and is no reason to study the record again.
+    fn only_key(&self) -> bool {
+        AnalysisOverlay { key: None, key_confidence: None, source: String::new(), ..self.clone() } == AnalysisOverlay::default()
+    }
+}
+
+/// The analysis with a key from elsewhere in it, when that is all there is.
+fn with_key(path: &str, analysis: Arc<Analysis>) -> Arc<Analysis> {
+    let Some(overlay) = overlays::get(path).filter(|o| o.only_key()) else { return analysis };
+    let mut known = Analysis::clone(&analysis);
+    apply_overlay(&mut known, &overlay);
+    Arc::new(known)
+}
+
 pub(super) mod overlays {
     use super::AnalysisOverlay;
     use std::collections::{HashMap, VecDeque};
@@ -578,12 +646,17 @@ pub(super) mod overlays {
         *map().lock().unwrap_or_else(|p| p.into_inner()) = Cache::default();
     }
 
+    /// True when what is known of the record changed by more than its key.
     pub(crate) fn put(path: &str, overlay: AnalysisOverlay) -> bool {
         let key = path.strip_prefix("file://").unwrap_or(path).to_string();
-        map()
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .put(&key, overlay)
+        let mut map = map().lock().unwrap_or_else(|p| p.into_inner());
+        let slight = overlay.only_key() && map.entries.get(&key).is_none_or(|(old, _)| old.only_key());
+        map.put(&key, overlay) && !slight
+    }
+
+    /// What `analyze` works from: an overlay that knows more than the key.
+    pub(crate) fn studied(path: &str) -> Option<AnalysisOverlay> {
+        get(path).filter(|overlay| !overlay.only_key())
     }
 
     pub(crate) fn get(path: &str) -> Option<AnalysisOverlay> {
@@ -597,7 +670,9 @@ pub(super) mod overlays {
     pub(crate) fn identity(path: &str) -> Option<String> {
         let key = path.strip_prefix("file://").unwrap_or(path);
         let mut cache = map().lock().unwrap_or_else(|p| p.into_inner());
-        let identity = cache.entries.get(key)?.1.clone();
+        let (overlay, identity) = cache.entries.get(key)?;
+        if overlay.only_key() { return None }
+        let identity = identity.clone();
         cache.order.retain(|path| path != key);
         cache.order.push_back(key.to_string());
         Some(identity)
@@ -923,9 +998,9 @@ pub(super) fn analyze_cached(
              skipped, so this pair can only plan a plain crossfade (not a readable audio file?)"
         );
     }
-    analysis_cache::get_or_compute(path, skip_vocals, duration, || {
+    with_key(path, analysis_cache::get_or_compute(path, skip_vocals, duration, || {
         analyze(path, skip_vocals, decode, duration)
-    })
+    }))
 }
 
 #[cfg(test)]

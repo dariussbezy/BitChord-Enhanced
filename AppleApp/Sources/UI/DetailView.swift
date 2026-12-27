@@ -57,6 +57,7 @@ struct DetailView: View {
     @State private var canvasFallbackURL: URL?
     @State private var pinned = false
     @State private var scrolledPastHeader = false
+    @Environment(\.underPlayer) private var underPlayer
     /// Narrows the track list in place, like upstream's search circle in the
     /// release header. Off until tapped, so a long list reads as a list first.
     @State private var searching = false
@@ -416,7 +417,7 @@ struct DetailView: View {
                 heroImage(url: page.thumbnailUrl, data: headerArt, height: artHeight)
 
                 if let canvasURL {
-                    CanvasPlayer(url: canvasURL, fallbackURL: canvasFallbackURL, isPlaying: true)
+                    CanvasPlayer(url: canvasURL, fallbackURL: canvasFallbackURL, isPlaying: !underPlayer && !scrolledPastHeader)
                         .frame(height: artHeight)
                         .clipped()
                 }
@@ -510,7 +511,7 @@ struct DetailView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .shadow(color: .black.opacity(0.24), radius: 18, y: 9)
                 if let canvasURL {
-                    CanvasPlayer(url: canvasURL, fallbackURL: canvasFallbackURL, isPlaying: true)
+                    CanvasPlayer(url: canvasURL, fallbackURL: canvasFallbackURL, isPlaying: !underPlayer && !scrolledPastHeader)
                         .frame(width: sleeve, height: sleeve)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }

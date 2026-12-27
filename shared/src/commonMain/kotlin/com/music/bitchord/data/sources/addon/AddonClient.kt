@@ -304,8 +304,11 @@ class AddonClient(rawBaseUrl: String, refreshSource: String? = null) {
         var renewed = false
         while (true) {
             quietUntil?.let { quiet ->
-                val remaining = quiet.elapsedNow()
-                if (remaining < MAX_QUIET) delay(remaining)
+                // Less than nothing has elapsed while the mark is still ahead. Read
+                // the other way round, a busy addon was asked again at once, and
+                // every request after that waited for no reason.
+                val remaining = -quiet.elapsedNow()
+                if (remaining.isPositive()) delay(minOf(remaining, MAX_QUIET))
             }
 
             val wait = try {

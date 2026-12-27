@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Persists Automix analysis overlays (Music Understanding / future disk MIR)
@@ -64,7 +65,7 @@ enum AutomixOverlayCache {
               let fingerprint = fingerprint(forFilePath: path),
               let data = try? Data(contentsOf: url),
               let saved = try? JSONDecoder().decode(Entry.self, from: data),
-              saved.version == 2, saved.fingerprint == fingerprint,
+              saved.version == 2, saved.fingerprint.size == fingerprint.size,
               saved.systemVersion == ProcessInfo.processInfo.operatingSystemVersionString
         else { return nil }
         // The rhythm grid is wanted only without the Neural Engine beat model
@@ -78,19 +79,27 @@ enum AutomixOverlayCache {
         return saved.overlay.asRec()
     }
 
+    /// Named by what is in the file: its length, and a piece of its beginning,
+    /// middle and end. The same song lies in a temporary file the first time it
+    /// is heard, in the cache the next, and elsewhere after a new install.
     private static func cacheURL(forFilePath path: String, directory: URL? = nil) -> URL? {
         guard let directory = directory ?? Self.directory else { return nil }
         let normalized = path.hasPrefix("file://")
             ? (URL(string: path)?.path ?? path)
             : path
-        let digest = normalized.data(using: .utf8).map { data -> String in
-            var hash: UInt64 = 5381
-            for byte in data {
-                hash = ((hash << 5) &+ hash) &+ UInt64(byte)
-            }
-            return String(hash, radix: 16)
-        } ?? "unknown"
-        return directory.appendingPathComponent("\(digest).json")
+        guard let file = FileHandle(forReadingAtPath: normalized) else { return nil }
+        defer { try? file.close() }
+        guard let size = try? file.seekToEnd(), size > 0 else { return nil }
+        let piece: UInt64 = 64 * 1024
+        var hash = SHA256()
+        withUnsafeBytes(of: size.littleEndian) { hash.update(bufferPointer: $0) }
+        for from in [0, size / 2 > piece / 2 ? size / 2 - piece / 2 : 0, size > piece ? size - piece : 0] {
+            guard (try? file.seek(toOffset: from)) != nil,
+                  let data = try? file.read(upToCount: Int(piece)) else { return nil }
+            hash.update(data: data)
+        }
+        let name = hash.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
+        return directory.appendingPathComponent("\(name).json")
     }
 }
 

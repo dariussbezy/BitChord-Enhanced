@@ -429,9 +429,8 @@ fn listen_for_voices(
         // No model, or nothing to read: not asked again for this plan.
         return analysis.clone();
     }
-    let heard = std::sync::Arc::new(heard);
-    cache::analysis_cache::update(path, analysis, heard.clone());
-    heard
+    cache::analysis_cache::update(path, &heard);
+    std::sync::Arc::new(heard)
 }
 
 /// One line per planned transition, with the evidence that produced it.
