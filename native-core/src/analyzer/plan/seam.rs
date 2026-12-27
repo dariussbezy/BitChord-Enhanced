@@ -29,13 +29,22 @@ use crate::mixer::TransitionPlan;
 
 /// The most music either record may lose to a join.
 const MAX_LEFT_OUT_SECONDS: f64 = 75.0;
-/// How much of what is sung a join may leave out of either record. A song is
-/// not left with a verse to come, however well the two would fit: a minute of
-/// one, words and all, went that way.
-const MAX_SUNG_LEFT_OUT_SECONDS: f64 = 4.0;
-/// A stretch nobody listened to for voices may be left out up to this long.
-/// Beyond it, it counts as sung.
-const MAX_UNHEARD_LEFT_OUT_SECONDS: f64 = 12.0;
+/// How much singing may still be to come where a song is left, or have gone by
+/// where one is entered: none, but for what the ear for voices gets wrong. A long
+/// ending without a voice is a fine place to leave from. A break before the next
+/// line is not, however well the two songs would fit there.
+const MAX_SUNG_LEFT_OUT_SECONDS: f64 = 1.5;
+/// The same where the song's own lyric says when it is sung.
+const MAX_SUNG_BY_LYRIC_LEFT_OUT_SECONDS: f64 = 0.7;
+/// How much of what is left out may be a guess when all is said. Voices are
+/// looked for in the rest first.
+const MAX_UNHEARD_LEFT_OUT_SECONDS: f64 = 1.5;
+/// How much of it may be one while looking for a join: what one more listen
+/// covers. It decides nothing before that listen.
+const MAX_UNHEARD_WHILE_LOOKING_SECONDS: f64 = 20.0;
+/// How much worse a join may be otherwise, and still be taken for the words it
+/// keeps.
+const WORTH_OF_WORDS: f64 = 0.8;
 /// The share of a record that has to be heard before it may be left.
 const MIN_HEARD_FRACTION: f64 = 0.5;
 const MIN_HEARD_SECONDS: f64 = 60.0;
@@ -150,14 +159,16 @@ impl<'a> Record<'a> {
 
     fn bar(&self) -> f64 { 4.0 * self.beat }
 
-    /// Whether the stretch can go unheard without a song losing its words.
-    fn spare(&self, from: f64, until: f64) -> bool {
+    /// Whether the stretch can go unheard without a song losing its words, when
+    /// up to `unknown` seconds of it are only guessed at.
+    fn spare(&self, from: f64, until: f64, unknown: f64) -> bool {
         let long = until - from;
         if long < 1.5 { return true }
         let unheard = self.mean(&self.unheard, from, until) * long;
         // Half of what is not known was counted as sung.
         let sung = self.sung(from, until) * long - 0.5 * unheard;
-        sung <= MAX_SUNG_LEFT_OUT_SECONDS && unheard <= MAX_UNHEARD_LEFT_OUT_SECONDS
+        let most = if self.analysis.voice_from_lyric { MAX_SUNG_BY_LYRIC_LEFT_OUT_SECONDS } else { MAX_SUNG_LEFT_OUT_SECONDS };
+        sung <= most && unheard <= unknown
     }
 
     fn measure_changes(&mut self) {
@@ -319,18 +330,18 @@ impl Pair<'_> {
         score
     }
 
-    fn best(&self, not_before: f64) -> Option<Seam> {
+    fn best(&self, not_before: f64, unknown: f64) -> Option<Seam> {
         let (out, inc) = (&self.out, &self.inc);
         let heard = (out.end * MIN_HEARD_FRACTION).max(MIN_HEARD_SECONDS);
         let deepest = crate::mixer::max_mix_in_depth(inc.analysis.duration)
             .min(self.top + MAX_LEFT_OUT_SECONDS);
         let lengths: &[usize] = if self.locked { &[4, 8, 16] } else { &[2, 3, 4] };
         let entries: Vec<f64> = inc.bars.iter().copied()
-            .filter(|t| *t >= self.top - 0.05 && *t <= deepest && inc.spare(self.top, *t))
+            .filter(|t| *t >= self.top - 0.05 && *t <= deepest && inc.spare(self.top, *t, unknown))
             .collect();
         let mut best: Option<Seam> = None;
         for (index, &end) in out.bars.iter().enumerate() {
-            if end < heard || out.end - end > MAX_LEFT_OUT_SECONDS || !out.spare(end, out.end) { continue }
+            if end < heard || out.end - end > MAX_LEFT_OUT_SECONDS || !out.spare(end, out.end, unknown) { continue }
             for &bars in lengths {
                 let Some(start) = index.checked_sub(bars).map(|i| out.bars[i]) else { continue };
                 let fade = end - start;
@@ -370,6 +381,8 @@ fn pair<'a>(outgoing: &'a Analysis, incoming: &'a Analysis) -> Option<Pair<'a>> 
 pub(super) struct Compared {
     pub(super) ordinary: Seam,
     pub(super) best: Seam,
+    /// The ordinary one goes while there are words to come.
+    pub(super) loses_words: bool,
 }
 
 impl Compared {
@@ -383,32 +396,59 @@ impl Compared {
             if !outgoing.hears_voices(leaving) { out.push(leaving) }
             if !incoming.hears_voices(entering) { inc.push(entering) }
         }
+        // And all that the best would leave out: a voice there rules it out.
+        if self.best.score > self.ordinary.score {
+            out.extend(outgoing.not_listened_to(self.best.end, outgoing.duration));
+            inc.extend(incoming.not_listened_to(0.0, self.best.entry));
+        }
         (out, inc)
     }
 
     /// The best join, when it is worth more than the ordinary one by enough.
     pub(super) fn better(&self, sure: bool) -> Option<Seam> {
         let gain = self.best.score - self.ordinary.score;
+        // Better a plainer join than one that takes the last words away.
+        if sure && self.loses_words && gain >= -WORTH_OF_WORDS { return Some(self.best) }
         (gain >= if sure { BETTER } else { BETTER_UNSURE }).then_some(self.best)
     }
 }
 
 /// Weighs the join `plan` makes against every other. `None` when too little is
 /// known of either record. `not_before` is where the listener has got to in the
-/// outgoing.
+/// outgoing. While `looking`, a join may leave out what nobody has listened to
+/// yet; see [`Compared::unheard`].
 pub(super) fn compare(
-    outgoing: &Analysis, incoming: &Analysis, plan: &TransitionPlan, not_before: f64,
+    outgoing: &Analysis, incoming: &Analysis, plan: &TransitionPlan, not_before: f64, looking: bool,
 ) -> Option<Compared> {
     let pair = pair(outgoing, incoming)?;
     let end = if plan.transition_end_seconds > 0.0 { plan.transition_end_seconds } else { pair.out.end };
     let start = (end - plan.fade_seconds).max(0.0);
     let score = if start < not_before { f64::NEG_INFINITY } else { pair.score(start, end, plan.cue_seconds) };
+    // Only what was heard: a guess is no reason to go elsewhere.
+    let loses_words = outgoing.hears_voices((end, pair.out.end)) && !pair.out.spare(end, pair.out.end, f64::INFINITY);
     let found = Compared {
+        loses_words,
         ordinary: Seam { start, end, entry: plan.cue_seconds, score },
-        best: pair.best(not_before)?,
+        best: pair.best(not_before, if looking { MAX_UNHEARD_WHILE_LOOKING_SECONDS } else { MAX_UNHEARD_LEFT_OUT_SECONDS })?,
     };
     log::info!("automix seam: {found:?}");
     Some(found)
+}
+
+/// Where the last word is over, when a record left at `from` still had some to
+/// come. For the pairs too little is known of to weigh one join against another.
+pub(super) fn last_word_after(analysis: &Analysis, from: f64) -> Option<f64> {
+    let (curve, mask) = (&analysis.energy_curve, &analysis.vocal_activity_mask);
+    let end = super::edges::content_end_of(analysis);
+    if curve.len() != mask.len() || !analysis.hears_voices((from, end)) { return None }
+    let (mut sung, mut last) = (0.0, from);
+    for (pair, voice) in curve.windows(2).zip(mask) {
+        if pair[0].time < from || *voice < VOCAL_ACTIVE_THRESHOLD { continue }
+        sung += (pair[1].time - pair[0].time).clamp(0.0, 1.0);
+        last = pair[1].time;
+    }
+    let most = if analysis.voice_from_lyric { MAX_SUNG_BY_LYRIC_LEFT_OUT_SECONDS } else { MAX_SUNG_LEFT_OUT_SECONDS };
+    (sung > most).then_some((last + 0.3).min(end))
 }
 
 /// How deep the sound falls while one record hands over to the other, against

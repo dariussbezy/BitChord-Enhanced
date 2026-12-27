@@ -638,7 +638,7 @@ struct IslandLyricsNote: View {
             List {
                 Section {
                     point("rectangle.portrait.and.arrow.right", "Leave BitChord to See Them", "They show over other apps and on the Lock Screen, while a song with timed lyrics plays.")
-                    point("arrow.clockwise", "Open BitChord to Bring Them Back", "iOS may put them away by itself, above all on a warm phone. Open BitChord with the song playing and they return.")
+                    point("arrow.clockwise", "Open BitChord to Bring Them Back", "If you made them small, or iOS put them away, open BitChord with the song playing and leave again. No restart needed.")
                 } header: { Text("Good to Know") }
                 if LyricProgressTask.supported {
                     Section {

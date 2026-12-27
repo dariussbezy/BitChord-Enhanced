@@ -70,7 +70,7 @@ fn song(folder: &Path) -> Option<Song> {
 }
 
 /// What a listener hears of a join, from the written notes.
-struct Heard { both: f64, cut: bool, into: bool, lost_sung: f64, left: f64, skipped: f64 }
+struct Heard { both: f64, cut: bool, into: bool, lost_sung: f64, sung_after: f64, left: f64, skipped: f64 }
 
 fn heard(a: &Song, b: &Song, plan: &TransitionPlan) -> Heard {
     let end = if plan.transition_end_seconds > 0.0 { plan.transition_end_seconds } else { a.seconds };
@@ -85,6 +85,7 @@ fn heard(a: &Song, b: &Song, plan: &TransitionPlan) -> Heard {
     let sung = |lines: &[(f64, f64)], from: f64, until: f64| lines.iter().map(|l| (l.1.min(until) - l.0.max(from)).max(0.0)).sum::<f64>();
     Heard {
         both, cut: inside(&a.lines, end - 0.15 * plan.fade_seconds), into: inside(&b.lines, plan.cue_seconds + 0.25 * plan.fade_seconds),
+        sung_after: sung(&a.notes, end, a.seconds),
         lost_sung: sung(&a.notes, end, a.seconds) + sung(&b.notes, 0.0, plan.cue_seconds), left: a.seconds - end, skipped: plan.cue_seconds,
     }
 }
@@ -125,15 +126,15 @@ fn main() {
     let short = |s: &str| s.chars().take(26).collect::<String>();
     for (a, b, was, is, old, new) in &done {
         let side = |h: &Heard, p: &TransitionPlan| format!(
-            "-{:>4.1}s +{:>4.1}s fade {:>4.1} both {:>3.0}%{}{} lost {:>4.1}", h.left, h.skipped, p.fade_seconds, h.both * 100.0,
-            if h.cut { " CUT" } else { "    " }, if h.into { " INTO" } else { "     " }, h.lost_sung);
+            "-{:>4.1}s +{:>4.1}s fade {:>4.1} both {:>3.0}%{}{} lost {:>4.1} after {:>4.1}", h.left, h.skipped, p.fade_seconds, h.both * 100.0,
+            if h.cut { " CUT" } else { "    " }, if h.into { " INTO" } else { "     " }, h.lost_sung, h.sung_after);
         println!("{:<26} > {:<26} | {} | {}{}", short(a), short(b), side(was, old), side(is, new), if (old.transition_end_seconds - new.transition_end_seconds).abs() + (old.cue_seconds - new.cue_seconds).abs() > 0.5 { " *" } else { "" });
     }
     let n = done.len() as f64;
     for (label, pick) in [("before", 0), ("after", 1)] {
         let all = || done.iter().map(|d| if pick == 0 { &d.2 } else { &d.3 });
-        println!("{label}: voices together {:.1}% of the blend, lines cut {}, entered mid-line {}, sung seconds lost {:.1}, left {:.1}s, skipped {:.1}s, of {n} pairs",
+        println!("{label}: voices together {:.1}% of the blend, lines cut {}, entered mid-line {}, sung seconds lost {:.1}, left with voices to come {}, left {:.1}s, skipped {:.1}s, of {n} pairs",
             all().map(|h| h.both).sum::<f64>() / n * 100.0, all().filter(|h| h.cut).count(), all().filter(|h| h.into).count(),
-            all().map(|h| h.lost_sung).sum::<f64>() / n, all().map(|h| h.left).sum::<f64>() / n, all().map(|h| h.skipped).sum::<f64>() / n);
+            all().map(|h| h.lost_sung).sum::<f64>() / n, all().filter(|h| h.sung_after > 0.7).count(), all().map(|h| h.left).sum::<f64>() / n, all().map(|h| h.skipped).sum::<f64>() / n);
     }
 }

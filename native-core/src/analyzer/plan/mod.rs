@@ -334,7 +334,7 @@ pub fn plan_pair_with_phrase_bars(
     let mut plan = ordinary(&out, &inc);
     // An album's songs follow each other as they were put together.
     if !album_sequential && wishes().free_joins {
-        let mut found = seam::compare(&out, &inc, &plan, heard_until());
+        let mut found = seam::compare(&out, &inc, &plan, heard_until(), !skip_vocals);
         // Voices decide most of it, and most of a record was only guessed at:
         // they are listened for where it matters, and the pair compared again.
         for _ in 0..if skip_vocals { 0 } else { MAX_VOICE_CHECKS } {
@@ -346,8 +346,10 @@ pub fn plan_pair_with_phrase_bars(
             for window in entering { inc = listen_for_voices(&inc, incoming_path, window, &decode) }
             if out.voice_windows.len() + inc.voice_windows.len() == known { break }
             plan = ordinary(&out, &inc);
-            found = seam::compare(&out, &inc, &plan, heard_until());
+            found = seam::compare(&out, &inc, &plan, heard_until(), !skip_vocals);
         }
+        // Listened to as far as it goes: what is still a guess is no join.
+        if !skip_vocals { found = seam::compare(&out, &inc, &plan, heard_until(), false) }
         let better = found.and_then(|compared| {
             let (leaving, entering) = compared.unheard(&out, &inc);
             compared.better(leaving.is_empty() && entering.is_empty())
@@ -361,6 +363,16 @@ pub fn plan_pair_with_phrase_bars(
                 "joined where they fit best, {:.0}s before the end and {:.0}s in; {}",
                 (edges::content_end_of(&out) - plan.transition_end_seconds).max(0.0), plan.cue_seconds, plan.reason
             );
+        }
+    }
+    // However the pair is joined, the outgoing finishes what it has to say.
+    if !album_sequential && plan.transition_end_seconds > 0.0 {
+        if let Some(over) = seam::last_word_after(&out, plan.transition_end_seconds) {
+            // The words stay clear of most of the blend, where there is room.
+            let end = (over + 0.5 * plan.fade_seconds).min(edges::content_end_of(&out));
+            let mut leaving = Analysis::clone(&out);
+            leaving.leave_over = Some(((end - plan.fade_seconds).max(0.0), end));
+            plan = finished(&leaving, &inc, shaped(&leaving, &inc));
         }
     }
     // An album is mastered to run on as it is.

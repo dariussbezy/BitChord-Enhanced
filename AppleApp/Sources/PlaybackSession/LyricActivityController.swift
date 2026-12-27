@@ -62,6 +62,8 @@ final class LyricActivityController {
     /// The listener swiped the card away: it stays away until BitChord is opened
     /// again.
     private var dismissed = false
+    /// BitChord was left since the activity began.
+    private var wasAway = false
     private var prepared = false
     private var lockedAt = Date.distantPast
 
@@ -124,9 +126,13 @@ final class LyricActivityController {
                 if !player.lyricsLoading { end() }
             } else if activity == nil, player.isPlaying {
                 start(song, player)
+            } else if wasAway, player.isPlaying {
+                renew(song, player)
             }
+            wasAway = false
             return
         }
+        if UIApplication.shared.applicationState == .background { wasAway = true }
         if activity == nil, asksAway, reader.timed, player.isPlaying {
             // iOS may refuse one with the app away. Asked once, and otherwise
             // when the app is next open.
@@ -220,6 +226,21 @@ final class LyricActivityController {
             retryAfter = Date().addingTimeInterval(60)
             PlaybackDebugLog.shared.record("lyric activity refused: \(error.localizedDescription)")
         }
+    }
+
+    /// Another in place of the one there is, which the listener may have put out
+    /// of the way in the island: it would stay so, and nothing tells the app.
+    private func renew(_ song: QueueEntry, _ player: PlaybackController) {
+        guard let before = activity else { return }
+        let kept = (sent, row)
+        forget()
+        start(song, player)
+        guard activity != nil else {
+            activity = before
+            (sent, row) = kept
+            return
+        }
+        Task { await before.end(nil, dismissalPolicy: .immediate) }
     }
 
     /// One update at a time, and only the newest of those that waited. One that

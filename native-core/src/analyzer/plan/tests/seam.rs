@@ -2,7 +2,7 @@ use super::super::seam::{compare, Seam};
 use super::*;
 
 fn better_seam(out: &Analysis, inc: &Analysis, plan: &TransitionPlan, not_before: f64) -> Option<Seam> {
-    compare(out, inc, plan, not_before)?.better(true)
+    compare(out, inc, plan, not_before, false)?.better(true)
 }
 
 /// A record at 120 BPM made of sections: seconds, level, and whether somebody
@@ -103,12 +103,37 @@ fn a_song_is_not_left_with_words_to_come() {
     let inc = record(&[(40.0, 0.2, false), (64.0, 1.0, true), (64.0, 0.8, true), (32.0, 1.0, true)]);
     let sung = record(&[(16.0, 0.4, false), (64.0, 0.7, true), (64.0, 1.0, true), (56.0, 0.35, true)]);
     if let Some(seam) = better_seam(&sung, &inc, &at_the_edges(&sung, 0.0, 8.0), 0.0) {
-        assert!(sung.duration - seam.end <= 8.0, "{seam:?}");
+        assert!(sung.duration - seam.end <= 3.0, "{seam:?}");
     }
     let mut unknown = record(&[(16.0, 0.4, false), (64.0, 0.7, true), (64.0, 1.0, true), (48.0, 0.35, false)]);
     unknown.voice_from_lyric = false;
     unknown.voice_windows = vec![(100.0, 150.0)];
     if let Some(seam) = better_seam(&unknown, &inc, &at_the_edges(&unknown, 0.0, 8.0), 0.0) {
-        assert!(unknown.duration - seam.end <= 13.0, "{seam:?}");
+        assert!(unknown.duration - seam.end <= 2.5, "{seam:?}");
     }
+}
+
+/// A break is no ending: one short line after it, and the song stays until that
+/// is sung. What follows the last line may go, however long it is.
+#[test]
+fn a_break_before_the_last_line_is_not_left_in() {
+    let inc = record(&[(40.0, 0.2, false), (64.0, 1.0, true), (64.0, 0.8, true), (32.0, 1.0, true)]);
+    let out = record(&[(16.0, 0.4, false), (64.0, 0.7, true), (64.0, 1.0, true), (24.0, 0.35, false), (6.0, 0.6, true), (40.0, 0.3, false)]);
+    let seam = better_seam(&out, &inc, &at_the_edges(&out, 0.0, 8.0), 0.0).expect("a better join");
+    assert!(seam.end >= 173.5, "{seam:?}");
+    assert!(seam.end <= 200.0, "{seam:?}");
+}
+
+/// What is left to listen to is found between the windows there are.
+#[test]
+fn what_nobody_listened_to_is_found() {
+    let mut a = record(&[(200.0, 0.5, false)]);
+    assert_eq!(a.not_listened_to(100.0, 200.0), None);
+    a.voice_from_lyric = false;
+    a.voice_windows = vec![(178.0, 200.0), (120.0, 142.0)];
+    assert_eq!(a.not_listened_to(180.0, 200.0), None);
+    assert_eq!(a.not_listened_to(165.0, 200.0), Some((165.0, 178.0)));
+    let (from, until) = a.not_listened_to(130.0, 200.0).unwrap();
+    assert_eq!(from, 142.0);
+    assert!(until <= 164.0 && until > 160.0);
 }
