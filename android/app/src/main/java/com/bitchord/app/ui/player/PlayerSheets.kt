@@ -2,6 +2,7 @@ package com.bitchord.app.ui.player
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -69,6 +70,7 @@ import com.bitchord.app.player.LyricWriting
 import com.bitchord.app.player.Lyrics
 import com.bitchord.app.player.LyricsTiming
 import com.bitchord.app.player.Models
+import com.bitchord.app.player.MovingCovers
 import com.bitchord.app.player.Player
 import com.bitchord.app.player.QueueEntry
 import com.bitchord.app.player.Route
@@ -231,6 +233,11 @@ private fun TimingSheet() {
             Step("plus", tr("Later"), ms < LyricsTiming.MAX) { LyricsTiming.set(ms + LyricsTiming.STEP) }
         }
         if (ms != 0) Text(tr("Reset"), Type.body, colors.accent, Modifier.padding(top = 20.dp).tap { LyricsTiming.reset() })
+        if (MovingCovers.clip != null && Build.VERSION.SDK_INT >= 31) Column(Modifier.padding(top = 20.dp).padding(horizontal = 12.dp)) {
+            Prefs.epoch; val moves = Prefs.bool("canvas_backdrop_enabled", true); val blur = (Prefs.get("canvas_backdrop_blur") as? Number)?.toFloat() ?: 30f
+            ToggleRow(tr("Animated Backdrop"), moves) { Prefs.put("canvas_backdrop_enabled", it) }
+            if (moves) Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { Text(tr("Blur"), Type.body); Slide(blur, 0f..60f, Modifier.weight(1f), step = 5f) { Prefs.put("canvas_backdrop_blur", it) } }
+        }
         Text(if (Route.bluetooth) tr("Kept for %@ only.", Route.name) else tr("Set once for every song. Bluetooth headphones keep a correction of their own."), Type.caption, colors.tertiary, Modifier.padding(horizontal = 32.dp).padding(top = 24.dp), TextAlign.Center)
     }
 }

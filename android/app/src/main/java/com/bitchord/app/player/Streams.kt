@@ -1,6 +1,7 @@
 package com.bitchord.app.player
 
 import com.bitchord.app.data.Downloads
+import com.bitchord.app.data.Shares
 import com.bitchord.app.ui.kit.tr
 import com.bitchord.nativecore.sourceHasPlaybackReaders
 import com.music.bitchord.data.innertube.PlayerBridge
@@ -88,6 +89,11 @@ object Streams {
         if (entry.isLocal) {
             val path = entry.source.removePrefix("file://")
             return ResolvedSource(path, WebDavBridge.playbackHeaders(entry.source), origin = ResolvedSource.Origin.Local)
+        }
+        // The share is on the listener's own network: whether the Internet answers says nothing about it.
+        if (entry.source.startsWith("smb://")) {
+            val address = Shares.address(entry.source) ?: throw StreamError(tr("The share isn’t reachable. Open the SMB page and reconnect."))
+            return ResolvedSource(address, origin = ResolvedSource.Origin.Other)
         }
         if (NetworkState.offline) throw StreamError.offline
         if (!NetworkState.connected) throw StreamError(tr("The Internet connection appears to be offline."), "offline")

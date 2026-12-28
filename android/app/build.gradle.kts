@@ -71,6 +71,7 @@ android {
                 it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
                 it.systemProperty("screens", System.getProperty("screens") ?: "")
                 it.systemProperty("covers", System.getProperty("covers") ?: "")
+                for (name in listOf("smb", "cast")) it.systemProperty(name, System.getProperty(name) ?: "")
                 it.jvmArgs("--add-opens=java.base/jdk.internal.access=ALL-UNNAMED", "--add-opens=java.base/java.io=ALL-UNNAMED", "--add-opens=java.base/java.lang=ALL-UNNAMED")
                 it.maxHeapSize = "3g"
             }
@@ -109,7 +110,11 @@ dependencies {
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
-    implementation("androidx.media3:media3-ui-compose:1.11.1")
+    implementation("androidx.media3:media3-database:1.11.1")
+
+    // Shared folders of computers and NAS boxes, and the list of a server's shares.
+    implementation("com.hierynomus:smbj:0.15.0")
+    implementation("com.rapid7.client:dcerpc:0.12.13")
 
     testImplementation("junit:junit:4.13.2")
     // Screens drawn on the machine that builds: see src/test/…/Screens.kt.

@@ -177,7 +177,7 @@ fun clockTime(seconds: Double): String {
 
 /** A bar one pulls from anywhere on it; it thickens under the finger. */
 @Composable
-private fun PullBar(value: () -> Float, onHeld: (Float?) -> Unit, onDone: (Float) -> Unit, modifier: Modifier = Modifier, height: Dp, anywhere: Boolean, draw: androidx.compose.ui.graphics.drawscope.DrawScope.(Float, Float) -> Unit) {
+internal fun PullBar(value: () -> Float, onHeld: (Float?) -> Unit, onDone: (Float) -> Unit, modifier: Modifier = Modifier, height: Dp, anywhere: Boolean, draw: androidx.compose.ui.graphics.drawscope.DrawScope.(Float, Float) -> Unit) {
     var held by remember { mutableStateOf<Float?>(null) }
     val now by rememberUpdatedState(value); val tell by rememberUpdatedState(onHeld); val done by rememberUpdatedState(onDone)
     val thick by animateDpAsState(if (held != null) 12.dp else 7.dp, Motion.spring(0.35, 0.65), label = "bar")

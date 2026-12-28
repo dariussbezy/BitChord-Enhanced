@@ -31,10 +31,13 @@ import com.bitchord.app.data.Look
 import com.bitchord.app.data.MusicLanguages
 import com.bitchord.app.data.PlayerSwitch
 import com.bitchord.app.data.Prefs
+import com.bitchord.app.data.Secrets
 import com.bitchord.app.player.Equalizer
 import com.bitchord.app.player.LyricWriting
 import com.bitchord.app.player.LyricsTiming
 import com.bitchord.app.player.Models
+import com.bitchord.app.player.MovingCovers
+import com.bitchord.app.player.MusicVideo
 import com.bitchord.app.player.Player
 import com.bitchord.app.player.Sound
 import com.bitchord.app.player.StreamCache
@@ -188,10 +191,16 @@ private fun rowsOf(page: SettingsPage, query: String): List<RowList.Group> = Row
             group(tr("Effects"))
             switch("reduce_animation", "Reduce Motion", "Keeps the player background still", false, "animation") { Appearance.epoch++ }
             switch("reduce_dynamic_blur", "Reduce Transparency", "Uses solid colors in place of glass", false, "glass", "blur", "battery") { Appearance.epoch++ }
+            group(tr("Artist Pages"))
+            switch("disable_artist_video", "Artist Videos", "Plays a looping video at the top of an artist’s page", false, "artist", "motion", "loop", "photo", shown = Prefs.bool("animated_canvas", true), inverted = true)
         }
         SettingsPage.NowPlaying -> {
             group(tr("Artwork"))
             switch("full_bleed_artwork", "Full-Screen Cover Art", null, true, "sleeve", "edge")
+            val moving = Prefs.bool("animated_canvas", true)
+            switch("animated_canvas", "Animated Cover Art", null, true, "canvas", "motion", "video", "loop") { AppSettings.setAnimatedCanvas(it); MovingCovers.again() }
+            switch("canvas_over_cellular", "Animate over Cellular", null, false, "canvas", "hotspot", "mobile data", shown = moving) { AppSettings.setCanvasOverCellular(it); MovingCovers.again() }
+            row("Spotify Canvas", "sp_dc", "cookie", "motion art", shown = moving) { LinkRow("Spotify Canvas", tr(if (Secrets.get("spotify_spdc_token").isNullOrEmpty()) "Not Set Up" else "On")) { open { SpotifyCanvasPage() } } }
             group(tr("Show in Player"))
             switch("hide_volume_bar", "Volume Slider", null, false, "hide volume bar", inverted = true)
             group()
@@ -227,6 +236,10 @@ private fun rowsOf(page: SettingsPage, query: String): List<RowList.Group> = Row
             switch("trim_edge_silence", "Trim Song Edges", "Skips silence at the start and end", false, "silence")
             switch("skip_non_music", "Skip Non-Music Parts", "Skips skits and spoken intros", false, "sponsorblock", "talking")
             group(tr("Videos"))
+            val videos = Prefs.bool("show_music_videos")
+            row("Show Music Videos", "clip", "picture", "mv") { ToggleRow(tr("Show Music Videos"), MusicVideo.on) { MusicVideo.change(it) } }
+            switch("video_over_cellular", "Stream Videos over Cellular", null, false, "hotspot", "mobile data", shown = videos) { MusicVideo.again() }
+            switch("convert_video_to_audio", "Play Audio for Video Songs", "Uses the song’s audio release when there is one", true, "convert", "stop converting", "music video") { AppSettings.setConvertVideoToAudio(it) }
             switch("prefer_music_only", "Prefer Official Releases", "Chooses album versions over fan uploads", false, "upload", "video")
         }
         SettingsPage.Transitions -> {

@@ -18,6 +18,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.bitchord.app.data.Files
 import com.bitchord.app.data.Prefs
+import com.bitchord.app.data.Shares
+import com.bitchord.app.data.WebDav
 import com.bitchord.app.player.Player
 import com.bitchord.app.ui.kit.Alerts
 import com.bitchord.app.ui.kit.LocalCloseSheet
@@ -34,7 +36,11 @@ import com.bitchord.app.ui.kit.Toggle
 import com.bitchord.app.ui.kit.Type
 import com.bitchord.app.ui.kit.colors
 import com.bitchord.app.ui.kit.tr
+import com.bitchord.app.ui.pages.ShareSignIn
+import com.bitchord.app.ui.pages.SharesPage
+import com.bitchord.app.ui.pages.WebDavSheet
 import com.bitchord.app.ui.root.Actions
+import com.bitchord.app.ui.root.Navigation
 import com.bitchord.nativecore.setHttpProxy
 import com.music.bitchord.data.proxy.ProxyConfig
 import com.music.bitchord.data.proxy.ProxyProtocol
@@ -97,7 +103,10 @@ fun SourcesPage() = SettingsForm(tr("Sources")) {
     val slack = (Prefs.get("upgrade_length_slack_seconds") as? Int) ?: 3
     Section(tr("Matching"), tr("How far a source’s copy may differ in length and still count as the same song.")) { SliderRow(tr("Length Tolerance"), slack.toFloat(), AppSettings.MIN_UPGRADE_LENGTH_SLACK_SECONDS.toFloat()..AppSettings.MAX_UPGRADE_LENGTH_SLACK_SECONDS.toFloat(), "$slack s", 1f) { AppSettings.setUpgradeLengthSlackSeconds(it.toInt()) } }
     val proxy = AppSettings.proxyConfig
-    Section(tr("Network")) { LinkRow(tr("Proxy"), if (!proxy.enabled) tr("Off") else if (proxy.isUsable) "${proxy.host}:${proxy.port}" else tr("Needs Attention")) { Sheets.show { ProxySheet() } } }
+    Section(tr("Network")) {
+        LinkRow(tr("WebDAV Library"), if (WebDav.configured) WebDav.subtitle else tr("Not Set Up")) { Sheets.show { WebDavSheet() } }
+        LinkRow(tr("SMB Shares"), Shares.all.size.takeIf { it > 0 }?.toString() ?: tr("Not Set Up")) { if (Shares.all.isEmpty()) ShareSignIn.show() else Navigation.settingsStack.push { SharesPage() } }
+        LinkRow(tr("Proxy"), if (!proxy.enabled) tr("Off") else if (proxy.isUsable) "${proxy.host}:${proxy.port}" else tr("Needs Attention")) { Sheets.show { ProxySheet() } } }
 }
 
 private fun edit(one: ConfigDocument?) = Sheets.show { Editor(one) }

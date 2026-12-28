@@ -94,7 +94,7 @@ fun CustomizePage() = SettingsForm(tr("Customize")) {
     Preview()
     Section(tr("Start From"), tr("Sets everything on this page at once.")) { Presets() }
     Section(tr("Button Style")) { Styles() }
-    for (group in listOf(FeatureGroup.Lyrics, FeatureGroup.Sound, FeatureGroup.More, FeatureGroup.Song)) Section(group.title) { for (feature in PlayerFeature.entries.filter { it.group == group && it !in absent }) PlaceRow(feature) }
+    for (group in listOf(FeatureGroup.Lyrics, FeatureGroup.Sound, FeatureGroup.More, FeatureGroup.Song)) Section(group.title) { for (feature in PlayerFeature.entries.filter { it.group == group }) PlaceRow(feature) }
     Section(footer = tr("Drag the player’s buttons and the menu’s rows into the order you like.")) { LinkRow(tr("Change the Order")) { Navigation.settingsStack.push { OrderPage() } } }
     @Composable fun switch(item: PlayerSwitch, title: String, detail: String? = null) = ToggleRow(tr(title), Look.on(item), detail?.let { tr(it) }) { Look.set(item, it) }
     Section(tr("Tabs")) { switch(PlayerSwitch.ExploreTab, "Explore"); switch(PlayerSwitch.RadioTab, "Radio") }
@@ -119,8 +119,6 @@ fun CustomizePage() = SettingsForm(tr("Customize")) {
         switch(PlayerSwitch.OriginalKeys, "Original Playback Keys")
     }
 }
-/** What Android's version does not have. */
-private val absent = setOf(PlayerFeature.MusicVideo)
 
 @Composable
 private fun PlaceRow(feature: PlayerFeature) {
@@ -141,7 +139,7 @@ private fun Places(all: List<FeaturePlace>, chosen: FeaturePlace, onChoose: (Fea
     Row { for (place in all) Box(Modifier.size(40.dp, 30.dp).tap(label = place.title) { if (place != chosen) { Haptics.play(Haptic.Select); onChoose(place) } }, contentAlignment = Alignment.Center) { SymbolIcon(place.symbol, 15.dp, tint = if (place == chosen) colors.label else colors.secondary) } }
 }
 
-private fun previewTools() = Look.barFeatures.filter { it !in absent }.map { PlayerTool(it.key, it.symbol, it.title, null, false, true, null, null) {} }
+private fun previewTools() = Look.barFeatures.map { PlayerTool(it.key, it.symbol, it.title, null, false, true, null, null) {} }
 
 @Composable
 private fun Foot(modifier: Modifier = Modifier) {
@@ -191,7 +189,7 @@ private fun Preview() = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((place, name) in listOf(FeaturePlace.Player to "On the player", FeaturePlace.Menu to "In the ⋯ Menu", FeaturePlace.Off to "Off")) Column(Modifier.weight(1f).background(colors.label.copy(alpha = 0.05f), rounded(12.dp)).padding(vertical = 8.dp), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
         val ink = if (place == FeaturePlace.Off) colors.secondary else colors.accent
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) { SymbolIcon(place.symbol, 13.dp, tint = ink); Text("${PlayerFeature.entries.count { it !in absent && Look.place(it) == place }}", Type.footnote.semibold.digits, ink) }
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) { SymbolIcon(place.symbol, 13.dp, tint = ink); Text("${PlayerFeature.entries.count { Look.place(it) == place }}", Type.footnote.semibold.digits, ink) }
         Text(tr(name), Type.caption2, colors.secondary, lines = 1)
     } }
 }
@@ -230,7 +228,7 @@ private fun Small(preset: Look.Preset) = Box(Modifier.width(80.dp).clip(rounded(
 
 @Composable
 private fun OrderPage() = SettingsForm(tr("Change the Order"), trailing = { if (Look.hasOwnOrder) Text(tr("Reset"), Type.body.semibold, colors.accent, Modifier.tap { Look.resetOrder() }.padding(horizontal = 8.dp, vertical = 10.dp)) }) {
-    val bar = Look.barFeatures.filter { it !in absent }
+    val bar = Look.barFeatures
     if (bar.isEmpty()) Section(tr("On the Player")) { Text(tr("No button is on the player. Put one there on the Customize page and it can be moved here."), Type.footnote, colors.secondary, Modifier.padding(16.dp)) }
     else Section(tr("On the Player"), tr("From left to right, between Lyrics and Up Next.")) { Box(Modifier.fillMaxWidth().background(dusk).padding(vertical = 14.dp)) { Foot() }; Movable(bar, { it.key }, { it.symbol }, { it.title }) { Look.arrange(it) } }
     for (group in Look.groups) { val rows = Look.menuFeatures(group).filter { it != PlayerFeature.Rating && it != PlayerFeature.ChangeQuality }; if (rows.isNotEmpty()) key(group) { Section(tr("Menu: %@", group.title)) { Movable(rows, { it.key }, { it.symbol }, { it.title }) { Look.arrange(it) } } } }

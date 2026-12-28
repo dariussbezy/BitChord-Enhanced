@@ -32,14 +32,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Hands a receiver the songs it cannot fetch itself: files, and streams that need more than an address. */
-internal class CastServer {
+internal open class CastServer(alone: Boolean = false) {
     class Track(val file: String?, val address: String?, val headers: Map<String, String>, val type: String)
-    private class Reader(val size: Long, val read: (Long, Int) -> ByteArray, val close: () -> Unit)
+    class Reader(val size: Long, val read: (Long, Int) -> ByteArray, val close: () -> Unit)
 
-    private val socket = ServerSocket(0)
+    private val socket = if (alone) ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1")) else ServerSocket(0)
     private val workers = Executors.newCachedThreadPool { Thread(it, "cast-http").apply { isDaemon = true } }
     /** Only who was told the address finds anything here. */
-    private val token = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
+    protected val token = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
     private val tracks = LinkedHashMap<String, Track>()
     val port: Int get() = socket.localPort
 
@@ -53,6 +53,8 @@ internal class CastServer {
         tracks[name] = track
         return "/$token/$name"
     }
+    /** What stands at an address: its kind, and a way to read it. */
+    protected open fun find(path: String): Pair<String, () -> Reader>? = track(path)?.let { it.type to { open(it) } }
     @Synchronized private fun track(path: String): Track? = path.split('/').filter { it.isNotEmpty() }.takeIf { it.size == 2 && it[0] == token }?.let { tracks[it[1]] }
 
     private fun answer(client: Socket) {
@@ -67,11 +69,11 @@ internal class CastServer {
             if (request.size < 2) return head(out, 400, "Bad Request")
             if (method == "OPTIONS") return head(out, 204, "No Content")
             if (method != "GET" && method != "HEAD") return head(out, 405, "Method Not Allowed")
-            val track = track(request[1]) ?: return head(out, 404, "Not Found")
-            val reader = try { open(track) } catch (_: Exception) { return head(out, 502, "Bad Gateway") }
+            val (type, open) = find(request[1]) ?: return head(out, 404, "Not Found")
+            val reader = try { open() } catch (_: Exception) { return head(out, 502, "Bad Gateway") }
             try {
                 val span = span(headers["range"], reader.size) ?: return head(out, 416, "Range Not Satisfiable", mapOf("Content-Range" to "bytes */${reader.size}"))
-                val about = mutableMapOf("Content-Type" to track.type, "Content-Length" to "${span.last - span.first + 1}")
+                val about = mutableMapOf("Content-Type" to type, "Content-Length" to "${span.last - span.first + 1}")
                 if (headers["range"] != null) about["Content-Range"] = "bytes ${span.first}-${span.last}/${reader.size}"
                 head(out, if (headers["range"] != null) 206 else 200, if (headers["range"] != null) "Partial Content" else "OK", about)
                 if (method == "HEAD") return
@@ -166,7 +168,7 @@ object Cast {
     val connecting: Boolean get() = device != null && !casting
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var browser: CastBrowser? = null
+    private var browser: Nearby<CastDevice>? = null
     private var connection: CastConnection? = null
     private var session: CastSession? = null
     private var server: CastServer? = null
@@ -179,7 +181,7 @@ object Cast {
 
     val position: Double? get() = if (casting) session?.position else null
 
-    fun look(context: Context) { error = null; if (browser == null) browser = CastBrowser(context) { devices = it }.also { it.start() } }
+    fun look(context: Context) { error = null; if (browser == null) browser = castDevices(context) { devices = it }.also { it.start() } }
     fun stopLooking() { browser?.stop(); browser = null }
 
     fun connect(to: CastDevice) {
@@ -300,7 +302,8 @@ object Cast {
             }
             if (!path.startsWith("http")) throw Refused()
             val type = kind(Uri.parse(path), found.codec) ?: throw Refused()
-            if (found.headers.isEmpty()) Source(path, null, type, seconds) else Source(null, CastServer.Track(null, path, found.headers, type), type, seconds)
+            // An address on this phone means nothing to a receiver.
+            if (found.headers.isEmpty() && !path.startsWith("http://127.0.0.1")) Source(path, null, type, seconds) else Source(null, CastServer.Track(null, path, found.headers, type), type, seconds)
         }
     }
 

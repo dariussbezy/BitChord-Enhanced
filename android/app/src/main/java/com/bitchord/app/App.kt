@@ -56,6 +56,8 @@ open class App : Application() {
                 else -> Unit
             }
         }
+        com.bitchord.app.player.MovingCovers.start()
+        com.bitchord.app.player.MusicVideo.start()
         SystemPlayer.start(this)
         com.bitchord.app.ui.pages.LibraryModel.start()
         com.bitchord.app.player.Party.install()

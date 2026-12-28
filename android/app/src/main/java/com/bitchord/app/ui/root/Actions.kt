@@ -6,6 +6,7 @@ import com.bitchord.app.data.Auth
 import com.bitchord.app.data.Downloads
 import com.bitchord.app.data.Likes
 import com.bitchord.app.data.Prefs
+import com.bitchord.app.data.WebDav
 import com.bitchord.app.data.YouTube
 import com.bitchord.app.player.Player
 import com.bitchord.app.player.QualitySearch
@@ -85,6 +86,7 @@ object Actions {
             MenuBlock(quality(entry)),
             MenuBlock(listOfNotNull(
                 downloadRow(entry),
+                WebDav.takes(entry)?.let { path -> MenuRow(tr("Upload to WebDAV"), "arrow.up.doc") { Player.scope.launch { Toast.show(tr("Uploading…")); WebDav.upload(path, entry.title, entry.artist)?.let(Toast::failure) ?: Toast.show(tr("Uploaded to WebDAV")) } } },
                 entry.albumId?.let { album -> MenuRow(tr("Open Album"), "square.stack") { Pages.browse(album, entry.albumName ?: tr("Album")) } },
                 artistRow(entry.artist, entry.artistId),
                 MenuRow(tr("Song Info…"), "info.circle") { SongSheets.info(entry) },

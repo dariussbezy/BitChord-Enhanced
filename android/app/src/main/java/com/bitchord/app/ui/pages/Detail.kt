@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.bitchord.app.data.Prefs
+import com.bitchord.app.player.MovingCovers
+import com.bitchord.app.player.NetworkState
+import com.bitchord.app.ui.kit.MovingPicture
+import com.bitchord.app.ui.root.Navigation
 import com.bitchord.app.ui.root.said
 import com.bitchord.app.data.ArtistArt
 import com.bitchord.app.data.Auth
@@ -213,6 +219,7 @@ fun DetailView(id: String, title: String, params: String? = null) {
     val tint = remember(backdrop, dark) { Backdrops.tint(backdrop, dark) }
     val accent = tint?.accent ?: colors.accent
     val menu = { menu(model) { back?.invoke() } }
+    val atTop by remember { derivedStateOf { list.firstVisibleItemIndex == 0 } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth; val photo = minOf(wide / 0.95f, maxHeight * 0.55f)
         ListPage(
@@ -228,7 +235,7 @@ fun DetailView(id: String, title: String, params: String? = null) {
                 else item { DetailSkeleton(artist) }
                 return@ListPage
             }
-            item("head") { if (artist) ArtistHead(model, page, picture, photo, accent, dark) else ReleaseHead(model, page, wide, accent, searching, menu) { searching = !searching; filter = "" } }
+            item("head") { if (artist) ArtistHead(model, page, picture, photo, accent, dark, atTop) else ReleaseHead(model, page, wide, accent, searching, menu, atTop) { searching = !searching; filter = "" } }
             val latest = if (artist) latest(page) else null
             if (latest != null) item("latest") { LatestCard(latest.first) }
             val shown = page.songs.withIndex().filter { (_, song) -> filter.isEmpty() || song.title.contains(filter, true) || song.artist.contains(filter, true) }
@@ -306,12 +313,14 @@ private fun CircleButton(symbol: String, label: String, side: Dp = 46.dp, on: Bo
     }
 
 @Composable
-private fun ArtistHead(model: DetailModel, page: DetailPage, picture: String?, tall: Dp, accent: Color, dark: Boolean) = Box(Modifier.fillMaxWidth().height(tall + 96.dp)) {
+private fun ArtistHead(model: DetailModel, page: DetailPage, picture: String?, tall: Dp, accent: Color, dark: Boolean, seen: Boolean) = Box(Modifier.fillMaxWidth().height(tall + 96.dp)) {
     Box(Modifier.fillMaxWidth().height(tall).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
         drawRect(Brush.verticalGradient(0.48f to Color.Black, 0.6f to Color.Black.copy(alpha = 0.84f), 0.72f to Color.Black.copy(alpha = 0.5f), 0.84f to Color.Black.copy(alpha = 0.16f), 0.96f to Color.Transparent), blendMode = BlendMode.DstIn)
     }) {
         Crossfade(picture, animationSpec = Motion.easeInOut(0.35), label = "photo") { url -> if (url != null) AsyncImage(Artwork.sized(url, 1440), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = androidx.compose.ui.BiasAlignment(0f, -0.6f)) }
+        val video = model.art?.video?.takeIf { !Prefs.bool("disable_artist_video") && NetworkState.canvasAllowed }
+        MovingPicture(video, null, seen && !Navigation.player && !Navigation.settings, Modifier.fillMaxSize())
     }
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 12.dp), Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
         val logo = model.art?.logo
@@ -331,7 +340,7 @@ private fun ArtistHead(model: DetailModel, page: DetailPage, picture: String?, t
 }
 
 @Composable
-private fun ReleaseHead(model: DetailModel, page: DetailPage, wide: Dp, accent: Color, searching: Boolean, menu: () -> List<MenuBlock>, onSearch: () -> Unit) {
+private fun ReleaseHead(model: DetailModel, page: DetailPage, wide: Dp, accent: Color, searching: Boolean, menu: () -> List<MenuBlock>, seen: Boolean, onSearch: () -> Unit) {
     val sleeve = (wide * 0.5f).coerceIn(140.dp, 210.dp)
     val parts = page.subtitle.split('•', '·').map { it.trim() }.filter { it.isNotEmpty() }
     val year = parts.lastOrNull { PageWords.isYear(it) }; val word = parts.firstOrNull { PageWords.kind(it) != null }
@@ -341,7 +350,12 @@ private fun ReleaseHead(model: DetailModel, page: DetailPage, wide: Dp, accent: 
     val seconds = page.songs.sumOf { QueueEntry.secondsOf(it.durationText)?.toInt() ?: 0 }
     val info = listOfNotNull(year, if (page.songs.isEmpty()) null else if (model.next != null) tr("%@+ songs", page.songs.size) else songCount(page.songs.size), if (model.next == null && seconds >= 60) lengthOf(seconds) else null).joinToString(" · ")
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 10.dp, bottom = 22.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
-        Cover(page.thumbnailUrl, sleeve, Modifier.shadow(18.dp, rounded(12.dp)), 12.dp)
+        Box(Modifier.size(sleeve)) {
+            Cover(page.thumbnailUrl, sleeve, Modifier.shadow(18.dp, rounded(12.dp)), 12.dp)
+            var clip by remember { mutableStateOf<MovingCovers.Clip?>(null) }
+            LaunchedEffect(page.title, credit) { if (album && credit.isNotEmpty()) clip = MovingCovers.album(page.title.ifEmpty { model.title }, credit) }
+            MovingPicture(clip?.square, clip?.fallbackUrl, seen && !Navigation.player && !Navigation.settings, Modifier.fillMaxSize().clip(rounded(12.dp)), 720)
+        }
         Column(Modifier.padding(horizontal = 8.dp), Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { Text(model.title, Type.largeTitle.bold, modifier = Modifier.weight(1f, false), align = TextAlign.Center, lines = 2, shrink = 0.7f); if (page.isExplicit == true) ExplicitMark(size = 18.dp) }
             if (credit.isNotEmpty()) Text(credit, Type.title3, accent, if (by != null) Modifier.tap { Pages.browse(by, credit) } else Modifier, lines = 1)

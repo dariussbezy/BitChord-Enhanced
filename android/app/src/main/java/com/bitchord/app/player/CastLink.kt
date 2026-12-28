@@ -26,11 +26,11 @@ import org.json.JSONObject
 /** A speaker or television on the network that Google Cast reaches. */
 data class CastDevice(val id: String, val name: String, val model: String, val address: InetAddress, val port: Int)
 
-/** Looks for receivers on the Wi-Fi network, for as long as somebody looks at the list. */
-internal class CastBrowser(context: Context, private val changed: (List<CastDevice>) -> Unit) {
+/** What announces itself on the network under one kind of service. */
+internal class Nearby<T : Any>(context: Context, private val type: String, private val read: (NsdServiceInfo) -> T?, private val changed: (List<T>) -> Unit) {
     private val manager = context.applicationContext.getSystemService(NsdManager::class.java)
     private val main = Handler(Looper.getMainLooper())
-    private val found = LinkedHashMap<String, CastDevice>()
+    private val found = java.util.TreeMap<String, T>(String.CASE_INSENSITIVE_ORDER)
     /** Android asks for one service's address at a time. */
     private val waiting = ArrayDeque<NsdServiceInfo>()
     private var asking = false
@@ -41,13 +41,13 @@ internal class CastBrowser(context: Context, private val changed: (List<CastDevi
         override fun onServiceLost(service: NsdServiceInfo) { main.post { if (found.remove(service.serviceName) != null) tell() } }
         override fun onDiscoveryStarted(type: String) = Unit
         override fun onDiscoveryStopped(type: String) = Unit
-        override fun onStartDiscoveryFailed(type: String, code: Int) = Log.note("cast: looking for devices failed ($code)")
+        override fun onStartDiscoveryFailed(type: String, code: Int) = Log.note("network: looking for services failed ($code)")
         override fun onStopDiscoveryFailed(type: String, code: Int) = Unit
     }
 
-    fun start() { runCatching { manager.discoverServices("_googlecast._tcp", NsdManager.PROTOCOL_DNS_SD, listener) } }
+    fun start() { runCatching { manager.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener) } }
     fun stop() { stopped = true; runCatching { manager.stopServiceDiscovery(listener) } }
-    private fun tell() { if (!stopped) changed(found.values.sortedBy { it.name.lowercase() }) }
+    private fun tell() { if (!stopped) changed(found.values.toList()) }
 
     @Suppress("DEPRECATION")
     private fun ask() {
@@ -59,8 +59,7 @@ internal class CastBrowser(context: Context, private val changed: (List<CastDevi
                 override fun onResolveFailed(service: NsdServiceInfo, code: Int) { main.post { asking = false; ask() } }
                 override fun onServiceResolved(service: NsdServiceInfo) {
                     main.post {
-                        fun text(key: String) = service.attributes[key]?.toString(Charsets.UTF_8)
-                        service.host?.let { found[next.serviceName] = CastDevice(text("id") ?: next.serviceName, text("fn") ?: next.serviceName, text("md").orEmpty(), it, service.port) }
+                        read(service)?.let { found[next.serviceName] = it }
                         tell()
                         asking = false
                         ask()
@@ -70,6 +69,12 @@ internal class CastBrowser(context: Context, private val changed: (List<CastDevi
         }.onFailure { asking = false }
     }
 }
+
+private fun castDevice(service: NsdServiceInfo): CastDevice? {
+    fun text(key: String) = service.attributes[key]?.toString(Charsets.UTF_8)
+    @Suppress("DEPRECATION") return service.host?.let { CastDevice(text("id") ?: service.serviceName, text("fn") ?: service.serviceName, text("md").orEmpty(), it, service.port) }
+}
+internal fun castDevices(context: Context, changed: (List<CastDevice>) -> Unit) = Nearby(context, "_googlecast._tcp", ::castDevice) { all -> changed(all.sortedBy { it.name.lowercase() }) }
 
 /** One message of the protocol: a protobuf of seven fields, written and read by hand. */
 internal class CastMessage(val source: String, val destination: String, val namespace: String, val payload: String) {

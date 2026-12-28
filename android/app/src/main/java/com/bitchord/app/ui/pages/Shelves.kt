@@ -42,6 +42,7 @@ import com.bitchord.app.data.Haptic
 import com.bitchord.app.data.Haptics
 import com.bitchord.app.data.Likes
 import com.bitchord.app.data.Prefs
+import com.bitchord.app.player.MusicVideo
 import com.bitchord.app.player.Player
 import com.bitchord.app.player.QueueEntry
 import com.bitchord.app.ui.kit.CapsuleShape
@@ -131,7 +132,7 @@ fun Card(item: ShelfItem, side: Dp = Metrics.shelfCard, preferSong: Boolean = fa
     }
 
 @Composable
-fun VideoCard(item: ShelfItem, width: Dp, context: String? = null) = Column(Modifier.width(width).held({ Actions.card(item) }) { open(item, true, context) }, Arrangement.spacedBy(8.dp)) {
+fun VideoCard(item: ShelfItem, width: Dp, context: String? = null) = Column(Modifier.width(width).held({ Actions.card(item) }) { if (item.isVideo && !item.videoId.isNullOrEmpty()) MusicVideo.open(Actions.entry(item)); open(item, true, context) }, Arrangement.spacedBy(8.dp)) {
     Box(Modifier.size(width, width * 9 / 16)) { CoverFill(item.thumbnailUrl, width, Modifier.fillMaxSize(), 10.dp); PlayingMark(item.videoId) }
     Names(item)
 }

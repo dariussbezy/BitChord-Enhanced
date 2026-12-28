@@ -17,6 +17,7 @@ import com.bitchord.app.player.BestPart
 import com.bitchord.app.player.Cast
 import com.bitchord.app.player.FloatingLyrics
 import com.bitchord.app.player.Lyrics
+import com.bitchord.app.player.MusicVideo
 import com.bitchord.app.player.Player
 import com.bitchord.app.player.RepeatMode
 import com.bitchord.app.player.Route
@@ -71,7 +72,7 @@ class PlayerTools(val pane: Pane, val show: (Pane) -> Unit, val picking: LyricPi
             PlayerFeature.Karaoke -> of(feature, on = Player.karaoke, busy = Player.karaoke && Player.karaokeStatus?.status == KaraokeStatus.PREPARING) { PlayerSheets.karaoke() }
             PlayerFeature.Translate -> version(Translator.Mode.Translate, feature, hasLyrics)
             PlayerFeature.Romanize -> version(Translator.Mode.Romanize, feature, hasLyrics)
-            PlayerFeature.MusicVideo -> null
+            PlayerFeature.MusicVideo -> if (song.isLocal) null else of(feature, if (MusicVideo.wanted) "play.rectangle.fill" else "play.rectangle", on = MusicVideo.wanted, busy = MusicVideo.wanted && MusicVideo.preparing) { if (!MusicVideo.wanted) show(Pane.Main); MusicVideo.change(!MusicVideo.wanted) }
             PlayerFeature.ListenTogether -> of(feature) { PartySheets.open() }
             PlayerFeature.AudioOutput -> of(feature, if (Cast.casting) "tv.and.hifispeaker.fill" else Route.symbol, Cast.device?.takeIf { Cast.casting }?.name ?: Route.name) { PlayerSheets.output() }
             PlayerFeature.PlayOn -> of(feature, on = Cast.casting) { PlayerSheets.output() }

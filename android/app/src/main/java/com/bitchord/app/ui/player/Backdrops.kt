@@ -2,10 +2,12 @@ package com.bitchord.app.ui.player
 
 import android.graphics.Bitmap
 import android.graphics.Color as Pixel
+import android.os.Build
 import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,20 +17,28 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import com.bitchord.app.data.Prefs
+import com.bitchord.app.player.MovingCovers
 import com.bitchord.app.player.Player
 import com.bitchord.app.player.QueueEntry
 import com.bitchord.app.ui.kit.LocalReduceMotion
 import com.bitchord.app.ui.kit.Motion
+import com.bitchord.app.ui.kit.MovingPicture
 import com.bitchord.app.ui.kit.Pictures
 import kotlin.math.abs
 import kotlin.math.cos
@@ -220,7 +230,7 @@ private fun DrawScope.picture(image: ImageBitmap, x: Float, y: Float, w: Float, 
  * go on below the cover, whose foot is at [seam].
  */
 @Composable
-fun PlayerBackdrop(entry: QueueEntry?, open: Boolean, seam: Float, hero: Boolean) {
+fun PlayerBackdrop(entry: QueueEntry?, open: Boolean, seam: Float, hero: Boolean, lyrics: Boolean = false) {
     val layers = rememberBackdrops(entry)
     val away by animateFloatAsState(if (open) 1f else 0f, if (open) Motion.easeOut(0.2) else Motion.easeInOut(0.28, 0.2), label = "backdrop")
     val still = LocalReduceMotion.current
@@ -250,5 +260,13 @@ fun PlayerBackdrop(entry: QueueEntry?, open: Boolean, seam: Float, hero: Boolean
         }
         if (away < 1f) drawRect(Brush.verticalGradient(*(if (hero) underHero else underSleeve), startY = seam, endY = h), Offset(0f, seam), Size(w, h - seam), 1 - away)
         if (away > 0f) drawRect(Brush.verticalGradient(*foot), alpha = away)
+    }
+    // Behind the words it moves on, out of focus: drawn small and scaled up, which costs next to nothing.
+    val clip = MovingCovers.clip.takeIf { lyrics && open && Prefs.bool("canvas_backdrop_enabled", true) }
+    if (Build.VERSION.SDK_INT >= 31) MovingPicture(clip?.backdrop, clip?.fallbackUrl, Player.isPlaying && PlayerMove.at.value > 0.5f, Modifier.fillMaxSize(), 480) { content ->
+        val blur = (Prefs.get("canvas_backdrop_blur") as? Number)?.toFloat() ?: 30f; val less = if (blur >= 8) 4f else if (blur >= 3) 2f else 1f
+        Box(Modifier.layout { it, room -> val placed = it.measure(Constraints.fixed((room.maxWidth / less).toInt(), (room.maxHeight / less).toInt())); layout(room.maxWidth, room.maxHeight) { placed.placeWithLayer(0, 0) { scaleX = less; scaleY = less; transformOrigin = TransformOrigin(0f, 0f) } } }
+            .then(if (blur > 0) Modifier.blur((blur / less).dp) else Modifier)) { content() }
+        Canvas(Modifier.fillMaxSize()) { drawRect(Brush.verticalGradient(*foot)) }
     }
 }

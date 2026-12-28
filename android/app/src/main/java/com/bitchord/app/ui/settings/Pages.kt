@@ -52,6 +52,7 @@ import com.bitchord.app.player.LyricWriting
 import com.bitchord.app.player.Lyrics
 import com.bitchord.app.player.LyricTimes
 import com.bitchord.app.player.Models
+import com.bitchord.app.player.MovingCovers
 import com.bitchord.app.player.WordTiming
 import com.bitchord.app.player.Player
 import com.bitchord.app.player.QueueEntry
@@ -318,6 +319,13 @@ private fun LastFmPage() = SettingsForm("Last.fm") {
             waiting = false
         }
     }
+}
+
+@Composable
+fun SpotifyCanvasPage() = SettingsForm("Spotify Canvas") {
+    Prefs.epoch; var cookie by remember { mutableStateOf(Secrets.get("spotify_spdc_token").orEmpty()) }
+    Section(tr("Spotify Cookie"), tr("Paste the sp_dc cookie from an open Spotify web session. BitChord uses it only to look up looping motion art. Leave blank to skip.")) { FieldRow("sp_dc", cookie, tr("Required"), true) { cookie = it; AppSettings.setSpotifySpdc(it.trim()); MovingCovers.again() } }
+    Section(footer = tr("Prefer Spotify asks Spotify's catalogue first when looking one up.")) { ToggleRow(tr("Prefer Spotify catalogue"), Prefs.bool("prioritize_spotify_canvas")) { AppSettings.setPrioritizeSpotifyCanvas(it); MovingCovers.again() } }
 }
 
 @Composable

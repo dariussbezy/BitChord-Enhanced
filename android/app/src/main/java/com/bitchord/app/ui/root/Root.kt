@@ -57,6 +57,7 @@ fun Root() {
                     com.bitchord.app.ui.pages.RecapStoryHost()
                     com.bitchord.app.ui.pages.SignInHost()
                     PlayerOverlay()
+                    com.bitchord.app.ui.player.VideoTheater()
                     SheetHost()
                 }) {
                     ToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = systemBottom() + 8.dp))

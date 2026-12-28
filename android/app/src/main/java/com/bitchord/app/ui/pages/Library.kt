@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.bitchord.app.data.Shares
+import com.bitchord.app.data.WebDav
 import com.bitchord.app.ui.root.said
 import com.bitchord.app.data.Auth
 import com.bitchord.app.data.Downloads
@@ -106,7 +108,7 @@ object LibraryModel {
 
 @Composable
 fun LibraryPage() {
-    LaunchedEffect(Auth.sessionEpoch) { LibraryModel.load(); LocalMusic.scan() }
+    LaunchedEffect(Auth.sessionEpoch) { LibraryModel.load(); LocalMusic.scan(); Shares.load() }
     ListPage(tr("Library"), trailing = { AddButton(); AccountButton() }, spacing = 26.dp) {
         HomeModel.recap?.takeIf { Auth.signedIn && !it.isEmpty }?.let { item("recaps") { Recaps(it) } }
         item("liked") { Songs(tr("Liked Songs"), LikedSongs.songs, "liked:songs", empty = { stack -> Row(Modifier.padding(horizontal = 16.dp).tap { stack { LikedPage() } }, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { SymbolIcon("star", 15.dp, tint = colors.secondary); Text(tr("Tap the star beside a song to keep it here"), Type.subheadline, colors.secondary) } }) { LikedPage() } }
@@ -129,6 +131,11 @@ fun LibraryPage() {
             Songs(tr("On Device"), LocalMusic.tracks.map { it.entry }, "local:songs", empty = { go -> Hero(tr("On Device"), tr("Local music"), "music.note.house", Color(0xFF1F3833), Color(0xFF141F24)) { go { DevicePage() } } }) { DevicePage() }
         }
         item("playlists") { Playlists() }
+        if (WebDav.configured) item("webdav") { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { val stack = LocalStack.current; Heading("WebDAV", Modifier.padding(horizontal = 16.dp)) { stack?.push { WebDavPage() } }; Hero("WebDAV", tr("Remote library"), "cloud", Color(0xFF242E42), Color(0xFF171C29)) { stack?.push { WebDavPage() } } } }
+        if (Shares.all.isNotEmpty()) item("smb") {
+            val stack = LocalStack.current
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Heading("SMB", Modifier.padding(horizontal = 16.dp)) { stack?.push { SharesPage() } }; Sideways(16.dp, 12.dp) { items(Shares.all, key = { it.id }) { share -> Tile(share.name, share.label, "server.rack", Color(0xFF242E42), Color(0xFF171C29)) { stack?.push { SharesPage() } } } } }
+        }
     }
 }
 
@@ -181,7 +188,10 @@ private fun Songs(title: String, all: List<QueueEntry>, id: String, empty: @Comp
 }
 
 @Composable
-private fun Hero(title: String, subtitle: String, symbol: String, from: Color, to: Color, onTap: () -> Unit) = Box(Modifier.padding(horizontal = 16.dp)) {
+private fun Hero(title: String, subtitle: String, symbol: String, from: Color, to: Color, onTap: () -> Unit) = Box(Modifier.padding(horizontal = 16.dp)) { Tile(title, subtitle, symbol, from, to, onTap) }
+
+@Composable
+private fun Tile(title: String, subtitle: String, symbol: String, from: Color, to: Color, onTap: () -> Unit) {
     val side = cardSide()
     Column(Modifier.width(side), Arrangement.spacedBy(8.dp)) {
         Pressable(onTap, Modifier.size(side).clip(rounded(10.dp)).background(Brush.linearGradient(listOf(from, to))), label = title) { SymbolIcon(symbol, 38.dp, tint = Color.White.copy(alpha = 0.92f)) }
@@ -221,6 +231,7 @@ private fun AddButton() = MenuButton({ listOf(MenuBlock(listOf(
     MenuRow(tr("New Playlist"), "music.note.list") { if (Auth.signedIn) PlaylistSheets.create() else Auth.loginPresented = true },
     MenuRow(tr("Import from Spotify"), "square.and.arrow.down") { com.bitchord.app.ui.settings.SpotifyImport.show() },
     MenuRow(tr("Scan Music on This Phone"), "folder.badge.plus") { com.bitchord.app.ui.root.Navigation.push { DevicePage() } },
+    MenuRow(tr("Add SMB Share"), "server.rack") { ShareSignIn.show() },
 ))) }, label = tr("Add")) { Box(Modifier.size(44.dp).glass(), contentAlignment = Alignment.Center) { SymbolIcon("plus", 18.dp) } }
 
 // ---- The pages behind the shelves ------------------------------------------

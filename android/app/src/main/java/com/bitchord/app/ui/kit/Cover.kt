@@ -21,31 +21,51 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.Uri
 import coil3.compose.AsyncImage
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
 import coil3.disk.DiskCache
+import coil3.fetch.FetchResult
+import coil3.fetch.Fetcher
+import coil3.fetch.SourceFetchResult
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.ImageRequest
+import coil3.request.Options
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.request.crossfade
 import coil3.size.Precision
 import coil3.toBitmap
 import com.bitchord.app.App
+import com.bitchord.app.data.Shares
+import com.bitchord.app.data.WebDav
 import com.bitchord.app.player.Artwork
+import com.music.bitchord.data.webdav.WebDavBridge
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
+import okio.Buffer
 import okio.Path.Companion.toOkioPath
+
+/** Pictures of shared folders: beside the songs, and inside their files. */
+private class ShareFetcher(private val address: String, private val options: Options) : Fetcher {
+    override suspend fun fetch(): FetchResult? {
+        val bytes = (if (address.startsWith(WebDav.INSIDE)) WebDav.pictureInside(address.removePrefix(WebDav.INSIDE)) else Shares.picture(address)) ?: throw java.io.IOException("no picture")
+        return SourceFetchResult(ImageSource(Buffer().write(bytes), options.fileSystem), null, DataSource.NETWORK)
+    }
+    object Factory : Fetcher.Factory<Uri> { override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? = if (data.scheme == "smb" || data.scheme == "inside") ShareFetcher(data.toString(), options) else null }
+}
 
 /** Where the app's pictures come from and are kept. */
 object Pictures {
     private fun loader(context: PlatformContext) = ImageLoader.Builder(context)
         .memoryCache { MemoryCache.Builder().maxSizeBytes(48L shl 20).build() }
         .diskCache { DiskCache.Builder().directory(File(App.instance.cacheDir, "pictures").toOkioPath()).maxSizeBytes(160L shl 20).build() }
-        .components { add(OkHttpNetworkFetcherFactory(callFactory = { OkHttpClient.Builder().dispatcher(Dispatcher().apply { maxRequestsPerHost = 10 }).build() })) }
+        .components { add(ShareFetcher.Factory); add(OkHttpNetworkFetcherFactory(callFactory = { OkHttpClient.Builder().dispatcher(Dispatcher().apply { maxRequestsPerHost = 10 }).addInterceptor { chain -> val asked = chain.request(); chain.proceed(WebDavBridge.playbackHeaders(asked.url.toString()).entries.fold(asked.newBuilder()) { new, (name, value) -> new.header(name, value) }.build()) }.build() })) }
         .build()
 
     fun install() = SingletonImageLoader.setSafe(::loader)

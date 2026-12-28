@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -72,6 +73,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -93,6 +95,8 @@ import com.bitchord.app.data.Look
 import com.bitchord.app.data.PlayerFeature
 import com.bitchord.app.data.PlayerSwitch
 import com.bitchord.app.data.Prefs
+import com.bitchord.app.player.MovingCovers
+import com.bitchord.app.player.MusicVideo
 import com.bitchord.app.player.Player
 import com.bitchord.app.player.QueueEntry
 import com.bitchord.app.player.Route
@@ -103,6 +107,7 @@ import com.bitchord.app.ui.kit.Glyph
 import com.bitchord.app.ui.kit.LocalReduceMotion
 import com.bitchord.app.ui.kit.Menus
 import com.bitchord.app.ui.kit.Motion
+import com.bitchord.app.ui.kit.MovingPicture
 import com.bitchord.app.ui.kit.Pictures
 import com.bitchord.app.ui.kit.Sheets
 import com.bitchord.app.ui.kit.Text
@@ -227,7 +232,7 @@ private fun PlayerPage(state: PlayerState, frame: Modifier, whole: Size) {
     val docked = !wide && pane != Pane.Main
     val dock by animateFloatAsState(if (docked) 1f else 0f, if (still) Motion.easeInOut(0.2) else Motion.smooth(0.44), label = "dock")
 
-    Box(Modifier.fillMaxSize().then(frame)) { PlayerBackdrop(song, pane != Pane.Main || wide, if (hero) inset + side else inset + side * 0.6f, hero) }
+    Box(Modifier.fillMaxSize().then(frame)) { PlayerBackdrop(song, pane != Pane.Main || wide, if (hero) inset + side else inset + side * 0.6f, hero, pane == Pane.Lyrics) }
     PlayerCover(song, rest, small, { dock }, hero, side, frame, inset)
 
     // Touched, the controls over the words stay; left alone for five seconds, they go.
@@ -276,6 +281,14 @@ private fun Main(hero: Boolean, modifier: Modifier) = Box(modifier) {
     BestPartPill(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
 }
 
+/** From the shape of the cover to that of a film. */
+private class Film(val film: Size, val up: Float, val from: Float, val to: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val w = mix(size.width, film.width, up); val h = mix(size.height, film.height, up)
+        return Outline.Rounded(androidx.compose.ui.geometry.RoundRect((size.width - w) / 2, (size.height - h) / 2, (size.width + w) / 2, (size.height + h) / 2, androidx.compose.ui.geometry.CornerRadius(mix(from, to, up))))
+    }
+}
+
 /**
  * The cover, the same one everywhere: it grows out of the small player, fills
  * the width of the page, and shrinks into its place beside the title.
@@ -300,9 +313,16 @@ private fun PlayerCover(song: QueueEntry?, rest: Rect, small: Rect, dock: () -> 
     val beat by animateFloatAsState(if (hero || Player.isPlaying || Player.isBuffering) 1f else 0.86f, if (still) Motion.easeOut(0.2) else Motion.spring(0.85, 0.75), label = "sleeve")
     val sizeDp = with(density) { rest.width.toDp() }
     val at = PlayerMove.at
+    // The music video takes the cover's place on the main page, in its own shape.
+    val room = LocalConfiguration.current.screenWidthDp * density.density - with(density) { 24.dp.toPx() }
+    val clear by remember { derivedStateOf { dock() < 0.02f && at.value >= 0.98f } }
+    val wanted = MusicVideo.wanted && clear && !MusicVideo.large && !VideoWindow.open
+    if (wanted) DisposableEffect(Unit) { MusicVideo.watch(true); onDispose { MusicVideo.watch(false) } }
+    val film = pictureSize(side, if (hero || rest.left < rest.width) room else rest.width)
+    val up by animateFloatAsState(if (wanted && MusicVideo.shown) 1f else 0f, if (still) Motion.easeInOut(0.2) else Motion.spring(0.5, 0.88), label = "film")
     fun place(): Rect {
         val d = dock()
-        val home = if (hero || d > 0f && beat >= 1f) rest else rest.inflate(-(rest.width * (1 - beat)) / 2)
+        val home = if (hero || d > 0f && beat >= 1f) rest else rest.inflate(-(rest.width * (1 - beat) * (1 - up)) / 2)
         val here = lerp(home, small, d)
         val open = at.value
         return if (open >= 1f || PlayerMove.pillCover.width <= 0) here else lerp(PlayerMove.pillCover, here, open)
@@ -314,23 +334,27 @@ private fun PlayerCover(song: QueueEntry?, rest: Rect, small: Rect, dock: () -> 
             transformOrigin = TransformOrigin(0f, 0f); scaleX = by; scaleY = by; translationX = now.left; translationY = now.top
             val full = if (hero) 0f else 12.dp.toPx()
             val radius = mix(8.dp.toPx(), mix(full, 8.dp.toPx(), d), open).let { if (hero && d == 0f) mix(8.dp.toPx(), 0f, smooth(0.6f, 1f, open)) else it }
-            clip = true; shape = androidx.compose.foundation.shape.RoundedCornerShape(radius / by)
+            clip = true; shape = if (up <= 0f) androidx.compose.foundation.shape.RoundedCornerShape(radius / by) else Film(film, up, radius / by, 12.dp.toPx() / by)
             if (!hero && open >= 1f && Build.VERSION.SDK_INT >= 28) { shadowElevation = 18.dp.toPx() * (1 - d); ambientShadowColor = Color.Black; spotShadowColor = Color.Black }
-            compositingStrategy = if (hero && d < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+            compositingStrategy = if (hero && d < 1f && up < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
         }.drawWithContent {
             drawContent()
             // At rest on the main page its foot melts into the colours below.
             if (hero) {
-                val melt = (1 - dock()) * smooth(0.55f, 1f, at.value)
+                val melt = (1 - dock()) * smooth(0.55f, 1f, at.value) * (1 - up)
                 if (melt > 0f) {
                     drawRect(Brush.verticalGradient(0f to Color.Black, 0.58f to Color.Black, 1f to Color.Black.copy(alpha = 1 - melt)), blendMode = BlendMode.DstIn)
                     drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color.Black.copy(alpha = 0.14f * melt), 0.78f to Color.Black.copy(alpha = 0.32f * melt), 1f to Color.Black.copy(alpha = 0.5f * melt), startY = size.height * 0.62f, endY = size.height), Offset(0f, size.height * 0.62f), Size(size.width, size.height * 0.38f))
                 }
             }
-        }.tap(dock() > 0.5f) { Haptics.play(Haptic.Tap); Navigation.pane = null; PlayerPaneBack.tell() },
+        }.tap(!clear && dock() > 0.5f) { Haptics.play(Haptic.Tap); Navigation.pane = null; PlayerPaneBack.tell() },
     ) {
         Box(Modifier.fillMaxSize().background(Color(0xFF2C2C2E)), contentAlignment = Alignment.Center) { Glyph("bch-music-note", sizeDp * 0.4f, tint = Color.White.copy(alpha = 0.4f)) }
         for (layer in layers.all) layer.item.second?.let { Image(it, null, Modifier.fillMaxSize().graphicsLayer { alpha = layer.alpha.value }, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Medium) }
+        val clip = MovingCovers.clip.takeIf { clear }
+        MovingPicture(if (hero) clip?.url else clip?.square, clip?.fallbackUrl, Player.isPlaying && up == 0f, Modifier.fillMaxSize(), side.toInt().coerceAtMost(1080))
+        if (up > 0f && MusicVideo.shown && !hero) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = up)))
+        if (wanted) with(density) { Box(Modifier.align(Alignment.Center).requiredSize(film.width.toDp(), film.height.toDp())) { VideoCard() } }
     }
     if (hero) Crown(song, inset, rest.width) { (1 - smooth(0f, 0.25f, dock())) * smooth(0.9f, 1f, at.value) }
 }

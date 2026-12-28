@@ -88,7 +88,7 @@ ALIASES = {
     "airpods.pro": "headphones", "airpods.gen3": "headphones", "beats.headphones": "headphones", "key.icloud": "cloud",
     "platter.filled.top.iphone": "device_phone_portrait", "rectangle.portrait.rotate": "device_phone_landscape",
     "rectangle.landscape.rotate": "device_phone_portrait", "e.square.fill": "textformat_alt",
-    "chevron.up.chevron.down": "chevron_up_chevron_down", "opticaldisc": "smallcircle_circle", "stethoscope": "waveform_path_ecg", "pianokeys": "piano", "trash": "trash", "person.crop.circle.fill": "person_crop_circle_fill",
+    "chevron.up.chevron.down": "chevron_up_chevron_down", "chevron.up": "chevron_up", "opticaldisc": "smallcircle_circle", "stethoscope": "waveform_path_ecg", "pianokeys": "piano", "trash": "trash", "person.crop.circle.fill": "person_crop_circle_fill",
 }
 kit = {}
 if len(sys.argv) > 1:

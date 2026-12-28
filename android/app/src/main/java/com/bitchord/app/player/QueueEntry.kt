@@ -27,7 +27,7 @@ data class QueueEntry(
     val isVideo: Boolean = false,
     val feedbackToken: String? = null,
 ) {
-    val videoId: String? get() = if (source.startsWith("yt:")) source.substring(3) else if (isLocal) null else id
+    val videoId: String? get() = if (source.startsWith("yt:")) source.substring(3) else if (isLocal || source.startsWith("smb://")) null else id
     val itemText: String get() = listOf(title, artist, albumName.orEmpty()).filter { it.isNotEmpty() }.joinToString(" ")
     val durationSeconds: Double get() = secondsOf(durationText) ?: 0.0
 

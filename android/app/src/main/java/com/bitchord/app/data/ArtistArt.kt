@@ -10,7 +10,7 @@ import org.json.JSONObject
 
 /** An artist's portrait and the drawing of their name, as Apple Music shows them. */
 @Serializable
-class ArtistArt(val hero: Picture, val logo: Picture? = null, val key: Int? = null) {
+class ArtistArt(val hero: Picture, val logo: Picture? = null, val key: Int? = null, val video: String? = null) {
     @Serializable
     class Picture(val template: String, val width: Int, val height: Int, val background: Int? = null) {
         val aspect: Float get() = width / height.toFloat()
@@ -20,9 +20,10 @@ class ArtistArt(val hero: Picture, val logo: Picture? = null, val key: Int? = nu
     @Serializable private class Entry(val art: ArtistArt?, val saved: Long) { val fresh get() = System.currentTimeMillis() - saved < (if (art == null) 3 else 14) * 86_400_000L }
 
     companion object {
+        private const val KEPT = "artist-art-2.json"
         private const val AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36"
         private val kind = kotlinx.serialization.builtins.MapSerializer(kotlinx.serialization.serializer<String>(), Entry.serializer())
-        private val known by lazy { LinkedHashMap(Files.read("artist-art.json", kind).orEmpty()) }
+        private val known by lazy { LinkedHashMap(Files.read(KEPT, kind).orEmpty()) }
 
         fun cached(id: String) = known[id]?.art
 
@@ -35,7 +36,7 @@ class ArtistArt(val hero: Picture, val logo: Picture? = null, val key: Int? = nu
                 val art = look(name, key, wanted)
                 known[id] = Entry(art, System.currentTimeMillis())
                 while (known.size > 200) known.remove(known.minBy { it.value.saved }.key)
-                Files.write("artist-art.json", kind, known); art
+                Files.write(KEPT, kind, known); art
             } catch (e: CancellationException) { throw e } catch (_: Exception) { cached(id) }
         }
 
@@ -60,7 +61,8 @@ class ArtistArt(val hero: Picture, val logo: Picture? = null, val key: Int? = nu
             val text = html.substring(open, close).trim()
             val header = header(if (text.startsWith("[")) JSONArray(text) else JSONObject(text)) ?: return null
             val hero = picture(header.opt("artwork")) ?: picture(header.opt("colorBackdropArtwork")) ?: return null
-            return ArtistArt(hero, picture(header.opt("artistLogo")), header.optString("keyColor").takeIf { it.length == 6 }?.toIntOrNull(16))
+            return ArtistArt(hero, picture(header.opt("artistLogo")), header.optString("keyColor").takeIf { it.length == 6 }?.toIntOrNull(16),
+                header.optJSONObject("videoArtwork")?.let { it.optJSONObject("dictionary") ?: it }?.optJSONObject("motionArtistSquare1x1")?.optString("video")?.takeIf { it.startsWith("https://") })
         }
         private fun header(node: Any?): JSONObject? = when (node) {
             is JSONObject -> if (node.has("artistLogo")) node else node.keys().asSequence().firstNotNullOfOrNull { header(node.opt(it)) }
