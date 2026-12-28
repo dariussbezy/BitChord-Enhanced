@@ -54,6 +54,7 @@ fun Root() {
                 GlassStage(Modifier.fillMaxSize(), page = {
                     GlassStage(Modifier.fillMaxSize(), page = { CompositionLocalProvider(LocalFoot provides barsFoot()) { Tabs() } }) { BottomBars() }
                     SettingsOver()
+                    com.bitchord.app.ui.pages.SignInHost()
                     PlayerOverlay()
                     SheetHost()
                 }) {
@@ -73,5 +74,8 @@ private fun Tabs() = key(Navigation.tab) {
     StackView(Navigation.stacks.getValue(tab), !Navigation.settings) { FirstPage(tab) }
 }
 
-@Composable private fun FirstPage(tab: Tab) = ListPage(com.bitchord.app.ui.kit.tr(tab.word)) { }
+@Composable private fun FirstPage(tab: Tab) = when (tab) {
+    Tab.Home -> com.bitchord.app.ui.pages.HomePage(); Tab.Explore -> com.bitchord.app.ui.pages.ExplorePage(); Tab.Radio -> com.bitchord.app.ui.pages.RadioPage()
+    Tab.Library -> com.bitchord.app.ui.pages.LibraryPage(); Tab.Search -> com.bitchord.app.ui.pages.SearchPage()
+}
 @Composable private fun SettingsOver() = Unit

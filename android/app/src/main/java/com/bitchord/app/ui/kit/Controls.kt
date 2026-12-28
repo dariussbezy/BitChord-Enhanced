@@ -216,7 +216,17 @@ fun EmptyState(symbol: String, title: String, message: String, modifier: Modifie
 
 /** The small E of a song with strong language. */
 @Composable
-fun ExplicitMark(color: Color = colors.secondary, size: Dp = 13.dp) = SymbolIcon("e.square.fill", size, tint = color)
+fun ExplicitMark(color: Color = colors.secondary, size: Dp = 13.dp) = Spacer(Modifier.size(size).drawBehind {
+    val s = this.size.width; val e = s * 0.13f; val x = s * 0.33f; val w = s * 0.36f
+    val mark = androidx.compose.ui.graphics.Path().apply {
+        fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+        addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, s, s, androidx.compose.ui.geometry.CornerRadius(s * 0.22f)))
+        // The E is cut out of the square.
+        moveTo(x, s * 0.23f); lineTo(x + w, s * 0.23f); lineTo(x + w, s * 0.23f + e); lineTo(x + e, s * 0.23f + e); lineTo(x + e, s * 0.435f); lineTo(x + w * 0.9f, s * 0.435f); lineTo(x + w * 0.9f, s * 0.565f)
+        lineTo(x + e, s * 0.565f); lineTo(x + e, s * 0.77f - e); lineTo(x + w, s * 0.77f - e); lineTo(x + w, s * 0.77f); lineTo(x, s * 0.77f); close()
+    }
+    drawPath(mark, color)
+})
 
 /** Two records, one into the other: AutoMix. */
 @Composable

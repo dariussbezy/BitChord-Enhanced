@@ -1,13 +1,22 @@
 package com.bitchord.app.data
 
+import com.music.bitchord.data.innertube.AutoPlayBridge
 import com.music.bitchord.data.innertube.DetailBridge
+import com.music.bitchord.data.innertube.HomeBridge
 import com.music.bitchord.data.innertube.LibraryActionsBridge
+import com.music.bitchord.data.innertube.LibraryBridge
+import com.music.bitchord.data.innertube.SearchBridge
 import com.music.bitchord.data.model.DetailPage
+import com.music.bitchord.data.model.HomeFeed
+import com.music.bitchord.data.model.MoodGenreSection
+import com.music.bitchord.data.model.SearchHit
+import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UserPlaylist
 import com.bitchord.app.player.QueueEntry
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
@@ -57,6 +66,51 @@ object YouTube {
     suspend fun removeFromPlaylist(playlist: String, setVideoId: String, videoId: String) = done { LibraryActionsBridge.removeFromPlaylist(playlist.removePrefix("VL"), setVideoId, videoId) { ok, why -> it(ok, why) } }.also { tell() }
     suspend fun rename(playlist: String, title: String) = done { LibraryActionsBridge.renamePlaylist(playlist.removePrefix("VL"), title) { ok, why -> it(ok, why) } }.also { tell() }
     suspend fun delete(playlist: String) = done { LibraryActionsBridge.deletePlaylist(playlist.removePrefix("VL")) { ok, why -> it(ok, why) } }.also { tell() }
+
+    suspend fun privacy(playlist: String, to: String) = done { LibraryActionsBridge.setPlaylistPrivacy(playlist.removePrefix("VL"), to) { ok, why -> it(ok, why) } }
+    private suspend fun answered(ask: ((String?, String?) -> Unit) -> Unit): String? = suspendCancellableCoroutine { wait -> ask { json, why -> if (wait.isActive) wait.resume(if (json != null) null else why ?: "no answer") } }
+    suspend fun create(title: String, privacy: String, ids: List<String>): String? = answered { LibraryActionsBridge.createPlaylist(title, privacy, ids) { json, why -> it(json, why) } }.also { tell() }
+    suspend fun add(playlist: String, ids: List<String>): String? = answered { LibraryActionsBridge.addToPlaylist(playlist.removePrefix("VL"), ids) { json, why -> it(json, why) } }.also { tell() }
+
+    // ---- Feeds -------------------------------------------------------------
+
+    private val feed = HomeFeed.serializer()
+    /** The front page as it comes in, part after part; [each] is told whether that was all. */
+    suspend fun front(home: Boolean, each: (HomeFeed, Boolean) -> Unit): Unit = suspendCancellableCoroutine { wait ->
+        val back = HomeBridge.ProgressiveCallback { json, complete, message ->
+            com.bitchord.app.player.Player.scope.launch {
+                if (!wait.isActive) return@launch
+                json?.let { runCatching { Files.json.decodeFromString(feed, it) }.getOrNull() }?.let { each(it, complete) }
+                if (complete) { if (json == null || message != null) wait.resumeWithException(YouTubeError(message ?: "no answer")) else wait.resume(Unit) }
+            }
+        }
+        val id = if (home) HomeBridge.homeProgressive(back) else HomeBridge.exploreProgressive(back)
+        wait.invokeOnCancellation { HomeBridge.cancelFeed(id) }
+    }
+    suspend fun moreHome(token: String): HomeFeed = json(feed) { HomeBridge.moreHome(token) { json, why -> it(json, why) } }
+    suspend fun chip(params: String): HomeFeed = json(feed) { HomeBridge.homeChip(params) { json, why -> it(json, why) } }
+    suspend fun recents(): HomeFeed = json(feed) { HomeBridge.recents { json, why -> it(json, why) } }
+    suspend fun history(): List<Song> = json(ListSerializer(Song.serializer())) { HomeBridge.history { json, why -> it(json, why) } }
+    suspend fun collection(id: String, params: String?, token: String? = null): HomeFeed = json(feed) { HomeBridge.collection(id, params, token) { json, why -> it(json, why) } }
+    suspend fun moods(): List<MoodGenreSection> = json(ListSerializer(MoodGenreSection.serializer())) { HomeBridge.moodAndGenres { json, why -> it(json, why) } }
+    suspend fun mood(id: String, params: String?): HomeFeed = json(feed) { HomeBridge.moodGenreShelves(id, params) { json, why -> it(json, why) } }
+    suspend fun moodCover(id: String, params: String?): String? = suspendCancellableCoroutine { wait -> HomeBridge.moodGenreArtwork(id, params) { url, _ -> if (wait.isActive) wait.resume(url) } }
+    suspend fun library(): HomeFeed = json(feed) { LibraryBridge.library { json, why -> it(json, why) } }
+    suspend fun librarySongs(): List<Song> = json(ListSerializer(Song.serializer())) { LibraryBridge.librarySongs { json, why -> it(json, why) } }
+    suspend fun madeForYou(): HomeFeed = json(feed) { LibraryBridge.madeForYou { json, why -> it(json, why) } }
+    /** What YouTube would play after a song. */
+    suspend fun radio(id: String): List<Song> = json(ListSerializer(Song.serializer())) { AutoPlayBridge.related(id) { json, why -> it(json, why) } }
+
+    class Found(val hits: List<SearchHit>, val next: String?)
+    private suspend fun search(ask: (SearchBridge.SearchCallback) -> Unit): Found = suspendCancellableCoroutine { wait ->
+        ask { json, next, message -> if (wait.isActive) { if (json != null) wait.resume(Found(Files.json.decodeFromString(ListSerializer(SearchHit.serializer()), json), next)) else wait.resumeWithException(YouTubeError(message ?: "no answer")) } }
+    }
+    suspend fun search(words: String, scope: String) = search { SearchBridge.search(words, scope, it) }
+    suspend fun moreSearch(token: String, scope: String) = search { SearchBridge.searchContinuation(token, scope, it) }
+    suspend fun typed(words: String) = search { SearchBridge.searchTypeahead(words, it) }
+
+    suspend fun suggestions(words: String): List<String> = runCatching { json(ListSerializer(kotlinx.serialization.serializer<String>())) { com.music.bitchord.data.innertube.SuggestionsBridge.suggest(words) { json, why -> it(json, why) } } }.getOrDefault(emptyList())
+    suspend fun addons(words: String): List<SearchHit> = json(ListSerializer(SearchHit.serializer())) { com.music.bitchord.data.sources.SourceBridge.searchAddons(words) { json, why -> it(json, why) } }
 
     private fun tell() = changed.toList().forEach { it() }
     fun libraryChanged() = tell()

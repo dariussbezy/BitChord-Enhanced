@@ -57,6 +57,7 @@ open class App : Application() {
             }
         }
         SystemPlayer.start(this)
+        com.bitchord.app.ui.pages.LibraryModel.start()
         Auth.start()
     }
 

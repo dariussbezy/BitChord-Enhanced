@@ -21,6 +21,22 @@ import com.bitchord.app.ui.root.Root
 import com.bitchord.nativecore.PlaybackState
 import com.music.bitchord.data.lyrics.LyricLineDto
 import com.music.bitchord.data.lyrics.LyricWordDto
+import com.bitchord.app.ui.pages.HomeModel
+import com.bitchord.app.ui.pages.LibraryModel
+import com.bitchord.app.ui.pages.Moods
+import com.bitchord.app.ui.pages.Pick
+import com.bitchord.app.ui.pages.PickKind
+import com.bitchord.app.ui.pages.TopPicks
+import com.music.bitchord.data.model.BrowseType
+import com.music.bitchord.data.model.DetailPage
+import com.music.bitchord.data.model.HomeChip
+import com.music.bitchord.data.model.HomeShelf
+import com.music.bitchord.data.model.MoodGenre
+import com.music.bitchord.data.model.MoodGenreSection
+import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.model.Song
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -101,6 +117,49 @@ class Screens {
         rule.onNodeWithContentDescription("Lyrics").performClick(); after(1800); Thread.sleep(300); after(400); shoot("player2")
         rule.onNodeWithContentDescription("Up Next").performClick(); after(1500); Thread.sleep(500); after(300); shoot("player3")
         rule.onNodeWithContentDescription("More").performClick(); after(900); shoot("player4")
+    }
+
+    private fun item(n: Int, title: String, by: String, list: String? = null, video: Boolean = false) = ShelfItem(title, by, "$covers/${n % 6}.jpg", if (list == null) "v$n$title" else null, list, isVideo = video)
+    private fun shelves() = listOf(
+        HomeShelf("Mixed for you", (0..5).map { item(it, listOf("My Supermix", "Discover Mix", "Night Drive", "Focus Mix", "Replay Mix", "Energy Mix")[it], "Lena Vale, Oren Park, Mira Sol and more", "VLRDTMAK$it") }),
+        HomeShelf("Listen again", (0..11).map { item(it, listOf("Neon Harbour", "Slow Morning", "Violet Hour", "Paper Trains", "Golden Static", "Low Tide")[it % 6], "Lena Vale & The Tides") }, layout = "LIST"),
+        HomeShelf("Albums for you", (0..5).map { item(it + 2, listOf("Undertow", "Glass Rooms", "Afterglow", "Parallel", "Halcyon", "Atlas")[it], "Album • Mira Sol", "MPREb$it") }, "Because you listen to Mira Sol"),
+        HomeShelf("Music videos for you", (0..3).map { item(it + 1, "Live at the Harbour $it", "Oren Park • 2M views", video = true) }, layout = "VIDEO"),
+    )
+    private fun page(type: BrowseType) = DetailPage(if (type == BrowseType.ARTIST) "UCx" else "MPREbx", if (type == BrowseType.ARTIST) "Lena Vale" else "Undertow", if (type == BrowseType.ARTIST) "" else "Album • Lena Vale • 2026", "$covers/2.jpg",
+        (0..11).map { Song("s$it", listOf("Neon Harbour", "Slow Morning", "Violet Hour", "Paper Trains", "Golden Static", "Low Tide")[it % 6], "Lena Vale", "$covers/${it % 6}.jpg", "3:${10 + it}", isExplicit = it == 2) }, type,
+        if (type == BrowseType.ARTIST) shelves().drop(2).map { it.copy(subtitle = "") } else emptyList(), if (type == BrowseType.ARTIST) "Lena Vale writes songs about water, neon and the people between them. ".repeat(6) else null, "1.2M", "4.8M")
+
+    @Test fun pages() {
+        assumeTrue(folder.isNotEmpty())
+        Prefs.put("onboarding_done", true); Prefs.put("listen_together_nickname", "Darius")
+        put(Player, "queue", songs); put(Player, "current", songs[0]); put(Player, "state", PlaybackState.PLAYING); put(Player, "duration", 221.0)
+        show { Root() }
+        after(300); Thread.sleep(2500); after(300)
+        put(HomeModel, "shelves", shelves()); put(HomeModel, "chips", listOf("Energy", "Relax", "Workout", "Focus", "Commute").map { HomeChip(it, it) })
+        put(TopPicks, "picks", listOf(Pick(PickKind.Release, "Glass Rooms", "Single • 2026", "$covers/3.jpg", "MPREb1", artist = "Oren Park"), Pick(PickKind.Personal, art = "$covers/0.jpg", browseId = "VL1"), Pick(PickKind.Mood, mood = com.bitchord.app.ui.pages.Mood.Relax),
+            Pick(PickKind.Similar, "Mira Sol", art = "$covers/4.jpg", artist = "Mira Sol", more = listOf("$covers/1.jpg", "$covers/5.jpg"))))
+        put(Moods, "sections", listOf(MoodGenreSection("Moods & moments", listOf("Chill", "Commute", "Energy", "Feel good", "Focus", "Party").mapIndexed { i, it -> MoodGenre(it, "x", it, "$covers/${i % 6}.jpg") })))
+        put(LibraryModel, "history", songs); put(LibraryModel, "shelves", shelves())
+        fun settle(name: String) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(700); Thread.sleep(1200); after(700); Thread.sleep(300); after(500); shoot(name) }
+        settle("home1")
+        rule.onRoot().performTouchInput { swipeUp(durationMillis = 400) }; settle("home2")
+        rule.onRoot().performTouchInput { swipeUp(durationMillis = 400) }; settle("home3")
+        Navigation.choose(com.bitchord.app.ui.root.Tab.Explore); settle("explore")
+        Navigation.choose(com.bitchord.app.ui.root.Tab.Library); settle("library")
+        Navigation.choose(com.bitchord.app.ui.root.Tab.Search); settle("search")
+    }
+
+    @Test fun details() {
+        assumeTrue(folder.isNotEmpty())
+        Prefs.put("onboarding_done", true)
+        put(Player, "queue", songs); put(Player, "current", songs[0]); put(Player, "state", PlaybackState.PLAYING); put(Player, "duration", 221.0)
+        com.bitchord.app.ui.pages.DetailModel.sample = { id -> page(if (id.startsWith("UC")) BrowseType.ARTIST else BrowseType.ALBUM) }
+        show { Root() }
+        fun settle(name: String) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(900); Thread.sleep(1500); after(900); Thread.sleep(300); after(500); shoot(name) }
+        after(300); com.bitchord.app.ui.root.Pages.browse("MPREbx", "Undertow"); settle("album")
+        com.bitchord.app.ui.root.Pages.browse("UCx", "Lena Vale"); settle("artist1")
+        rule.onRoot().performTouchInput { swipeUp(durationMillis = 400) }; settle("artist2")
     }
 
     @Test fun welcome() {

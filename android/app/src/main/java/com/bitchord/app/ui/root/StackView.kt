@@ -151,12 +151,15 @@ fun ListPage(
 ) {
     val room = systemTop()
     val stack = LocalStack.current
+    val row = large && LocalBack.current == null
     LaunchedEffect(stack?.again) { if ((stack?.again ?: 0) > 0) list.animateScrollToItem(0) }
-    val gone by remember(list, titleShown) { derivedStateOf { titleShown?.invoke() ?: (list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > if (large) 90 else 8) } }
+    val gone by remember(list, titleShown) { derivedStateOf { titleShown?.invoke() ?: (list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > if (row) 100 else if (large) 90 else 8) } }
     GlassStage(modifier.fillMaxSize().background(colors.background), page = {
         background?.invoke(this)
-        LazyColumn(Modifier.fillMaxSize().nestedScroll(Bars.watch), list, PaddingValues(top = top ?: (room + if (bar) 56.dp else 8.dp), bottom = foot + 16.dp), verticalArrangement = Arrangement.spacedBy(spacing)) {
-            if (large) item("title") { Text(title, Type.largeTitle.bold, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp), lines = 1, shrink = 0.6f) }
+        LazyColumn(Modifier.fillMaxSize().nestedScroll(Bars.watch), list, PaddingValues(top = top ?: (room + if (row) 4.dp else if (bar) 56.dp else 8.dp), bottom = foot + 16.dp), verticalArrangement = Arrangement.spacedBy(spacing)) {
+            // A tab's own title stands in the row of the buttons; a page's stands under it.
+            if (row) item("title") { Box(Modifier.padding(start = 20.dp, end = 76.dp).height(52.dp), contentAlignment = Alignment.CenterStart) { Text(title, Type.largeTitle.bold, lines = 1, shrink = 0.5f) } }
+            else if (large) item("title") { Text(title, Type.largeTitle.bold, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp), lines = 1, shrink = 0.6f) }
             content()
         }
     }) {

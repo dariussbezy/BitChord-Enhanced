@@ -63,6 +63,9 @@ object Downloads {
     /** What is on its way, in the order it was asked for. */
     val jobs = mutableStateMapOf<String, Pair<QueueEntry, State>>()
     var order by mutableStateOf<List<String>>(emptyList()); private set
+    /** The songs, the newest first. */
+    val entries: List<QueueEntry> get() = saved.values.sortedByDescending { it.at }.map { it.entry }
+    val waiting: List<Pair<QueueEntry, State>> get() = order.mapNotNull(jobs::get)
     private val running = HashMap<String, Job>()
     private val turns = Semaphore(2)
     private val folder: File by lazy { File(App.instance.filesDir, "downloads").apply { mkdirs() } }

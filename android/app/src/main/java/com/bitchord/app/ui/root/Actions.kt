@@ -125,6 +125,10 @@ object Actions {
 
     fun pinned(id: String) = id in Prefs.string("pinned_playlists").split(',')
 
+    fun pin(id: String) {
+        if (!pinned(id) && Prefs.string("pinned_playlists").split(',').count { it.isNotEmpty() } >= 5) Alerts.show(tr("Only 5 playlists can be pinned")) else { AppSettings.togglePinnedPlaylist(id); YouTube.libraryChanged() }
+    }
+
     fun card(item: ShelfItem): List<MenuBlock> {
         val id = item.browseId
         if (!item.videoId.isNullOrEmpty()) return song(entry(item))
@@ -142,9 +146,7 @@ object Actions {
                 MenuRow(tr("Play Next"), "text.line.first.and.arrowtriangle.forward") { play(id, title, false, next = true) }, MenuRow(tr("Add to Queue"), "text.badge.plus") { play(id, title, false, later = true) },
             )),
             MenuBlock(listOfNotNull(
-                if (isPlaylist(id)) MenuRow(tr(if (pinned(id)) "Unpin" else "Pin"), if (pinned(id)) "pin.slash" else "pin") {
-                    if (!pinned(id) && Prefs.string("pinned_playlists").split(',').count { it.isNotEmpty() } >= 5) Alerts.show(tr("Only 5 playlists can be pinned")) else { AppSettings.togglePinnedPlaylist(id); YouTube.libraryChanged() }
-                } else null,
+                if (isPlaylist(id)) MenuRow(tr(if (pinned(id)) "Unpin" else "Pin"), if (pinned(id)) "pin.slash" else "pin") { pin(id) } else null,
                 if (Auth.signedIn && isPlaylist(id) && owned) MenuRow(tr("Rename Playlist…"), "pencil") { PlaylistSheets.rename(id, title) } else null,
                 if (Auth.signedIn && (id.startsWith("VL") || isAlbum(id))) MenuRow(tr("Save to Library"), "plus.app") { Player.scope.launch { YouTube.saveToLibrary(id, true)?.let(Toast::failure) ?: Toast.show(tr("Saved to your library")) } } else null,
                 if (Auth.signedIn) MenuRow(tr("Add to Playlist…"), "music.note.list") { Player.scope.launch {
