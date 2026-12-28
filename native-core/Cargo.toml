@@ -104,12 +104,13 @@ objc2-core-audio = { version = "0.3.2", default-features = false, features = ["A
 objc2-core-audio-types = { version = "0.3.2", default-features = false, features = ["CoreAudioBaseTypes"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString"] }
 
-# Android has no TLS library of its own for native code. The app plays with
-# ExoPlayer there and hands this crate files, so only the fallback changes.
+# Android has no TLS library of its own for native code. A stream from YouTube
+# reaches this crate as a file the app is writing, so this serves the others.
 [target.'cfg(target_os = "android")'.dependencies]
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip", "socks-proxy"] }
 libc = "0.2"
 jni = { version = "0.22", default-features = false }
+ndk-context = "0.1"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 ureq = { version = "3", default-features = false, features = ["native-tls", "gzip", "socks-proxy"] }

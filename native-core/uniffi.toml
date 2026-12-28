@@ -1,0 +1,5 @@
+[bindings.kotlin]
+package_name = "com.bitchord.nativecore"
+cdylib_name = "native_core"
+android = true
+generate_immutable_records = false

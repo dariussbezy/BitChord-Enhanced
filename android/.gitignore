@@ -1,0 +1,8 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+keystore.properties
+*.jks
+# Made by scripts/build-android-core.sh
+app/src/main/jniLibs/*/libnative_core.so

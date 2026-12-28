@@ -31,7 +31,7 @@ for abi in "${@:-arm64-v8a}"; do
   # Android 15 may have pages of 16 KB, and a library laid out for 4 KB does not load there.
   (cd "$root/native-core" && CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
     cargo rustc --release --lib --crate-type cdylib --target "$triple" -- -C link-arg=-Wl,-z,max-page-size=16384)
-  out="$root/AndroidApp/app/src/main/jniLibs/$abi"
+  out="$root/android/app/src/main/jniLibs/$abi"
   mkdir -p "$out"
   cp "$target_dir/$triple/release/libnative_core.so" "$out/"
   ls -l "$out/libnative_core.so"
