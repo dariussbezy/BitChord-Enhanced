@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import android.content.res.Configuration
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
+import com.bitchord.app.data.AppIcon
 import com.bitchord.app.player.FloatingLyrics
 import com.bitchord.app.ui.player.LyricsWindow
 import com.bitchord.app.ui.player.LyricsWindowFace
@@ -18,7 +19,8 @@ import com.bitchord.app.player.Player
 import com.bitchord.app.ui.root.Navigation
 import com.bitchord.app.ui.root.Root
 
-class MainActivity : ComponentActivity() {
+/** The app's one window. Its icon on the home screen, `MainActivity` and the ones beside it, only leads here. */
+class Screen : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.auto(0, 0), SystemBarStyle.auto(0, 0))
         super.onCreate(savedInstanceState)
@@ -42,7 +44,7 @@ class MainActivity : ComponentActivity() {
     private fun arrangeWindow() = LyricsWindow.arrange(this)
 
     override fun onStart() { super.onStart(); Player.away = false }
-    override fun onStop() { super.onStop(); Player.away = true; Player.saveNow() }
+    override fun onStop() { super.onStop(); Player.away = true; Player.saveNow(); AppIcon.settle(this) }
 
     private fun opened(intent: Intent?) {
         if (intent?.action == OPEN_PLAYER) Navigation.openPlayer()

@@ -13,7 +13,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.bitchord.app.App
-import com.bitchord.app.MainActivity
+import com.bitchord.app.Screen
 import com.bitchord.app.R
 import com.bitchord.app.player.Log
 import com.bitchord.app.player.Lyrics
@@ -242,7 +242,7 @@ class DownloadService : Service() {
         val now = Downloads.jobs.values.firstOrNull { it.second is Downloads.State.Running }?.first
         return Notification.Builder(this, "downloads").setSmallIcon(R.drawable.media3_notification_small_icon).setContentTitle(now?.title ?: tr("Downloads")).setContentText(now?.artist)
             .setProgress(100, percent, percent == 0).setOngoing(true).setOnlyAlertOnce(true)
-            .setContentIntent(PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
+            .setContentIntent(PendingIntent.getActivity(this, 2, Intent(this, Screen::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
     }
 
     override fun onTimeout(startId: Int, type: Int) = stopSelf()

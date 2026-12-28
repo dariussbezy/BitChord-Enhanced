@@ -79,7 +79,7 @@ fun SourcesPage() = SettingsForm(tr("Sources")) {
     val all = SourceList.all; Prefs.epoch
     if (all == null && SourceList.error) Section { RowBase(tr("Sources could not be read."), symbol = "exclamationmark.triangle", tint = colors.orange); ButtonRow(tr("Try Again")) { Player.scope.launch { SourceList.load() } } }
     Section(footer = tr("Tried from top to bottom.")) {
-        if (all == null) Row(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) { Spinner(18.dp); Text(tr("Loading sources…"), Type.body, colors.secondary) }
+        if (all == null && !SourceList.error) Row(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) { Spinner(18.dp); Text(tr("Loading sources…"), Type.body, colors.secondary) }
         val addons = all.orEmpty().filter { it.kind == "ADDON" }
         for (one in all.orEmpty()) {
             val seen = SourceList.health[one.id]

@@ -186,6 +186,8 @@ private fun rowsOf(page: SettingsPage, query: String): List<RowList.Group> = Row
             switch("keep_screen_on", "Keep Screen Awake", "While the player is open", false, "sleep", "display")
         }
         SettingsPage.Appearance -> {
+            group(tr("App Icon"), tr("The home screen shows the new icon once you leave BitChord."))
+            row("App Icon", "alternate icon", "home screen", "monochrome", "glass") { IconRow() }
             group()
             choice("theme_mode", "Appearance", listOf("system" to "System", "light" to "Light", "dark" to "Dark"), "dark", "theme", "dark mode") { Appearance.epoch++ }
             group(tr("Effects"))

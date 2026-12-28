@@ -229,7 +229,7 @@ object Shares {
         var problem by mutableStateOf<String?>(null); internal set
         var albums by mutableStateOf<List<Album>>(emptyList()); internal set
         val count get() = albums.sumOf { it.songs.size }
-        val label get() = when (state) { State.Loading -> tr("Scanning…"); State.Empty -> tr("No audio files"); State.Loaded -> if (count == 1) tr("1 track") else tr("%@ tracks", count); State.Failed -> tr("Not reachable") }
+        val label get() = when (state) { State.Loading -> tr("Scanning…"); State.Empty -> tr("No audio files"); State.Loaded -> if (count == 1) tr("1 track") else tr("%lld tracks", count); State.Failed -> tr("Not reachable") }
         internal val client = ShareClient(kept.address, kept.user, Secrets.get("smb_password_${kept.id}").orEmpty(), kept.domain)
         internal var job: Job? = null
     }

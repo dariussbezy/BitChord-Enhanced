@@ -94,7 +94,7 @@ object WebDav {
                 401 -> return@withContext tr("The server did not accept the WebDAV username and password.")
                 403 -> return@withContext tr("The server refused the upload.")
                 507 -> return@withContext tr("The WebDAV share is out of storage.")
-                else -> return@withContext tr("The WebDAV server refused the upload (%@).", code)
+                else -> return@withContext tr("The WebDAV server refused the upload (%lld).", code)
             }
         }
         tr("Could not find an unused name for this upload.")

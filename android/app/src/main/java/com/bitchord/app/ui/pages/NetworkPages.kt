@@ -73,7 +73,7 @@ private fun AlbumLine(name: String, cover: String?, detail: String) = Row(Modifi
     Cover(cover, 34.dp, radius = 5.dp)
     Column { Text(name, Type.subheadline.semibold, lines = 1); Text(detail, Type.caption, colors.secondary, lines = 1) }
 }
-private fun tracks(count: Int) = if (count == 1) tr("1 track") else tr("%@ tracks", count)
+private fun tracks(count: Int) = if (count == 1) tr("1 track") else tr("%lld tracks", count)
 
 // ---- SMB --------------------------------------------------------------------
 
@@ -188,7 +188,7 @@ fun WebDavPage() {
             WebDav.State.Loaded -> {
                 item("head") { Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 14.dp)) { Text(WebDav.subtitle, Type.subheadline, colors.secondary, lines = 1); Text((if (WebDav.albums.size == 1) tr("1 album") else tr("%@ albums", WebDav.albums.size)) + " · " + tracks(WebDav.count), Type.caption, colors.tertiary) } }
                 if (twice.isNotEmpty()) item("twice") {
-                    Section(tr("Sync Conflicts"), modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) { RowBase(if (twice.size == 1) tr("1 track in two places") else tr("%@ tracks in two places", twice.size), tr("Same song in Downloads and on this share. Choose which copy wins."), "exclamationmark.triangle", colors.orange, onTap = { Sheets.show { TwiceSheet(twice) } }) { SymbolIcon("chevron.forward", 12.dp, tint = colors.tertiary) } }
+                    Section(tr("Sync Conflicts"), modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) { RowBase(if (twice.size == 1) tr("1 track in two places") else tr("%lld tracks in two places", twice.size), tr("Same song in Downloads and on this share. Choose which copy wins."), "exclamationmark.triangle", colors.orange, onTap = { Sheets.show { TwiceSheet(twice) } }) { SymbolIcon("chevron.forward", 12.dp, tint = colors.tertiary) } }
                 }
                 item("play") { PlayButtons(all, "WebDAV", "webdav") }
                 var at = 0
@@ -213,7 +213,7 @@ private fun TwiceSheet(all: List<WebDav.Twice>) {
             RowBase(tr("On this device")) { Text(Downloads.saved[one.here.id]?.path?.let { android.text.format.Formatter.formatShortFileSize(App.instance, java.io.File(it).length()) }.orEmpty(), Type.body, colors.secondary) }
             RowBase(tr("On the share")) { Text(one.there.albumName ?: one.there.artist, Type.body, colors.secondary, lines = 1) }
         }
-        if (all.size - at > 1) Section { ToggleRow(tr("Apply to all %@ conflicts", all.size - at), every) { every = it } }
+        if (all.size - at > 1) Section { ToggleRow(tr("Apply to all %lld conflicts", all.size - at), every) { every = it } }
         Section { ButtonRow(tr("Keep Both")) { on(every) }; ButtonRow(tr("Keep Remote — Delete Local Copy"), colors.red) { Downloads.delete((if (every) all.drop(at) else listOf(one)).map { it.here.id }); on(every) } }
     }
 }

@@ -187,6 +187,20 @@ class Screens {
         for ((name, open) in listOf<Pair<String, () -> Unit>>("s_source" to PlayerSheets::lyricsSource, "s_timing" to PlayerSheets::lyricsTiming, "s_speed" to PlayerSheets::speedPitch, "s_karaoke" to PlayerSheets::karaoke, "s_mix" to PlayerSheets::mix, "s_share" to { PlayerSheets.shareLyrics(LyricPage(Lyrics.lines).rows.subList(1, 4)) })) { open(); settle(name); Sheets.closeAll(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(1200) }
     }
 
+    @Test fun network() {
+        assumeTrue(folder.isNotEmpty())
+        playing(); show { Root() }
+        fun settle(name: String) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(900); Thread.sleep(700); after(900); shoot(name) }
+        Navigation.settings = true; settle("n_start")
+        if (System.getProperty("smb").orEmpty().isNotEmpty()) kotlinx.coroutines.runBlocking { com.bitchord.app.data.Shares.add(com.bitchord.app.data.ShareAddress("127.0.0.1", 4450, "music", "Music"), "", "", null, null) }
+        for ((name, page) in listOf<Pair<String, @Composable () -> Unit>>(
+            "n_appearance" to { com.bitchord.app.ui.settings.SettingsPageView(com.bitchord.app.ui.settings.SettingsPage.Appearance) }, "n_playing" to { com.bitchord.app.ui.settings.SettingsPageView(com.bitchord.app.ui.settings.SettingsPage.NowPlaying) },
+            "n_accounts" to { com.bitchord.app.ui.settings.SettingsPageView(com.bitchord.app.ui.settings.SettingsPage.Account) }, "n_discord" to { com.bitchord.app.ui.settings.DiscordPage() }, "n_resonance" to { com.bitchord.app.ui.settings.ResonancePage() },
+            "n_sources" to { com.bitchord.app.ui.settings.SourcesPage() }, "n_shares" to { com.bitchord.app.ui.pages.SharesPage() }, "n_webdav" to { com.bitchord.app.ui.pages.WebDavPage() })) { Navigation.settingsStack.push(page); settle(name) }
+        for ((name, open) in listOf<Pair<String, () -> Unit>>("n_signin" to com.bitchord.app.ui.pages.ShareSignIn::show, "n_dav" to { Sheets.show { com.bitchord.app.ui.pages.WebDavSheet() } }, "n_output" to PlayerSheets::output)) { open(); settle(name); Sheets.closeAll(); after(900) }
+        Navigation.settings = false; after(900); Navigation.choose(com.bitchord.app.ui.root.Tab.Library); settle("n_library")
+    }
+
     @Test fun recap() {
         val by = listOf("Lena Vale", "Orla Finch", "Lena Vale", "Mira Sol", "Orla Finch", "Lena Vale", "Mira Sol", "Kite Theory", "Kite Theory")
         com.bitchord.app.ui.pages.RecapStory.sample = by.mapIndexed { i, name -> song(i, listOf("Neon Harbour", "Slow Morning", "Violet Hour", "Paper Trains", "Golden Static", "Low Tide", "Undertow", "Night Bus", "Cold Water")[i], name) }

@@ -58,6 +58,7 @@ open class App : Application() {
         }
         com.bitchord.app.player.MovingCovers.start()
         com.bitchord.app.player.MusicVideo.start()
+        com.bitchord.app.player.Discord.start()
         SystemPlayer.start(this)
         com.bitchord.app.ui.pages.LibraryModel.start()
         com.bitchord.app.player.Party.install()

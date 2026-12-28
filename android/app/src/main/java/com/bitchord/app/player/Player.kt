@@ -31,6 +31,7 @@ import com.music.bitchord.data.innertube.PlaybackTrackerBridge
 import com.music.bitchord.data.innertube.PlayerBridge
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.playback.OriginalVersion
+import com.music.bitchord.data.scrobbling.ResonanceManager
 import com.music.bitchord.data.scrobbling.ScrobbleBridge
 import com.music.bitchord.data.settings.PlatformSettings
 import com.music.bitchord.playback.QueueBuilderBridge
@@ -126,6 +127,7 @@ object Player {
     private var waitingForNetwork: Pair<String, Double>? = null
     private var pathChanges = 0
     private var scrobbled = false
+    private var resonated = false
     private var mixUntil = 0L
     private var lastSkip = 0L
     internal var nextJob: Job? = null
@@ -481,7 +483,7 @@ object Player {
     }
 
     private fun began(entry: QueueEntry) {
-        scrobbled = false
+        scrobbled = false; resonated = false
         historyId?.let { QueueBuilderBridge.rememberPlayed(it); PlaybackTrackerBridge.onPlaying(it) }
         ScrobbleBridge.nowPlaying(entry.artist, entry.title, entry.albumName, duration.toInt(), 0)
     }
@@ -876,7 +878,7 @@ object Player {
         duration = entry.durationSeconds
         lastError = null
         state = PlaybackState.BUFFERING
-        scrobbled = false
+        scrobbled = false; resonated = false
         announced = null
         songChanged(entry)
         save()
@@ -905,7 +907,7 @@ object Player {
 
     internal fun receiverFinishedTrack() {
         if (historyId != null) PlaybackTrackerBridge.onPlaybackFinished(duration.toLong())
-        current?.let { if (!scrobbled) { scrobbled = true; ScrobbleBridge.scrobble(it.artist, it.title, it.albumName, duration.toInt()) } }
+        current?.let { if (!resonated) { resonated = true; ScrobbleBridge.scrobbleResonance(it.artist, it.title, it.albumName, duration.toInt()) }; if (!scrobbled) { scrobbled = true; ScrobbleBridge.scrobble(it.artist, it.title, it.albumName, duration.toInt()) } }
         historyId = null
         when {
             sleepAfterTrack -> sleepAfterTrack = false
@@ -1004,6 +1006,7 @@ object Player {
         if (historyId != null) PlaybackTrackerBridge.onPlaybackFinished(position.toLong())
         if (sleepAfterTrack) { sleepAfterTrack = false; pause(PauseCause.SleepTimer); runCatching { engine?.holdTrackEnd(false) }; return }
         val song = current
+        if (song != null && !resonated) { resonated = true; ScrobbleBridge.scrobbleResonance(song.artist, song.title, song.albumName, duration.toInt()) }
         if (song != null && !scrobbled) { scrobbled = true; ScrobbleBridge.scrobble(song.artist, song.title, song.albumName, duration.toInt()) }
         when (repeat) {
             RepeatMode.One -> load(playingIndex, fill = false, reuse = repeatable())
@@ -1085,6 +1088,8 @@ object Player {
     }
 
     private fun scrobble(song: QueueEntry) {
+        // Resonance counts a song at a share of its own.
+        if (!resonated && duration > 0 && position * 1000 >= ResonanceManager.thresholdMs((duration * 1000).toLong(), PlatformSettings.getInt("resonance_threshold_percent", 45))) { resonated = true; ScrobbleBridge.scrobbleResonance(song.artist, song.title, song.albumName, duration.toInt()) }
         if (scrobbled || duration <= 0) return
         val least = PlatformSettings.getInt("scrobble_min_duration", 30).toDouble()
         val after = (duration * PlatformSettings.getFloat("scrobble_delay_percent", 0.5f)).coerceAtLeast(least)

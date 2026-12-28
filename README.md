@@ -45,7 +45,8 @@ BitChord does a lot, but its screens were crowded. This version starts clean, wi
 - The same screens, animations and settings as on the iPhone, with the same engine for playback and Automix.
 - Words light one by one where a source has their times. The phone does not work them out itself, as the iPhone does.
 - Lyrics float over other apps in a small window.
-- Not there yet: music videos, moving covers, casting, Dolby Atmos, network drives, Discord and Resonance.
+- Dolby Atmos plays through the phone's own decoder; where a phone has none, the song plays in stereo from another source. Casting reaches Google Cast devices, not AirPlay ones.
+- A folder of music on a computer or a NAS plays over SMB or WebDAV.
 - It installs beside the original BitChord, not over it.
 
 On the iPhone everything the original has is still here: Karaoke, Listen Together, music videos, translation, casting, downloads, lossless sources, the equalizer and more.

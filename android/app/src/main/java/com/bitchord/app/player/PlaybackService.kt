@@ -25,7 +25,7 @@ import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
-import com.bitchord.app.MainActivity
+import com.bitchord.app.Screen
 import com.bitchord.app.data.FeaturePlace
 import com.bitchord.app.ui.kit.tr
 import com.bitchord.nativecore.PlaybackState
@@ -124,7 +124,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         shown = Shown()
         awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bitchord:playing").apply { setReferenceCounted(false) }
-        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java).setAction(MainActivity.OPEN_PLAYER).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        val open = PendingIntent.getActivity(this, 1, Intent(this, Screen::class.java).setAction(Screen.OPEN_PLAYER).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, shown).setSessionActivity(open).setMediaButtonPreferences(buttons()).setCallback(object : MediaSession.Callback {
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =

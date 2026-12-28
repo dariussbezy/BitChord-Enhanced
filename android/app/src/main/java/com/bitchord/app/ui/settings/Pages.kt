@@ -4,7 +4,9 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -30,12 +33,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.bitchord.app.App
+import com.bitchord.app.data.AppIcon
 import com.bitchord.app.data.Auth
 import com.bitchord.app.data.Files
 import com.bitchord.app.data.Haptic
@@ -289,8 +295,10 @@ fun AccountsPage() = SettingsForm(tr("Accounts")) {
     }
     val fm = !Secrets.get("lastfm_session").isNullOrEmpty(); val brainz = !Secrets.get("listenbrainz_token").isNullOrEmpty()
     Section(tr("Share What You Play")) {
+        LinkRow("Discord", tr(if (Secrets.get("discord_token").isNullOrEmpty()) "Not Connected" else if (Prefs.bool("discord_rpc_enabled", true)) "On" else "Off")) { open { DiscordPage() } }
         LinkRow("Last.fm", tr(if (!fm) "Not Connected" else if (Prefs.bool("lastfm_enabled")) "On" else "Off")) { open { LastFmPage() } }
         LinkRow("ListenBrainz", tr(if (!brainz) "Not Connected" else if (Prefs.bool("listenbrainz_enabled")) "On" else "Off")) { open { BrainzPage() } }
+        LinkRow("Resonance", tr(if (Secrets.get("resonance_api_key").isNullOrEmpty()) "Not Connected" else if (Prefs.bool("resonance_enabled")) "On" else "Off")) { open { ResonancePage() } }
         if (fm || brainz) LinkRow(tr("Scrobbling Rules")) { open { RulesPage() } }
     }
 }
@@ -318,6 +326,19 @@ private fun LastFmPage() = SettingsForm("Last.fm") {
             for (attempt in 0 until 24) { delay(5_000); val ok = kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { wait -> ScrobbleBridge.lastFmComplete(parts[1]) { ok, _ -> if (wait.isActive) wait.resumeWith(Result.success(ok)) } }; if (ok) { connected = true; AppSettings.setLastFmEnabled(true); break } }
             waiting = false
         }
+    }
+}
+
+/** The four icons, the chosen one in a frame. */
+@Composable
+fun IconRow() = Row(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+    Prefs.epoch; val now = AppIcon.chosen
+    for (one in AppIcon.entries) Column(Modifier.weight(1f).tap { Haptics.play(Haptic.Select); AppIcon.chosen = one }, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+        Box(Modifier.then(if (one == now) Modifier.border(2.dp, colors.accent, rounded(17.5.dp)) else Modifier).padding(4.dp).size(60.dp).clip(rounded(13.5.dp)).border(0.5.dp, colors.label.copy(alpha = 0.12f), rounded(13.5.dp))) {
+            // The outer sixth is what a home screen cuts away.
+            for (layer in listOf(one.back, one.mark)) Image(painterResource(layer), null, Modifier.requiredSize(90.dp).align(Alignment.Center))
+        }
+        Text(tr(one.word), if (one == now) Type.footnote.semibold else Type.footnote, if (one == now) colors.label else colors.secondary, lines = 1)
     }
 }
 
