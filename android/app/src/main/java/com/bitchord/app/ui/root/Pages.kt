@@ -105,6 +105,6 @@ object PlaylistSheets {
 }
 
 object SongSheets {
-    fun info(entry: QueueEntry) = Unit
-    fun log(entry: QueueEntry) = Unit
+    fun info(entry: QueueEntry) = com.bitchord.app.ui.pages.SongInfo.show(entry)
+    fun log(entry: QueueEntry) = com.bitchord.app.ui.pages.SongInfo.log(entry)
 }

@@ -158,7 +158,7 @@ private fun greeting(): String {
 
 @Composable
 fun HomePage() {
-    LaunchedEffect(Auth.sessionEpoch) { HomeModel.load() }
+    LaunchedEffect(Auth.sessionEpoch) { HomeModel.load(); com.bitchord.app.ui.settings.Updates.look() }
     ListPage(greeting(), trailing = { AccountButton() }, spacing = 32.dp) {
         val model = HomeModel
         if (model.chips.isNotEmpty()) item("chips") { Chips(model.chips, model.chip) { model.choose(it) } }
@@ -168,7 +168,7 @@ fun HomePage() {
             if (model.chipError != null) item("chip-error") { EmptyState("bch-music-note", tr("Couldn't load"), model.chipError!!, button = tr("Retry")) { model.choose(null); model.choose(chosen) } }
             else if (shelves == null) items(3) { SkeletonShelf() } else shelves(shelves, first = false)
         } else {
-            if (com.bitchord.app.ui.settings.Updates.offered) item("updates") { com.bitchord.app.ui.settings.UpdateCard(Modifier.padding(horizontal = 24.dp)) }
+            if (com.bitchord.app.ui.settings.Updates.offered != null) item("updates") { com.bitchord.app.ui.settings.UpdateCard(Modifier.padding(horizontal = 24.dp)) }
             if (!Auth.signedIn) item("sign-in") { SignInCard(Modifier.padding(horizontal = 24.dp)) }
             val shelves = model.shelves
             if (shelves == null) {

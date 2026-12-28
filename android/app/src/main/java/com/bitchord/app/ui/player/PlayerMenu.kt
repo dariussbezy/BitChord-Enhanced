@@ -147,4 +147,4 @@ fun MoreButton(tools: PlayerTools) = MenuButton(tools::menu, Modifier.size(34.dp
     SymbolIcon("ellipsis", 15.dp, tint = Color.White)
 }
 
-object PartySheets { fun open() = Unit }
+object PartySheets { fun open() = com.bitchord.app.ui.settings.PartyScreen.open() }

@@ -6,6 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import android.content.res.Configuration
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import com.bitchord.app.player.FloatingLyrics
+import com.bitchord.app.ui.player.LyricsWindow
+import com.bitchord.app.ui.player.LyricsWindowFace
 import com.bitchord.app.player.Player
 import com.bitchord.app.ui.root.Navigation
 import com.bitchord.app.ui.root.Root
@@ -15,7 +21,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.auto(0, 0), SystemBarStyle.auto(0, 0))
         super.onCreate(savedInstanceState)
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-        setContent { Root() }
+        setContent {
+            if (LyricsWindow.open) LyricsWindowFace() else Root()
+            val wanted = FloatingLyrics.on && Player.isPlaying
+            LaunchedEffect(wanted) { LyricsWindow.arrange(this@MainActivity) }
+        }
         opened(intent)
     }
 
@@ -23,6 +33,9 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         opened(intent)
     }
+
+    override fun onUserLeaveHint() { super.onUserLeaveHint(); LyricsWindow.leaving(this) }
+    override fun onPictureInPictureModeChanged(open: Boolean, config: Configuration) { super.onPictureInPictureModeChanged(open, config); LyricsWindow.changed(open, closed = !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
 
     override fun onStart() { super.onStart(); Player.away = false }
     override fun onStop() { super.onStop(); Player.away = true; Player.saveNow() }

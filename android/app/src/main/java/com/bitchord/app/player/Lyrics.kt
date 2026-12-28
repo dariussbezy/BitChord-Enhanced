@@ -221,6 +221,9 @@ object Lyrics {
 
 /** How much earlier or later the words come, for this phone and for each headset. */
 object LyricsTiming {
+    const val MIN = LyricsOffset.MIN_MS
+    const val MAX = LyricsOffset.MAX_MS
+    const val STEP = LyricsOffset.STEP_MS
     private const val KEY = "lyrics_offset_ms"
     private var epoch by mutableIntStateOf(0)
     private val place: String get() = if (Route.bluetooth) "$KEY:${Route.key}" else KEY
@@ -470,6 +473,7 @@ object LyricWriting {
 
 /** The line being sung, over other apps. */
 object FloatingLyrics {
-    var on by mutableStateOf(false); private set
-    fun toggle() { on = !on }
+    var on by mutableStateOf(Prefs.bool("lyrics_window")); private set
+    fun toggle() { on = !on; Prefs.put("lyrics_window", on) }
+    fun close() { if (on) toggle() }
 }

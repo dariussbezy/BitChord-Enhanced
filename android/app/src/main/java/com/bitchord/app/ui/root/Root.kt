@@ -38,7 +38,7 @@ import com.bitchord.app.ui.welcome.Welcome
 /** How the app looks, as chosen in Settings; read again when something there changes. */
 object Appearance {
     var epoch by mutableStateOf(0)
-    val dark: Boolean? get() { epoch; return when (Prefs.string("theme_mode", "SYSTEM")) { "DARK" -> true; "LIGHT" -> false; else -> null } }
+    val dark: Boolean? get() { epoch; return when (Prefs.string("theme_mode", "dark").lowercase()) { "dark" -> true; "light" -> false; else -> null } }
     val calm: Boolean get() { epoch; return Prefs.bool("reduce_animation") }
     val plain: Boolean get() { epoch; return Prefs.bool("reduce_dynamic_blur") }
 }
@@ -53,7 +53,7 @@ fun Root() {
             Box(Modifier.fillMaxSize().background(colors.background)) {
                 GlassStage(Modifier.fillMaxSize(), page = {
                     GlassStage(Modifier.fillMaxSize(), page = { CompositionLocalProvider(LocalFoot provides barsFoot()) { Tabs() } }) { BottomBars() }
-                    SettingsOver()
+                    com.bitchord.app.ui.settings.SettingsOver()
                     com.bitchord.app.ui.pages.SignInHost()
                     PlayerOverlay()
                     SheetHost()
@@ -78,4 +78,3 @@ private fun Tabs() = key(Navigation.tab) {
     Tab.Home -> com.bitchord.app.ui.pages.HomePage(); Tab.Explore -> com.bitchord.app.ui.pages.ExplorePage(); Tab.Radio -> com.bitchord.app.ui.pages.RadioPage()
     Tab.Library -> com.bitchord.app.ui.pages.LibraryPage(); Tab.Search -> com.bitchord.app.ui.pages.SearchPage()
 }
-@Composable private fun SettingsOver() = Unit

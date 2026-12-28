@@ -147,14 +147,14 @@ object Bars {
 @Composable
 fun ListPage(
     title: String, modifier: Modifier = Modifier, list: LazyListState = rememberLazyListState(), large: Boolean = true, trailing: (@Composable RowScope.() -> Unit)? = null, spacing: Dp = 0.dp,
-    background: (@Composable BoxScope.() -> Unit)? = null, titleShown: (() -> Boolean)? = null, over: (@Composable BoxScope.() -> Unit)? = null, bar: Boolean = true, foot: Dp = LocalFoot.current, top: Dp? = null, content: LazyListScope.() -> Unit,
+    background: (@Composable BoxScope.() -> Unit)? = null, titleShown: (() -> Boolean)? = null, over: (@Composable BoxScope.() -> Unit)? = null, bar: Boolean = true, foot: Dp = LocalFoot.current, top: Dp? = null, ground: Color = colors.background, content: LazyListScope.() -> Unit,
 ) {
     val room = systemTop()
     val stack = LocalStack.current
     val row = large && LocalBack.current == null
     LaunchedEffect(stack?.again) { if ((stack?.again ?: 0) > 0) list.animateScrollToItem(0) }
     val gone by remember(list, titleShown) { derivedStateOf { titleShown?.invoke() ?: (list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > if (row) 100 else if (large) 90 else 8) } }
-    GlassStage(modifier.fillMaxSize().background(colors.background), page = {
+    GlassStage(modifier.fillMaxSize().background(ground), page = {
         background?.invoke(this)
         LazyColumn(Modifier.fillMaxSize().nestedScroll(Bars.watch), list, PaddingValues(top = top ?: (room + if (row) 4.dp else if (bar) 56.dp else 8.dp), bottom = foot + 16.dp), verticalArrangement = Arrangement.spacedBy(spacing)) {
             // A tab's own title stands in the row of the buttons; a page's stands under it.
@@ -163,7 +163,7 @@ fun ListPage(
             content()
         }
     }) {
-        val shade = colors.background
+        val shade = ground
         val shown by androidx.compose.animation.core.animateFloatAsState(if (gone) 1f else 0f, Motion.easeInOut(0.2), label = "bar")
         Box(Modifier.fillMaxWidth().height(room + 72.dp).graphicsLayer { alpha = shown }.drawBehind { drawRect(Brush.verticalGradient(0f to shade.copy(alpha = 0.94f), 0.5f to shade.copy(alpha = 0.8f), 0.78f to shade.copy(alpha = 0.36f), 1f to shade.copy(alpha = 0f))) })
         if (bar) TitleBar(title, { shown }, trailing)

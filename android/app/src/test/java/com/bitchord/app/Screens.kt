@@ -21,6 +21,10 @@ import com.bitchord.app.ui.root.Root
 import com.bitchord.nativecore.PlaybackState
 import com.music.bitchord.data.lyrics.LyricLineDto
 import com.music.bitchord.data.lyrics.LyricWordDto
+import com.bitchord.app.data.Look
+import com.bitchord.app.ui.kit.Sheets
+import com.bitchord.app.ui.player.LyricPage
+import com.bitchord.app.ui.player.PlayerSheets
 import com.bitchord.app.ui.pages.HomeModel
 import com.bitchord.app.ui.pages.LibraryModel
 import com.bitchord.app.ui.pages.Moods
@@ -37,6 +41,8 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -67,6 +73,8 @@ class Screens {
     private fun after(milliseconds: Long) = rule.mainClock.advanceTimeBy(milliseconds)
 
     private fun shoot(name: String) {
+        // Pictures come in by the main thread, which rests in a test unless told not to.
+        repeat(5) { if (it == 1) rule.onRoot().captureToImage(); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); Thread.sleep(120); rule.mainClock.advanceTimeBy(250) }
         val picture = rule.onRoot().captureToImage().asAndroidBitmap()
         File(folder).mkdirs()
         File(folder, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -160,6 +168,38 @@ class Screens {
         after(300); com.bitchord.app.ui.root.Pages.browse("MPREbx", "Undertow"); settle("album")
         com.bitchord.app.ui.root.Pages.browse("UCx", "Lena Vale"); settle("artist1")
         rule.onRoot().performTouchInput { swipeUp(durationMillis = 400) }; settle("artist2")
+    }
+
+    @Test fun settings() {
+        assumeTrue(folder.isNotEmpty())
+        playing(); show { Root() }
+        fun settle(name: String) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(900); Thread.sleep(900); after(900); shoot(name) }
+        Navigation.settings = true; settle("settings")
+        for ((name, page) in listOf<Pair<String, @Composable () -> Unit>>("customize" to { com.bitchord.app.ui.settings.CustomizePage() }, "order" to { Look.apply(Look.Preset.Original); com.bitchord.app.ui.settings.CustomizePage() }, "audio" to { com.bitchord.app.ui.settings.SettingsPageView(com.bitchord.app.ui.settings.SettingsPage.Playback) },
+            "eq" to { com.bitchord.app.ui.settings.EqualizerPage() }, "updates" to { com.bitchord.app.ui.settings.UpdatesPage() })) { Navigation.settingsStack.push(page); settle(name) }
+    }
+
+    @Test fun sheets() {
+        assumeTrue(folder.isNotEmpty())
+        playing(); show { Root() }
+        fun settle(name: String) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(900); Thread.sleep(700); after(900); shoot(name) }
+        after(500)
+        for ((name, open) in listOf<Pair<String, () -> Unit>>("s_source" to PlayerSheets::lyricsSource, "s_timing" to PlayerSheets::lyricsTiming, "s_speed" to PlayerSheets::speedPitch, "s_karaoke" to PlayerSheets::karaoke, "s_mix" to PlayerSheets::mix, "s_share" to { PlayerSheets.shareLyrics(LyricPage(Lyrics.lines).rows.subList(1, 4)) })) { open(); settle(name); Sheets.closeAll(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(1200) }
+    }
+
+    @Test fun window() {
+        assumeTrue(folder.isNotEmpty())
+        playing(); show { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.size(235.dp, 100.dp)) { com.bitchord.app.ui.player.LyricsWindowFace() } }
+        repeat(6) { after(300); Thread.sleep(700) }; after(500); shoot("window")
+    }
+
+    @Test fun party() {
+        assumeTrue(folder.isNotEmpty())
+        playing(); show { Root() }; after(500)
+        com.bitchord.app.ui.settings.PartyScreen.open(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(1500); Thread.sleep(500); after(900); shoot("party1")
+        Sheets.closeAll(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(1200)
+        Navigation.settings = true; Navigation.settingsStack.push { com.bitchord.app.ui.settings.CustomizePage() }; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(1500); Look.apply(Look.Preset.Original); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); repeat(6) { after(300); Thread.sleep(700) }; after(500); shoot("party2")
+        rule.onRoot().performTouchInput { swipeUp(durationMillis = 300) }; after(1500); shoot("party3")
     }
 
     @Test fun welcome() {

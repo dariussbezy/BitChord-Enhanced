@@ -19,12 +19,20 @@ object Prefs : PlatformSettings.Store {
 
     fun install(context: Context) {
         file = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        now.clear(); for ((key, value) in file.all) if (value != null) now[key] = value
         PlatformSettings.store = this
     }
 
-    override fun get(key: String): Any? = file.all[key]
+    /** Everything as it stands: asking the file itself would copy all of it each time. */
+    private val now = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    private val changes = androidx.compose.runtime.mutableIntStateOf(0)
+    /** Read by a page, it draws that page again when a setting changes. */
+    val epoch: Int get() = changes.intValue
+
+    override fun get(key: String): Any? = now[key]
 
     override fun put(key: String, value: Any) = file.edit().run {
+        if (now.put(key, value) != value) changes.intValue++
         when (value) {
             is String -> putString(key, value)
             is Int -> putInt(key, value)
@@ -36,11 +44,12 @@ object Prefs : PlatformSettings.Store {
         apply()
     }
 
-    fun has(key: String) = file.contains(key)
-    fun remove(key: String) = file.edit().remove(key).apply()
+    fun has(key: String) = now.containsKey(key)
+    fun remove(key: String) { if (now.remove(key) != null) changes.intValue++; file.edit().remove(key).apply() }
     fun bool(key: String, default: Boolean = false) = PlatformSettings.getBoolean(key, default)
     fun string(key: String, default: String = "") = PlatformSettings.getString(key, default)
-    fun all(): Map<String, *> = file.all
+    fun float(key: String, default: Float) = PlatformSettings.getFloat(key, default)
+    fun all(): Map<String, *> = now.toMap()
 }
 
 /** Credentials: sealed with a key that never leaves the phone's Keystore. */
