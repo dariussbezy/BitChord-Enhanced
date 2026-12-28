@@ -139,6 +139,7 @@ private final class LyricsWindowStage: NSObject {
     /// before there is one, and sizing it for a layer without crashes the app.
     private var frames = 0
     private var pausing: Task<Void, Never>?
+    private var announcing: Task<Void, Never>?
     /// Going back into the app rather than being closed.
     private var returning = false
     /// Put away because the app is in front, which says nothing about the page.
@@ -229,6 +230,7 @@ private final class LyricsWindowStage: NSObject {
         settle()
         soon?.cancel()
         pausing?.cancel()
+        announcing?.cancel()
         soon = nil
         pausing = nil
         if let pip {
@@ -533,6 +535,14 @@ extension LyricsWindowStage: @preconcurrency AVPictureInPictureControllerDelegat
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
         active = true
         report("opened")
+        announcing?.cancel()
+        announcing = Task { [weak self] in
+            for wait in [0.6, 1.6, 4] as [Double] {
+                try? await Task.sleep(for: .seconds(wait))
+                guard let self, !Task.isCancelled, self.active, self.player.isPlaying else { return }
+                self.player.announceSong()
+            }
+        }
     }
 
     func pictureInPictureController(
@@ -563,6 +573,7 @@ extension LyricsWindowStage: @preconcurrency AVPictureInPictureControllerDelegat
     func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
         active = false
         pausing?.cancel()
+        announcing?.cancel()
         report(returning ? "went back to the app" : "closed")
         // Making room for the song's video is not closing it either.
         if !returning, !VideoPlayback.shared.pictureInPictureActive { closed() }

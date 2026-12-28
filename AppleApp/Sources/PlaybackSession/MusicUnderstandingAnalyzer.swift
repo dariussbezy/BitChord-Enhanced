@@ -35,6 +35,12 @@ enum MusicUnderstandingAnalyzer {
     private static var gpuSuspended = false
     private static let gpuSuspendLock = NSLock()
 
+    /// What it adds, the key, is worth a few seconds and no more.
+    private static let longestWait = 20.0
+    private static var gaveUp = false
+    private static func hasGivenUp() -> Bool { gpuSuspendLock.withLock { gaveUp } }
+    private static func setGaveUp() { gpuSuspendLock.withLock { gaveUp = true } }
+
     /// Call from the scene's `.background` transition.
     static func noteBackground() {
 #if canImport(UIKit)
@@ -119,7 +125,7 @@ enum MusicUnderstandingAnalyzer {
         // Completed, unchanged files already have the needed result. Reusing
         // it avoids an entire GPU analysis on each queue/transport update.
         if AutomixOverlayCache.seedCached(forFilePath: path) { return true }
-        guard allowAccelerator else { return false }
+        guard allowAccelerator, !hasGivenUp() else { return false }
         // A background stretch goes straight to the disk cache without an
         // await: no MainActor hop, no race with the lock button.
         if isGpuSuspended() {
@@ -131,11 +137,19 @@ enum MusicUnderstandingAnalyzer {
            await isForeground()
         {
             let key = "\(path)|\(fingerprint.size)|\(fingerprint.modified)"
-            if await MusicAnalysisQueue.shared.perform(key: key, operation: {
-                if AutomixOverlayCache.seedCached(forFilePath: path) { return true }
-                return await analyzeAvailable(path: path, decode: decode)
-            }) {
-                return true
+            // It may never come back. The caller has the turn every other study
+            // of a song waits for, and with this waited for without end not one
+            // mix was planned until the app was started again.
+            let answer = await Deadline.run(longestWait) {
+                await MusicAnalysisQueue.shared.perform(key: key, operation: {
+                    if AutomixOverlayCache.seedCached(forFilePath: path) { return true }
+                    return await analyzeAvailable(path: path, decode: decode)
+                })
+            }
+            if answer == true { return true }
+            if answer == nil, !Task.isCancelled, !isGpuSuspended() {
+                setGaveUp()
+                PlaybackDebugLog.shared.record("automix: Apple's analysis gave no answer in \(Int(longestWait)) s; done without until the app is opened again")
             }
         }
         return AutomixOverlayCache.seedCached(forFilePath: path)

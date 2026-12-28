@@ -27,6 +27,11 @@ extension SettingsView {
                 }
             }
         }
+        rows.row("Music Languages", "search", "native language", "songs", "romanian", "order") {
+            SettingsLink("Music Languages", value: MusicLanguages.chosen.prefix(2).map(MusicLanguages.name).joined(separator: ", ")) {
+                MusicLanguagesView()
+            }
+        }
         #if os(macOS)
         rows.row("Show Player in Menu Bar", "status bar", "menu bar extra") {
             Toggle("Show Player in Menu Bar", isOn: $menuBarPlayer)

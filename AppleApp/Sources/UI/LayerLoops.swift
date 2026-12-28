@@ -33,7 +33,14 @@ struct UnderPlayer: ViewModifier {
         content
             .environment(\.underPlayer, covered)
             .task(id: appModel.nowPlayingPresented) {
-                guard appModel.nowPlayingPresented else { covered = false; return }
+                guard appModel.nowPlayingPresented else {
+                    // Once the player is down: the page is built again for this,
+                    // and in the first moment of the way down it was in the way.
+                    guard covered else { return }
+                    do { try await Task.sleep(for: .seconds(0.5)) } catch { return }
+                    covered = false
+                    return
+                }
                 // The page is still in sight while the player opens over it.
                 do { try await Task.sleep(for: .seconds(0.9)) } catch { return }
                 covered = true

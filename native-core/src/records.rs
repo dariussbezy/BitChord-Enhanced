@@ -95,6 +95,9 @@ pub struct TransitionPlanRec {
     /// See `mixer::TransitionPlan::incoming_up_seconds`.
     #[uniffi(default = 0.0)]
     pub incoming_up_seconds: f64,
+    /// See `mixer::TransitionPlan::under_voice_db`.
+    #[uniffi(default = 0.0)]
+    pub under_voice_db: f64,
     /// F's loop bridge: where on the outgoing's timeline the measured unit
     /// starts, how long it is (the measured downbeat span), and how many times
     /// it is replayed. 0 = no bridge.
@@ -187,6 +190,7 @@ impl From<TransitionPlanRec> for TransitionPlan {
             fade_seconds: rec.fade_seconds,
             outgoing_hold_seconds: rec.outgoing_hold_seconds,
             incoming_up_seconds: rec.incoming_up_seconds,
+            under_voice_db: rec.under_voice_db,
             bridge_start_seconds: rec.bridge_start_seconds,
             bridge_seconds: rec.bridge_seconds,
             bridge_repeats: rec.bridge_repeats,
@@ -241,6 +245,7 @@ impl From<TransitionPlan> for TransitionPlanRec {
             fade_seconds: plan.fade_seconds,
             outgoing_hold_seconds: plan.outgoing_hold_seconds,
             incoming_up_seconds: plan.incoming_up_seconds,
+            under_voice_db: plan.under_voice_db,
             bridge_start_seconds: plan.bridge_start_seconds,
             bridge_seconds: plan.bridge_seconds,
             bridge_repeats: plan.bridge_repeats,

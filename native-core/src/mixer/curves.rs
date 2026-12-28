@@ -140,22 +140,22 @@ pub(super) fn cold_end_gains(progress: f64, hold: f64) -> (f32, f32) {
 pub(super) fn hold_gains(progress: f64, hold: f64, plan: &TransitionPlan) -> (f32, f32) {
     let up = if plan.fade_seconds > 0.0 { plan.incoming_up_seconds / plan.fade_seconds } else { 0.0 };
     if up > hold && up < 0.95 {
-        return voice_gains(progress, hold, up, plan.bed_gain_db);
+        return voice_gains(progress, hold, up, plan.bed_gain_db, if plan.under_voice_db < 0.0 { plan.under_voice_db } else { UNDER_VOICE_DB });
     }
     held_gains(progress, hold, if plan.bed_gain_db < 0.0 { plan.bed_gain_db } else { COLD_END_UNDERLAY_DB })
 }
 
 /// How loud the outgoing's music still is as the incoming's voice begins.
-pub(super) const UNDER_VOICE_DB: f64 = -5.0;
+pub(super) const UNDER_VOICE_DB: f64 = -8.0;
 
 /// A blend with a voice on either side of it: the outgoing whole until its last
 /// word at `hold`, the incoming whole from its first at `up`, and the music of
 /// each under the other's words.
-fn voice_gains(progress: f64, hold: f64, up: f64, underlay_db: f64) -> (f32, f32) {
+fn voice_gains(progress: f64, hold: f64, up: f64, underlay_db: f64, left_db: f64) -> (f32, f32) {
     let p = progress.clamp(0.0, 1.0);
     let quarter = core::f64::consts::FRAC_PI_2;
     let under = if hold > 0.0 { db_to_gain(underlay_db.min(0.0)) } else { 0.0 };
-    let left = db_to_gain(UNDER_VOICE_DB);
+    let left = db_to_gain(left_db);
     let (rise, fall) = if p <= hold {
         (under * smoothstep(p / hold.max(1e-6)), 1.0)
     } else if p <= up {

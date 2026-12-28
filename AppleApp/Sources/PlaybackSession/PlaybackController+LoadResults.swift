@@ -615,7 +615,9 @@ extension PlaybackController {
                         guard Date() < quietUntil || better
                             || !(Self.fileSettled(currentSource) && Self.fileSettled(resolved.source))
                             || (Self.holdsEarlyAnalysis && remaining > safetyFade + 180) else { break }
-                        if outgoingDuration <= 0 || remaining < safetyFade + 60 { break }
+                        // A minute was cutting it fine for two songs at the
+                        // pace a hot phone, or one in a pocket, works at.
+                        if outgoingDuration <= 0 || remaining < safetyFade + 100 { break }
                         if PageSession.generation() != accountGeneration { return }
                         try await Task.sleep(nanoseconds: 2_000_000_000)
                     }
@@ -658,7 +660,11 @@ extension PlaybackController {
                     // matters most. Each file is tried once it is complete; a
                     // seeded rhythm grid lets the native planner skip the CPU
                     // Beat This! pass for that file.
-                    if MusicUnderstandingAnalyzer.isAvailable, !(muOutgoingDone && muIncomingDone) {
+                    let left = outgoingDuration - engine.positionSeconds()
+                    PlaybackDebugLog.shared.record(String(format: "automix: studying the pair, %.0f s left", left), about: nextId)
+                    let began = Date()
+                    // Not with the end so near that the plan itself may be late.
+                    if MusicUnderstandingAnalyzer.isAvailable, !(muOutgoingDone && muIncomingDone), outgoingDuration <= 0 || left > 75 {
                         let decoder: (Double, [String: String]) -> MusicUnderstandingAnalyzer.Decode = { length, headers in
                             { path, destination in
                                 engine.writeAnalysisWav(
@@ -727,6 +733,7 @@ extension PlaybackController {
                     // Each plan decodes both tracks whole; hand those pages back now
                     // rather than when the whole preparation ends minutes later.
                     MemoryRelief.soon()
+                    PlaybackDebugLog.shared.record(String(format: "automix: planned in %.1f s", Date().timeIntervalSince(began)), about: nextId)
                     let plan = constrainAutomixPlanForSources(
                         plan: rawPlan, outgoingSource: currentSource, incomingSource: resolved.source,
                         outgoingDuration: outgoingDuration, incomingDuration: incomingDuration

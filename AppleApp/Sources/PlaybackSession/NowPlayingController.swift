@@ -464,6 +464,11 @@ final class NowPlayingController {
         }
     }
 
+    /// Hands the system what it has already once more.
+    func announce() {
+        if let info { publish(info) }
+    }
+
     /// Called after audio activation and engine playback have succeeded.
     func playbackDidStart() {
 #if os(iOS)

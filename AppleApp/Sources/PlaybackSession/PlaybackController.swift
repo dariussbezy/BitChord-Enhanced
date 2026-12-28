@@ -373,6 +373,11 @@ final class PlaybackController {
         set { nowPlaying.hidden = newValue }
     }
 
+    /// The song, told to the system anew: a window of the app's own that opens
+    /// can take the player's place in the Dynamic Island, and it comes back only
+    /// with news of the song.
+    func announceSong() { nowPlaying.announce() }
+
     /// Something `AudioSessionManager.mixes` depends on is different.
     func audioPolicyChanged() {
         #if os(iOS)

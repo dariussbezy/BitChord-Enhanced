@@ -141,6 +141,9 @@ pub struct TransitionPlan {
     /// because its voice begins there. The outgoing's music goes on under it
     /// for the rest of the blend. 0 = when the blend is over.
     pub incoming_up_seconds: f64,
+    /// How loud the outgoing's music still is as the incoming's voice begins,
+    /// in dB. 0 = the usual.
+    pub under_voice_db: f64,
     /// F's loop bridge: where on the outgoing's timeline the measured unit
     /// starts, how long it is (the measured downbeat span), and how many times
     /// it is replayed. 0 = no bridge.
@@ -295,6 +298,7 @@ impl Default for TransitionPlan {
             fade_seconds: 0.0,
             outgoing_hold_seconds: 0.0,
             incoming_up_seconds: 0.0,
+            under_voice_db: 0.0,
             bridge_start_seconds: 0.0,
             bridge_seconds: 0.0,
             bridge_repeats: 0,

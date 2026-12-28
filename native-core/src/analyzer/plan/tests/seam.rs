@@ -221,3 +221,21 @@ fn an_effect_is_over_before_the_next_voice() {
     assert!(allowed(&out, &inc, &effect(6.0)));
     assert!(!allowed(&out, &inc, &effect(9.0)));
 }
+
+/// The music under a voice is turned down, and further where it is loud and the
+/// voice is not.
+#[test]
+fn the_music_under_the_words_is_turned_down() {
+    use super::super::voices::lead;
+    let shaped = |words: f64, music: f64| {
+        let out = record(&[(120.0, 1.0, true), (30.0, words, true)]);
+        let inc = record(&[(24.0, music, false), (120.0, 1.0, true)]);
+        let mut plan = at_the_edges(&out, 0.0, 12.0);
+        lead(&out, &inc, &mut plan, 0.0);
+        assert!(plan.outgoing_hold_seconds > 5.0, "{plan:?}");
+        plan.bed_gain_db
+    };
+    let (even, loud, soft) = (shaped(1.0, 1.0), shaped(0.5, 1.0), shaped(1.0, 0.4));
+    assert!((even + 10.0).abs() < 1.0 && loud < even - 4.0 && soft > even + 2.0, "{even} {loud} {soft}");
+    assert!([even, loud, soft].iter().all(|db| (-18.0..=-6.0).contains(db)));
+}

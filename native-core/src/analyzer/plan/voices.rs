@@ -12,6 +12,7 @@ use super::choose::energy_between;
 use super::cue::beat_seconds_of;
 use super::key::{key_distance, trusted_key};
 use super::seam::{blend_of, earliest_leave};
+use super::technique::loud_reference;
 use crate::mixer::{TransitionPlan, TransitionStyle};
 
 /// From here on the ear for voices is believed. Low, because a missed voice is
@@ -24,8 +25,12 @@ const HEARD_ALONE: f64 = 0.5;
 const INAUDIBLE: f64 = 0.05;
 /// How far two voices may miss each other: the grain of the curves.
 pub(super) const MAX_CROSSED_SECONDS: f64 = 0.3;
-/// How loud the incoming's music is under the outgoing's last words.
-const UNDER_WORDS_DB: f64 = -8.0;
+/// How far below the singing the other song's music is kept while the two are
+/// heard together, as loud as each of them is just there. A loud beat under a
+/// quiet last line comes down further than a soft intro under a chorus.
+const UNDER_WORDS_DB: f64 = -10.0;
+const SOFTEST_UNDER_DB: f64 = -18.0;
+const LOUDEST_UNDER_DB: f64 = -6.0;
 /// The shortest crossing left after the last word.
 pub(super) const SHORTEST_CROSSING_SECONDS: f64 = 0.5;
 
@@ -147,6 +152,21 @@ pub(super) fn buried(outgoing: &Analysis, incoming: &Analysis, plan: &Transition
     first.is_some_and(|first| first < plan.fade_seconds - 0.4 * plan.effect_seconds)
 }
 
+/// What takes the music of `other` to where it leaves the words of `singing`
+/// clear. Each is measured against its own loud passages: the songs as wholes
+/// are made as loud as each other elsewhere.
+fn under(singing: &Analysis, words: (f64, f64), other: &Analysis, music: (f64, f64)) -> f64 {
+    let level = |song: &Analysis, (from, until): (f64, f64)| {
+        let loud = loud_reference(song).filter(|v| *v > 0.0)?;
+        energy_between(song, from, until.max(from + 1.0)).filter(|v| *v > 0.0).map(|v| 20.0 * (v / loud).log10())
+    };
+    let louder = match (level(other, music), level(singing, words)) {
+        (Some(music), Some(words)) => music - words,
+        _ => 0.0,
+    };
+    (UNDER_WORDS_DB - louder).clamp(SOFTEST_UNDER_DB, LOUDEST_UNDER_DB)
+}
+
 /// How much of the crossing there should be between the last word of the one
 /// and the first of the other.
 const CROSSING_SECONDS: f64 = 2.5;
@@ -163,8 +183,19 @@ const LONG_APART_SECONDS: f64 = 6.0;
 /// incoming is up for its own, and there is as much music for the two of them
 /// as the pair has.
 pub(super) fn lead(outgoing: &Analysis, incoming: &Analysis, plan: &mut TransitionPlan, not_before: f64) {
-    if plan.effect_seconds > 0.0 || plan.is_loopmix() || plan.style.is_effect() || plan.fade_seconds <= 0.0 { return }
+    if plan.is_loopmix() || plan.fade_seconds <= 0.0 { return }
     let (out, inc) = (Voices::of(outgoing, true), Voices::of(incoming, true));
+    let rate = if plan.playback_rate > 0.0 { plan.playback_rate } else { 1.0 };
+    if plan.effect_seconds > 0.0 || plan.style.is_effect() {
+        // Before an effect the next song is only let in under the last words.
+        if let (Some(said), _) = words(&out, &inc, outgoing, plan) {
+            let (start, _) = blend_of(outgoing, plan);
+            let said = said.min(plan.fade_seconds);
+            let below = under(outgoing, (start, start + said), incoming, (plan.cue_seconds, plan.cue_seconds + said * rate));
+            if said > 1.0 && plan.bed_gain_db > below { plan.bed_gain_db = below }
+        }
+        return;
+    }
     let apart = |plan: &TransitionPlan| match words(&out, &inc, outgoing, plan) {
         (Some(last), Some(first)) => (last - first).max(0.0),
         _ => 0.0,
@@ -202,7 +233,12 @@ pub(super) fn lead(outgoing: &Analysis, incoming: &Analysis, plan: &mut Transiti
     let swap = (plan.bass_swap_fraction * own).clamp(hold, until.max(hold)) / fade;
     plan.bass_swap_fraction = swap.clamp(0.05, 0.95);
     plan.bed_fraction = 0.0;
-    plan.bed_gain_db = UNDER_WORDS_DB;
+    plan.bed_gain_db = under(outgoing, (start, start + hold), incoming, (plan.cue_seconds, plan.cue_seconds + hold * rate));
+    if plan.incoming_up_seconds > 0.0 {
+        let voice = plan.cue_seconds + plan.incoming_up_seconds * rate;
+        let from = start + plan.incoming_up_seconds;
+        plan.under_voice_db = under(incoming, (voice, voice + 4.0), outgoing, (from, from + 3.0));
+    }
     plan.dip_depth = 0.0;
     // Nothing is kept apart by a filter any more: only one of them sings.
     plan.vocal_overlap = 0.0;

@@ -80,6 +80,9 @@ struct LyricsPane: View {
     @State private var focus = LyricFocusState()
     @State private var cache = LyricsDocumentCache()
     @State private var pageWidth = LyricsPageWidth.last
+    /// How many lines past the sung one are there yet. All of them at once, most
+    /// far below the screen, held the player up on its way open.
+    @State private var ahead: Int? = 12
     /// How much larger the reader has text set, in hundredths.
     @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 100
     @Environment(\.legibilityWeight) private var legibilityWeight
@@ -344,7 +347,8 @@ struct LyricsPane: View {
                         let subs = subLines(document)
                         ScrollView {
                             VStack(alignment: .leading, spacing: 6) {
-                                ForEach(cache.rows(of: document, for: setting)) { row in
+                                let rows = cache.rows(of: document, for: setting)
+                                ForEach(ahead.map { rows.prefix(max(0, focus.lead) + $0) } ?? rows[...]) { row in
                                     rowView(row, document: document, focus: focus, setting: setting, sub: subs[row.id])
                                         .id(row.id)
                                 }
@@ -439,6 +443,14 @@ struct LyricsPane: View {
                         statusRow(status)
                     }
                 }
+            }
+        }
+        .task {
+            // The rest a few at a time, once the page stands still.
+            try? await Task.sleep(for: .seconds(0.8))
+            while !Task.isCancelled, let some = ahead {
+                ahead = some >= lines.count + 8 ? nil : some + 8
+                try? await Task.sleep(for: .milliseconds(50))
             }
         }
         // The words come in over the bars that held their place.

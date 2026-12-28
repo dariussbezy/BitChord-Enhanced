@@ -97,8 +97,7 @@ struct RootView: View {
     var body: some View {
         shell
         #if os(iOS)
-        .songInfoSheetHost(active: !appModel.nowPlayingPresented)
-        .playlistPickerHost(active: !appModel.nowPlayingPresented)
+        .modifier(HostsBesidePlayer())
         #else
         .songInfoSheetHost()
         .playlistPickerHost()
@@ -339,30 +338,9 @@ struct RootView: View {
 
     #if os(iOS)
     private var contentStack: some View {
-        // Keep every tab and its navigation/scroll state mounted while Settings
-        // covers it. Replacing tabShell recreates the feeds when returning.
-        ZStack {
-            tabShell
-                .opacity(appModel.settingsPresented ? 0 : 1)
-                .allowsHitTesting(!appModel.settingsPresented)
-                .accessibilityHidden(appModel.settingsPresented)
-            if appModel.settingsPresented, sizeClass == .regular {
-                // The split view is the root here. Inside a stack of its own,
-                // links in the detail column pushed nothing.
-                SettingsView(embedded: true, onBack: { appModel.settingsPresented = false })
-            } else if appModel.settingsPresented {
-                NavigationStack {
-                    SettingsView(embedded: true)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) {
-                                Button { appModel.settingsPresented = false } label: {
-                                    Label("Back", systemImage: "chevron.backward")
-                                }
-                            }
-                        }
-                }
-            }
-        }
+        // Every tab keeps its navigation and scroll state while Settings covers
+        // it. Replacing tabShell recreates the feeds when returning.
+        SettingsOver(shell: tabShell)
     }
 
     private func loadSidebarPlaylists() async {
@@ -1526,6 +1504,19 @@ struct iPadPlaybackChrome: ViewModifier {
 #endif
 
 #if os(iOS)
+/// The root's own sheets, while the player is not over it: the player has its
+/// own. Read here and not in the root's body, or the whole app is built again
+/// in the very moment the player begins to open or close.
+private struct HostsBesidePlayer: ViewModifier {
+    @Environment(AppModel.self) private var appModel
+
+    func body(content: Content) -> some View {
+        content
+            .songInfoSheetHost(active: !appModel.nowPlayingPresented)
+            .playlistPickerHost(active: !appModel.nowPlayingPresented)
+    }
+}
+
 struct NowPlayingTakeover: ViewModifier {
     @Binding var isPresented: Bool
     var zoomNamespace: Namespace.ID

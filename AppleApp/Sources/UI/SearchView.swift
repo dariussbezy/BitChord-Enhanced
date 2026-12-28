@@ -1979,7 +1979,7 @@ struct SearchView: View {
             // this logged line exists to explain.
             let hits: [SearchHitDTO]
             do {
-                hits = try await InnertubeSearch.shared.typeahead(term)
+                hits = await MusicLanguages.lifted(try await InnertubeSearch.shared.typeahead(term), for: term)
             } catch {
                 DebugLog.shared.w(message: "search typeahead failed for \"\(term)\": \(error.localizedDescription)")
                 hits = []
@@ -2072,6 +2072,7 @@ struct SearchView: View {
                 // Cancellation can arrive while the network call is in flight, so
                 // the guard is checked again here rather than trusted to have been
                 // checked before the request.
+                found = await MusicLanguages.lifted(found, for: term)
                 guard !Task.isCancelled else { return }
                 hits = found
                 searchContinuationToken = page.continuation

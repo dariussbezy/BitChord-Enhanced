@@ -128,25 +128,50 @@ enum ModelWork {
 /// another, so a turn cannot wait on itself.
 actor AnalysisTurns {
     static let shared = AnalysisTurns()
-    private var busy = false
+    /// Who has the turn, and since when.
+    private var holder: (id: UUID, since: Date)?
     private var waiting: [(id: UUID, turn: CheckedContinuation<Bool, Never>)] = []
+    private var watch: Task<Void, Never>?
+    /// No study of a song takes this long. One that does has hung, and is no
+    /// longer waited for.
+    private static let longest = 120.0
     /// Jobs somebody is watching a screen for, that have not asked yet.
     private var hurried: Set<UUID> = []
 
     /// True when the job holds the turn and has to give it back.
     private func acquire(_ id: UUID) async -> Bool {
         if hurried.remove(id) != nil { return false }
-        guard busy else { busy = true; return true }
-        return await withCheckedContinuation { waiting.append((id, $0)) }
+        guard holder != nil else { holder = (id, Date()); return true }
+        return await withCheckedContinuation {
+            waiting.append((id, $0))
+            keepWatch()
+        }
     }
 
     private func release() {
-        if waiting.isEmpty { busy = false } else { waiting.removeFirst().turn.resume(returning: true) }
+        guard !waiting.isEmpty else { holder = nil; return }
+        let next = waiting.removeFirst()
+        holder = (next.id, Date())
+        next.turn.resume(returning: true)
     }
 
     private func finished(_ id: UUID, held: Bool) {
         hurried.remove(id)
-        if held { release() }
+        // Not when the turn was taken from it.
+        if held, holder?.id == id { release() }
+    }
+
+    private func keepWatch() {
+        guard watch == nil else { return }
+        watch = Task {
+            while !waiting.isEmpty {
+                try? await Task.sleep(for: .seconds(5))
+                guard let holder, !waiting.isEmpty, Date().timeIntervalSince(holder.since) > Self.longest else { continue }
+                PlaybackDebugLog.shared.record("analysis: a job did not end in \(Int(Self.longest)) s, going on without it")
+                release()
+            }
+            watch = nil
+        }
     }
 
     /// Lets a job run now, beside whatever has the turn. For a short one that
