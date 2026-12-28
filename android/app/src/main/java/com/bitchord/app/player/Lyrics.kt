@@ -1,0 +1,471 @@
+package com.bitchord.app.player
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.bitchord.app.data.FeaturePlace
+import com.bitchord.app.data.Files
+import com.bitchord.app.data.Look
+import com.bitchord.app.data.MusicLanguages
+import com.bitchord.app.data.PlayerFeature
+import com.bitchord.app.data.Prefs
+import com.bitchord.app.ui.kit.tr
+import com.bitchord.nativecore.PlaybackState
+import com.bitchord.nativecore.SongWriter
+import com.music.bitchord.data.bestpart.BestPartBridge
+import com.music.bitchord.data.lyrics.LyricFocus
+import com.music.bitchord.data.lyrics.LyricLineDto
+import com.music.bitchord.data.lyrics.LyricsBridge
+import com.music.bitchord.data.lyrics.LyricsBridge.LyricsProviderState
+import com.music.bitchord.data.lyrics.LyricsTranslation
+import com.music.bitchord.data.settings.LyricsOffset
+import com.music.bitchord.data.settings.PlatformSettings
+import java.security.MessageDigest
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.longOrNull
+
+/** One line sung over and over, held with a long press. */
+class LyricLoop private constructor(val song: String, val line: Int, val start: Double, val end: Double) {
+    fun holds(seconds: Double) = seconds >= start - 0.05 && seconds < end
+
+    companion object {
+        fun of(song: String, line: Int, startMs: Long, endMs: Long, offsetMs: Long, duration: Double): LyricLoop? {
+            val start = ((startMs + offsetMs) / 1000.0 - 0.12).coerceAtLeast(0.0)
+            var end = if (endMs <= startMs) start + 6 else (endMs + offsetMs) / 1000.0 - 0.08
+            if (duration > 0) end = minOf(end, duration - 0.5)
+            return if (song.isEmpty() || end - start < 0.8) null else LyricLoop(song, line, start, end)
+        }
+    }
+}
+
+/** The words of the song playing, and those of the next, looked up before it begins. */
+object Lyrics {
+    var lines by mutableStateOf<List<LyricLineDto>>(emptyList()); private set
+    /** Who wrote them down. */
+    var source by mutableStateOf<String?>(null); private set
+    var loading by mutableStateOf(false); private set
+    /** Everybody was asked. */
+    var looked by mutableStateOf(false); private set
+    val states = mutableStateMapOf<String, LyricsProviderState>()
+    val results = mutableStateMapOf<String, List<LyricLineDto>>()
+    var choice by mutableStateOf<String?>(null); private set
+    var loop by mutableStateOf<LyricLoop?>(null); private set
+    val synced: Boolean get() = LyricFocus.isSynced(lines)
+
+    private class Found(val lines: List<LyricLineDto>, val source: String, val states: Map<String, LyricsProviderState>, val results: Map<String, List<LyricLineDto>>, val seconds: Double, val settings: String)
+    private val found = object : LinkedHashMap<String, Found>(24, 0.75f, true) { override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Found>) = size > 24 }
+    private val asking = HashSet<String>()
+    private var song: QueueEntry? = null
+    private var generation = 0
+    private var needsLength = false
+
+    fun start() { Player.hooks.songChanged += { entry -> songChanged(entry) } }
+
+    private fun settings(id: String) = listOf("lyrics_sources", "lyrics_source_order").joinToString("|") { Prefs.string(it) } +
+        "|" + Prefs.bool("prioritize_syllable_sync", true) + "|" + chosen(id).orEmpty()
+
+    private fun chosen(id: String) = Prefs.string("lyrics_choice_$id").ifEmpty { null }
+
+    private fun songChanged(entry: QueueEntry?) {
+        if (entry?.id == song?.id) return
+        song = entry
+        hold(null)
+        Translator.reset()
+        BestPart.songChanged(entry)
+        LyricWriting.songChanged(entry?.id)
+        if (entry == null) { show(emptyList(), null); looked = false; return }
+        fetch(entry)
+    }
+
+    /** Asks everybody again, for a song or its changed settings. */
+    fun fetch(entry: QueueEntry? = song) {
+        entry ?: return
+        val now = ++generation
+        states.clear(); results.clear()
+        choice = chosen(entry.id)
+        looked = false
+        val length = if (Player.duration > 0) Player.duration else entry.durationSeconds
+        needsLength = length <= 0
+        if (!Prefs.bool("synced_lyrics", true) && !entry.isLocal) { show(emptyList(), null); loading = false; looked = true; return }
+        val ready = found[entry.id]?.takeIf { it.settings == settings(entry.id) && (length <= 0 || kotlin.math.abs(it.seconds - length) <= 3) && it.lines.isNotEmpty() }
+        if (ready != null) {
+            states.putAll(ready.states); results.putAll(ready.results)
+            show(ready.lines, ready.source); loading = false; looked = true
+            return
+        }
+        show(emptyList(), null)
+        loading = true
+        ask(entry, length, live = { now == generation && song?.id == entry.id }) { answer ->
+            if (now != generation || song?.id != entry.id) return@ask
+            loading = false; looked = true
+            if (answer.lines.isEmpty()) {
+                val written = WrittenLyrics.lines(entry.id)
+                if (written != null) show(written, WrittenLyrics.LABEL) else { show(emptyList(), null); LyricWriting.nothingFound(entry) }
+            } else show(answer.lines, answer.source)
+        }
+    }
+
+    private fun ask(entry: QueueEntry, length: Double, live: () -> Boolean, done: (Found) -> Unit) {
+        val told = HashMap<String, LyricsProviderState>()
+        val texts = HashMap<String, List<LyricLineDto>>()
+        val settings = settings(entry.id)
+        LyricsBridge.fetchWithSourceStates(
+            entry.title, entry.artist, (length * 1000).toLong(), entry.albumName, entry.videoId, entry.source.takeIf { entry.isLocal && it.startsWith("/") }, emptyList(),
+            callback = { name, _, lines ->
+                Player.scope.launch {
+                    val wish = chosen(entry.id)?.let { wish -> texts[wish]?.takeIf { it.isNotEmpty() }?.let { wish to it } }
+                    val answer = Found(wish?.second ?: lines, wish?.first ?: name, told, texts, length, settings)
+                    if (answer.lines.isNotEmpty()) { found[entry.id] = answer; sung.remove(entry.id) }
+                    done(answer)
+                }
+            },
+            onSourceState = { name, _, state, lines ->
+                Player.scope.launch {
+                    told[name] = state
+                    if (lines.isNotEmpty()) texts[name] = lines
+                    if (live()) { states[name] = state; if (lines.isNotEmpty()) results[name] = lines }
+                }
+            },
+        )
+    }
+
+    private fun show(new: List<LyricLineDto>, from: String?) {
+        lines = new
+        source = from?.ifEmpty { null }
+        Translator.lyricChanged()
+    }
+
+    /** The next song's words are looked up before it begins. */
+    fun ahead(entry: QueueEntry) {
+        if (entry.id == song?.id || entry.isLocal || !Prefs.bool("synced_lyrics", true) || !NetworkState.connected || NetworkState.offline) return
+        if (found[entry.id]?.settings == settings(entry.id) || !asking.add(entry.id)) return
+        ask(entry, entry.durationSeconds, live = { false }) { asking.remove(entry.id) }
+    }
+
+    fun durationKnown() { if (needsLength && Player.duration > 0 && lines.isEmpty()) fetch() }
+    fun audioReady() { if (looked && lines.isEmpty()) song?.let(LyricWriting::nothingFound) }
+
+    fun choose(name: String) {
+        val entry = song ?: return
+        val text = if (name == WrittenLyrics.LABEL) WrittenLyrics.lines(entry.id) else results[name]
+        if (text.isNullOrEmpty()) return
+        choice = name
+        Prefs.put("lyrics_choice_${entry.id}", name)
+        found[entry.id] = Found(text, name, states.toMap(), results.toMap(), Player.duration, settings(entry.id))
+        sung.remove(entry.id)
+        show(text, name)
+    }
+
+    internal fun writing(id: String, text: List<LyricLineDto>) { if (song?.id == id && (lines.isEmpty() || source == WrittenLyrics.LABEL)) show(text, WrittenLyrics.LABEL) }
+
+    // ---- When somebody sings, for the mix ----------------------------------
+
+    private val sung = HashMap<String, List<Double>>()
+
+    /** Beginning and end of each line, by turns; null for a lyric nobody has or that has no times. */
+    fun sungLines(id: String): List<Double>? = sung[id] ?: found[id]?.let { spans(it.lines) }?.also { sung[id] = it }
+
+    internal fun spans(lines: List<LyricLineDto>): List<Double>? {
+        val timed = lines.filter { it.text.isNotBlank() }
+        if (timed.size < 2 || timed.count { it.timeMs > 0 } < timed.size / 2) return null
+        return timed.flatMapIndexed { i, line ->
+            val next = timed.getOrNull(i + 1)?.timeMs ?: Long.MAX_VALUE
+            val end = if (line.hasKnownEnd) line.endMs else minOf(line.timeMs + 6_000, next)
+            if (end > line.timeMs) listOf(line.timeMs / 1000.0, end / 1000.0) else emptyList()
+        }
+    }
+
+    // ---- One line again and again ------------------------------------------
+
+    private var looping: Job? = null
+
+    fun hold(new: LyricLoop?) {
+        looping?.cancel()
+        val was = loop
+        loop = null
+        if (new == null || new.song != Player.current?.id) { if (was != null && Player.repeat == RepeatMode.One) Player.prepareNext(); return }
+        loop = new
+        if (!new.holds(Player.now())) Player.seek(new.start)
+        looping = Player.scope.launch {
+            var settling = System.currentTimeMillis() + 300
+            while (loop === new) {
+                if (Player.current?.id != new.song || Player.state == PlaybackState.STOPPED) return@launch hold(null)
+                var wait = 0.25
+                if (Player.isPlaying && System.currentTimeMillis() >= settling) {
+                    val at = Player.now()
+                    if (at >= new.end) { Player.seek(new.start); settling = System.currentTimeMillis() + 300 }
+                    else { val left = (new.end - at) / Player.speed.coerceAtLeast(0.1); wait = (if (left > 0.06) left / 2 else left).coerceIn(0.015, 0.25) }
+                }
+                delay((wait * 1000).toLong())
+            }
+        }
+    }
+
+    internal fun sought(seconds: Double) { val now = loop ?: return; if (!now.holds(seconds) && seconds != now.start) hold(null) }
+}
+
+/** How much earlier or later the words come, for this phone and for each headset. */
+object LyricsTiming {
+    private const val KEY = "lyrics_offset_ms"
+    private var epoch by mutableIntStateOf(0)
+    private val place: String get() = if (Route.bluetooth) "$KEY:${Route.key}" else KEY
+
+    val ms: Int get() { epoch; return LyricsOffset.coerce(PlatformSettings.getInt(place, PlatformSettings.getInt(KEY, LyricsOffset.DEFAULT_MS))) }
+    fun set(value: Int) { Prefs.put(place, LyricsOffset.coerce(value)); epoch++ }
+    fun reset() = set(LyricsOffset.DEFAULT_MS)
+}
+
+/** The words in another language, or in Latin letters. */
+object Translator {
+    enum class Mode { Translate, Romanize }
+    class Language(val code: String, val name: String)
+    sealed interface Version {
+        data object Idle : Version
+        data object Working : Version
+        class Ready(val lines: List<LyricLineDto>) : Version
+        data object Same : Version
+        data object Failed : Version
+    }
+
+    private val versions = mutableStateMapOf<Mode, Version>()
+    var shown by mutableStateOf<Mode?>(null); private set
+    var asked by mutableStateOf<Mode?>(null); private set
+    /** What goes under each line that is not a gap; null where it would say the same. */
+    var words by mutableStateOf<List<String?>?>(null); private set
+    var targetName by mutableStateOf(""); private set
+    private var generation = 0
+
+    fun version(mode: Mode): Version = versions[mode] ?: Version.Idle
+
+    val languages: List<Language> by lazy {
+        runCatching {
+            Files.json.parseToJsonElement(LyricsBridge.languagesJson()).jsonObject["translate"]!!.jsonArray.map { it.jsonObject }.map {
+                val code = it["code"]!!.jsonPrimitive.content
+                val own = Locale.forLanguageTag(code)
+                Language(code, own.getDisplayName(Locale.getDefault()).ifEmpty { it["name"]!!.jsonPrimitive.content }.replaceFirstChar(Char::uppercase))
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    val target: Language?
+        get() {
+            val code = Prefs.string("translation_language").ifEmpty { Prefs.string("app_language") }.ifEmpty { Locale.getDefault().toLanguageTag() }
+            fun base(tag: String) = tag.split('-', '_').first().lowercase()
+            return languages.firstOrNull { it.code.equals(code, true) } ?: languages.firstOrNull { base(it.code) == base(code) } ?: languages.firstOrNull { base(it.code) == "en" }
+        }
+
+    fun canRomanize(lines: List<LyricLineDto>) = lines.any { line -> line.text.any { it.isLetter() && Character.UnicodeScript.of(it.code) != Character.UnicodeScript.LATIN } }
+
+    fun toggle(mode: Mode) {
+        val lines = Lyrics.lines.filter { !it.isGap }
+        asked = mode
+        when (version(mode)) {
+            is Version.Ready -> { shown = if (shown == mode) null else mode; update(lines) }
+            Version.Working, Version.Same -> Unit
+            else -> {
+                if (mode == Mode.Romanize && !canRomanize(lines)) { versions[mode] = Version.Same; return }
+                val target = target
+                val song = Player.current?.id
+                if (lines.isEmpty() || target == null || song == null) { versions[mode] = Version.Failed; return }
+                if (mode == Mode.Translate) targetName = target.name
+                versions[mode] = Version.Working
+                val now = generation
+                Player.scope.launch {
+                    val result: Version = withContext(Dispatchers.Default) {
+                        runCatching {
+                            if (mode == Mode.Translate) when (val answer = LyricsTranslation.translate(song, lines, target.code)) {
+                                is LyricsTranslation.Result.Translated -> Version.Ready(answer.lines)
+                                is LyricsTranslation.Result.SameLanguage -> Version.Same
+                                else -> Version.Failed
+                            } else when (val answer = LyricsTranslation.romanize(song, lines, target.code)) {
+                                is LyricsTranslation.RomanizationResult.Romanized -> Version.Ready(answer.lines)
+                                LyricsTranslation.RomanizationResult.AlreadyRomanized -> Version.Same
+                                else -> Version.Failed
+                            }
+                        }.getOrDefault(Version.Failed)
+                    }
+                    if (generation != now) return@launch
+                    versions[mode] = if (result is Version.Ready && result.lines.size != lines.size) Version.Failed else result
+                    if (versions[mode] is Version.Ready && asked == mode) shown = mode
+                    update(lines)
+                }
+            }
+        }
+    }
+
+    private fun update(original: List<LyricLineDto>) {
+        val ready = shown?.let { version(it) } as? Version.Ready
+        words = ready?.takeIf { it.lines.size == original.size }?.lines?.zip(original) { new, old -> new.text.trim().takeIf { it.isNotEmpty() && !it.equals(old.text, true) } }
+    }
+
+    val status: String?
+        get() {
+            val mode = asked ?: return null
+            val translating = mode == Mode.Translate
+            return when (version(mode)) {
+                Version.Working -> if (translating) tr("Translating to %@…", targetName) else tr("Romanizing…")
+                Version.Same -> if (translating) tr("Already in %@", targetName) else tr("Already in Latin script")
+                Version.Failed -> if (translating) tr("Couldn't translate these lyrics") else tr("Couldn't romanize these lyrics")
+                else -> null
+            }
+        }
+
+    internal fun lyricChanged() { generation++; versions.clear(); shown = null; words = null; asked = null }
+    fun reset() = lyricChanged()
+}
+
+/** The most replayed moment of a song. */
+object BestPart {
+    var ms by mutableStateOf<Long?>(null); private set
+    private val heard = HashSet<String>()
+    private val known = HashMap<String, Long?>()
+
+    val offered: Boolean get() = ms != null && Look.place(PlayerFeature.BestPart) == FeaturePlace.Player && !Player.mixing
+
+    internal fun songChanged(entry: QueueEntry?) {
+        ms = null
+        val id = entry?.videoId ?: return
+        if (Look.place(PlayerFeature.BestPart) == FeaturePlace.Off || id in heard) return
+        if (id in known) { ms = known[id]; return }
+        Player.scope.launch {
+            delay(2_500)
+            if (Player.current?.id != entry.id) return@launch
+            BestPartBridge.fetch(id, (entry.durationSeconds * 1000).toLong(), Lyrics.lines.map { it.timeMs }, emptyList()) { json, message ->
+                Player.scope.launch {
+                    val at = json?.let { runCatching { Files.json.parseToJsonElement(it).jsonObject["startMillis"]?.jsonPrimitive?.longOrNull }.getOrNull() }
+                    if (at != null || message == null) known[id] = at
+                    if (Player.current?.id == entry.id && at != null && Player.now() * 1000 < at) ms = at
+                }
+            }
+        }
+    }
+
+    internal fun passed(seconds: Double) { val at = ms ?: return; if (seconds * 1000 >= at) { Player.current?.videoId?.let(heard::add); ms = null } }
+
+    fun jump() { val at = ms ?: return; Player.current?.videoId?.let(heard::add); ms = null; Player.seek(at / 1000.0) }
+}
+
+/** Lyrics made on this phone: a file a song. */
+object WrittenLyrics {
+    const val LABEL = "BitChord"
+    @Serializable data class Line(val start: Long, val end: Long, val text: String)
+    @Serializable data class Song(val id: String, val title: String, val artist: String, val art: String? = null, val lines: List<Line>, val at: Long)
+
+    var epoch by mutableIntStateOf(0); private set
+    private fun name(id: String) = "written/" + MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).take(16).joinToString("") { "%02x".format(it) } + ".json"
+
+    fun song(id: String): Song? { epoch; return Files.read(name(id), Song.serializer()) }
+    fun all(): List<Song> { epoch; return Files.file("written").listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { Files.read(it, Song.serializer()) }.sortedByDescending { it.at } }
+    fun lines(id: String): List<LyricLineDto>? = song(id)?.let { lyric(it.lines) }?.takeIf { it.isNotEmpty() }
+    fun lyric(lines: List<Line>) = lines.filter { it.text.isNotBlank() }.map { LyricLineDto(maxOf(1, it.start), it.text.trim(), sungUntilMs = it.end) }
+
+    fun keep(song: Song) {
+        val file = Files.file(name(song.id))
+        file.parentFile?.mkdirs()
+        file.writeText(Files.json.encodeToString(Song.serializer(), song))
+        epoch++
+        Lyrics.writing(song.id, lyric(song.lines))
+    }
+    fun remove(id: String) { Files.file(name(id)).delete(); epoch++; Lyrics.writing(id, emptyList()) }
+}
+
+/** Writes down what is sung in a song nobody has the words of. */
+object LyricWriting {
+    enum class Size(val key: String, private val word: String, val models: List<Models.Model>) {
+        Small("small", "Smaller", listOf(Models.Model.WriterEarSmall, Models.Model.WriterHandSmall)),
+        Large("large", "More Accurate", listOf(Models.Model.WriterEar, Models.Model.WriterHand));
+        val title: String get() = tr(word)
+        val ready: Boolean get() = models.all(Models::installed)
+        val bytes: Long get() = models.sumOf { it.bytes }
+    }
+    sealed interface State {
+        data object Idle : State
+        class Writing(val progress: Float) : State
+        data object NothingSung : State
+        class Failed(val reason: String) : State
+    }
+
+    /** The larger one needs a gigabyte to work in. */
+    val usual: Size get() = if (Runtime.getRuntime().maxMemory() > 500L shl 20) Size.Large else Size.Small
+    var size: Size
+        get() = Size.entries.firstOrNull { it.key == Prefs.string("lyric_writer_size") } ?: usual
+        set(value) = Prefs.put("lyric_writer_size", value.key)
+    var automatic: Boolean get() = Prefs.bool("write_missing_lyrics"); set(value) = Prefs.put("write_missing_lyrics", value)
+
+    private var song by mutableStateOf<String?>(null)
+    private var state by mutableStateOf<State>(State.Idle)
+    private var writer: SongWriter? = null
+    private var job: Job? = null
+    private var unasked = false
+
+    fun state(id: String?): State = if (id != null && id == song) state else State.Idle
+
+    internal fun nothingFound(entry: QueueEntry) {
+        if (automatic && size.ready && state(entry.id) == State.Idle && song != entry.id && !Power.hot && Player.loadedId == entry.id) write(entry, unasked = true)
+    }
+    internal fun songChanged(id: String?) { if (unasked && song != id) stop() }
+
+    fun write(entry: QueueEntry, unasked: Boolean = false) {
+        val size = size
+        val source = Player.loadedPath ?: return
+        val ear = Models.path(size.models[0]) ?: return
+        val hand = Models.path(size.models[1]) ?: return
+        stop()
+        val seconds = if (Player.duration > 0) Player.duration else entry.durationSeconds
+        if (seconds <= 5) return
+        val from = Player.now()
+        val headers = Player.loadedHeadersNow
+        val writer = SongWriter()
+        this.writer = writer
+        this.unasked = unasked
+        song = entry.id
+        state = State.Writing(0f)
+        job = Player.scope.launch {
+            for (second in 0 until 150) { if (Streams.settled(source)) break; delay(1_000) }
+            val watch = launch {
+                var shown = 0
+                while (true) {
+                    delay(700)
+                    state = State.Writing(writer.progress().toFloat())
+                    val soFar = writer.soFar()
+                    if (soFar.size != shown) { shown = soFar.size; Lyrics.writing(entry.id, WrittenLyrics.lyric(soFar.map { WrittenLyrics.Line(it.startMs, it.endMs, it.text) })) }
+                }
+            }
+            val result = withContext(Dispatchers.Default) { runCatching { writer.write(ear, hand, source, headers, seconds, from, MusicLanguages.chosen + "en") } }
+            watch.cancel()
+            if (this@LyricWriting.writer !== writer) return@launch
+            this@LyricWriting.writer = null
+            result.onSuccess { lines ->
+                state = if (lines.isEmpty()) State.NothingSung else State.Idle
+                if (lines.isNotEmpty()) WrittenLyrics.keep(WrittenLyrics.Song(entry.id, entry.title, entry.artist, entry.thumbnailUrl,
+                    lines.map { WrittenLyrics.Line(it.startMs, it.endMs, it.text) }, System.currentTimeMillis()))
+            }.onFailure { state = State.Failed(it.message ?: "$it"); Log.note("lyrics not written: $it", entry.id) }
+        }
+    }
+
+    fun stop() {
+        writer?.stop()
+        writer = null
+        job?.cancel()
+        job = null
+        if (state is State.Writing) state = State.Idle
+        song = null
+    }
+}
+
+/** The line being sung, over other apps. */
+object FloatingLyrics {
+    var on by mutableStateOf(false); private set
+}
