@@ -33,6 +33,8 @@ object Models {
         Stems("model_stems_scnet_q8.onnx", "Karaoke Stems", "Splits a song into vocals, drums, bass and other.", 26_844_182,
             "2b7ea1b451dc18a4c51d25ffbd4e4b3d4570bd9a1798425ba421f05b29abede5", "models-v1", "model_stems_scnet_q8.onnx",
             "https://github.com/kushagrasinghx/BitChord/releases/download/v1.11.1/model_stems_scnet_q8.onnx"),
+        Lyrics("lyric-ear.rten", "Word Timing", "Lights each word as it is sung.", 365_142_192,
+            "d12d384a2129215727047061ee63d042175228037cad71f7627632cb8486d52e", "lyrics-writer-v1", "lyric-ear.rten"),
         WriterEarSmall("writer-small-encoder.rten", "Lyrics Writer", "Writes down what is sung.", 112_381_056,
             "939db46c125d9f514f5a4cb612edc4b439fa0d66afa0cc40f4441f99f266d582", "lyrics-writer-v1", "writer-small-encoder.rten"),
         WriterHandSmall("writer-small-decoder.rten", "Lyrics Writer", "Writes down what is sung.", 141_370_112,
@@ -76,6 +78,7 @@ object Models {
                     epoch++
                     load()
                     if (model == Model.Vocals) Player.prepareNext()
+                    if (model == Model.Lyrics) com.bitchord.app.player.Lyrics.timingChanged()
                 } catch (e: CancellationException) {
                     status.remove(model)
                     throw e

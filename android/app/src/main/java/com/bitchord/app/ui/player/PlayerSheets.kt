@@ -28,6 +28,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -61,6 +64,7 @@ import com.bitchord.app.App
 import com.bitchord.app.data.Haptic
 import com.bitchord.app.data.Haptics
 import com.bitchord.app.data.Prefs
+import com.bitchord.app.player.Cast
 import com.bitchord.app.player.LyricWriting
 import com.bitchord.app.player.Lyrics
 import com.bitchord.app.player.LyricsTiming
@@ -141,13 +145,13 @@ fun lyricSources(): List<LyricsSource> {
 private fun SourceSheet() {
     val close = LocalCloseSheet.current; val song = Player.current; val scope = Lyrics
     var misses by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { if (Lyrics.states.isEmpty() && !Lyrics.loading) Lyrics.fetch() }
+    LaunchedEffect(Unit) { Lyrics.loadSources() }
     val all = lyricSources()
     fun now(it: LyricsSource) = Lyrics.lines.isNotEmpty() && (scope.source == it.label || scope.source == it.name)
     val found = all.filter { Lyrics.states[it.name] == LyricsProviderState.FOUND || now(it) }
     val none = all.filter { Lyrics.states[it.name].let { s -> s == LyricsProviderState.NOT_FOUND || s == LyricsProviderState.BLOCKED } && !now(it) }
     val busy = Lyrics.loading || Lyrics.states.values.any { it == LyricsProviderState.FETCHING }
-    FormSheet(tr("Lyrics Source"), leading = { RoundButton("arrow.clockwise", tr("Search Again"), { misses = false; Lyrics.fetch() }, enabled = !busy) }) {
+    FormSheet(tr("Lyrics Source"), leading = { RoundButton("arrow.clockwise", tr("Search Again"), { misses = false; Lyrics.searchAgain() }, enabled = !busy) }) {
         if (song != null) Row(Modifier.padding(horizontal = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Cover(song.thumbnailUrl, 48.dp, radius = 8.dp); Column { Text(song.title, Type.headline, lines = 1); Text(song.artist, Type.subheadline, colors.secondary, lines = 1) } }
         if (found.isEmpty() && !busy) EmptyState("quote.bubble", tr("No lyrics for this track"), tr("None of your sources has the words to this song yet."))
         else Section(modifier = Modifier.animateContentSize(Motion.smooth(0.3))) {
@@ -315,13 +319,29 @@ private fun Fader(title: String, symbol: String, level: Float, onChange: (Float)
 
 @Composable
 private fun OutputSheet() {
-    val close = LocalCloseSheet.current
+    val close = LocalCloseSheet.current; val context = LocalContext.current
+    DisposableEffect(Unit) { Cast.look(context); onDispose { Cast.stopLooking() } }
+    LaunchedEffect(Cast.casting) { val was = Cast.casting; snapshotFlow { Cast.casting }.collect { if (it && !was) close() } }
     FormSheet(tr("Play On")) {
         Section {
             for (device in Route.outputs.distinctBy { it.productName.toString() + it.type }) {
                 val phone = device.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER; val name = if (phone) tr("Phone Speaker") else device.productName.toString()
-                PickRow(name, if (phone) Route.speaker else name == Route.name) { if (!(if (phone) Route.speaker else name == Route.name)) system(); close() }
+                val here = Cast.device == null && if (phone) Route.speaker else name == Route.name
+                PickRow(name, here) { if (Cast.device != null) Cast.disconnect(true) else if (!here) system(); close() }
             }
+        }
+        val listed = Cast.device?.takeIf { used -> Cast.devices.none { it.id == used.id } }.let { listOfNotNull(it) + Cast.devices }
+        Section("Chromecast and Google Cast".let { tr(it) }, Cast.error ?: if (listed.isEmpty()) tr("Devices need to be on the same Wi‑Fi network.") else null) {
+            for (device in listed) {
+                val chosen = device.id == Cast.device?.id
+                Row(Modifier.fillMaxWidth().tap { if (!chosen) Cast.connect(device) }.padding(horizontal = 16.dp, vertical = 9.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    val used = chosen && Cast.casting
+                    Box(Modifier.size(34.dp).background(if (used) colors.accent else colors.label.copy(alpha = 0.1f), CapsuleShape), contentAlignment = Alignment.Center) { SymbolIcon("tv.and.hifispeaker.fill", 15.dp, tint = if (used) Color.White else colors.label) }
+                    Column(Modifier.weight(1f)) { Text(device.name, Type.body, lines = 1); if (device.model.isNotEmpty()) Text(device.model, Type.caption, colors.secondary, lines = 1) }
+                    if (chosen && Cast.connecting) Spinner(18.dp) else if (used) SymbolIcon("checkmark", 16.dp, tint = colors.accent)
+                }
+            }
+            if (listed.isEmpty()) Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Spinner(18.dp); Text(tr("Looking for devices…"), Type.body, colors.secondary) }
         }
         Section(footer = tr("Android moves the sound between headphones, speakers and other devices for every app at once.")) { LinkRow(tr("Choose in Android")) { system() }; LinkRow(tr("Bluetooth Settings")) { runCatching { App.instance.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } }
     }

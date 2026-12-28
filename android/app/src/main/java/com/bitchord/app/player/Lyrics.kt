@@ -71,6 +71,15 @@ object Lyrics {
     private var generation = 0
     private var needsLength = false
 
+    /** How far the phone is with the words' own times. */
+    enum class Timing { Idle, Analyzing, Complete, Partial, NoMatch }
+    var timing by mutableStateOf(Timing.Idle); private set
+    /** The lyric as it was found, before any word was timed here. */
+    private var untimed: List<LyricLineDto> = emptyList()
+    private var aligning: Job? = null
+    private var aheadOf: String? = null
+    private var aheadJob: Job? = null
+
     fun start() { Player.hooks.songChanged += { entry -> songChanged(entry) } }
 
     private fun settings(id: String) = listOf("lyrics_sources", "lyrics_source_order").joinToString("|") { Prefs.string(it) } +
@@ -96,9 +105,21 @@ object Lyrics {
         states.clear(); results.clear()
         choice = chosen(entry.id)
         looked = false
+        stopTiming()
         val length = if (Player.duration > 0) Player.duration else entry.durationSeconds
         needsLength = length <= 0
         if (!Prefs.bool("synced_lyrics", true) && !entry.isLocal) { show(emptyList(), null); loading = false; looked = true; return }
+        val done = LyricTimes.finished(entry.id, settings(entry.id))
+        if (done != null && WordTiming.wanted && (length <= 0 || kotlin.math.abs(done.seconds - length) <= 3)) {
+            found[entry.id]?.let { states.putAll(it.states); results.putAll(it.results) }
+            lines = done.lines; source = done.label; untimed = done.lines
+            timing = if (done.timed == done.total) Timing.Complete else Timing.Partial
+            sung.remove(entry.id)
+            Translator.lyricChanged()
+            loading = false; looked = true
+            return
+        }
+        if (WordTiming.ready) Player.loadedPath?.takeIf { Player.loadedId == entry.id && length > 0 }?.let { path -> LyricListener.open(entry.id, length, Player.now(), decoder(path)) } ?: LyricListener.warm()
         val ready = found[entry.id]?.takeIf { it.settings == settings(entry.id) && (length <= 0 || kotlin.math.abs(it.seconds - length) <= 3) && it.lines.isNotEmpty() }
         if (ready != null) {
             states.putAll(ready.states); results.putAll(ready.results)
@@ -122,7 +143,7 @@ object Lyrics {
         val texts = HashMap<String, List<LyricLineDto>>()
         val settings = settings(entry.id)
         LyricsBridge.fetchWithSourceStates(
-            entry.title, entry.artist, (length * 1000).toLong(), entry.albumName, entry.videoId, entry.source.takeIf { entry.isLocal && it.startsWith("/") }, emptyList(),
+            entry.title, entry.artist, (length * 1000).toLong(), entry.albumName, entry.videoId, entry.source.takeIf { entry.isLocal && it.startsWith("/") }, LyricsSetAside.sources(entry.id),
             callback = { name, _, lines ->
                 Player.scope.launch {
                     val wish = chosen(entry.id)?.let { wish -> texts[wish]?.takeIf { it.isNotEmpty() }?.let { wish to it } }
@@ -144,7 +165,121 @@ object Lyrics {
     private fun show(new: List<LyricLineDto>, from: String?) {
         lines = new
         source = from?.ifEmpty { null }
+        untimed = new
+        stopTiming()
         Translator.lyricChanged()
+        align()
+    }
+
+    // ---- When each word is sung --------------------------------------------
+
+    private fun stopTiming() { aligning?.cancel(); aligning = null; timing = Timing.Idle }
+
+    private fun decoder(path: String, soon: Boolean = true): LyricListener.Decode {
+        val headers = Player.loadedHeadersNow
+        return LyricListener.Decode { start, length, rate -> Player.engine?.decodeRegionPcm(path, start, length, headers, rate.toUInt(), soon) }
+    }
+
+    /** Listens for the words of the lyric that is shown, where the phone can and it is worth it. */
+    private fun align(closely: Boolean = false, useKept: Boolean = true, attempt: Int = 0) {
+        val entry = song ?: return
+        val lyric = untimed
+        val length = if (Player.duration > 0) Player.duration else entry.durationSeconds
+        if (lyric.none { !it.isGap } || !WordTiming.ready || length <= 0) return
+        val total = lyric.count(LyricFitter::needsWords)
+        val key = LyricTimes.key(entry.id, source, length, lyric)
+        if (useKept) LyricTimes.value(key)?.let { kept ->
+            lines = kept
+            timing = if (kept.none(LyricFitter::needsWords)) Timing.Complete else Timing.Partial
+            sung.remove(entry.id)
+            Translator.lyricChanged()
+            return
+        }
+        lines = LyricFitter.filled(lyric)
+        val path = Player.loadedPath?.takeIf { Player.loadedId == entry.id && it.isNotEmpty() } ?: return
+        aligning?.cancel()
+        timing = Timing.Analyzing
+        val now = generation
+        val label = source
+        fun current() = song?.id == entry.id && generation == now && untimed === lyric
+        aligning = Player.scope.launch {
+            val done = LyricFitter.fit(lyric, entry.id, length, Player.now(), soon = true, closely = closely, decode = decoder(path), playhead = { Player.now() },
+                early = { some -> if (current()) lines = LyricFitter.filled(some) })
+            if (!current()) return@launch
+            if (done == null || done.coverage.total > 0 && done.coverage.timed == 0 && !done.coverage.anotherSong) {
+                Log.note("lyrics: ${done?.note ?: "not timed"}", entry.id)
+                if (done == null && attempt < 3) { delay(8_000); if (current()) align(closely, useKept, attempt + 1); return@launch }
+                timing = Timing.NoMatch
+                return@launch
+            }
+            Log.note("lyrics: ${done.note}", entry.id)
+            if (done.coverage.anotherSong && LyricsSetAside.add(lyric, label, entry.id)) { found.remove(entry.id); fetch(entry); return@launch }
+            lines = done.lines
+            timing = if (done.coverage.anotherSong) Timing.NoMatch else if (done.coverage.timed == done.coverage.total) Timing.Complete else Timing.Partial
+            sung.remove(entry.id)
+            Translator.lyricChanged()
+            LyricTimes.insert(done.lines, key)
+            finish(entry, label, length, done)
+        }
+    }
+
+    private fun finish(entry: QueueEntry, label: String?, length: Double, done: LyricFitter.Outcome) {
+        LyricTimes.finish(LyricTimes.Finished(label, length, done.coverage.timed, done.coverage.total, done.lines, entry.id, entry.title, entry.artist, entry.thumbnailUrl), settings(entry.id))
+        Player.scope.launch(Dispatchers.IO) { HearingStore.remove(entry.id) }
+    }
+
+    val canRedoTiming: Boolean get() = WordTiming.ready && song != null && untimed.isNotEmpty() && !Player.loadedPath.isNullOrEmpty()
+
+    /** Listens again, slower and closer, from the words as they were found. */
+    fun redoTiming() {
+        val entry = song ?: return
+        if (!canRedoTiming) return
+        LyricTimes.forget(entry.id, settings(entry.id))
+        LyricListener.forget(entry.id)
+        generation++
+        stopTiming()
+        val label = source
+        fun again(lyric: List<LyricLineDto>, from: String?) { lines = lyric; source = from; untimed = lyric; align(closely = true, useKept = false) }
+        val known = label?.let { results[it] } ?: found[entry.id]?.takeIf { it.source == label }?.lines
+        if (!known.isNullOrEmpty()) return again(known, label)
+        val now = generation
+        ask(entry, Player.duration, live = { now == generation }) { answer -> if (now == generation && answer.lines.isNotEmpty()) again(answer.lines, answer.source.ifEmpty { null }) }
+    }
+
+    /** Word timing was switched on or off, or its model came or went. */
+    fun timingChanged() {
+        LyricListener.warm()
+        aheadJob?.cancel(); aheadOf = null
+        val entry = song ?: return
+        if (WordTiming.ready && (timing == Timing.Idle || timing == Timing.NoMatch)) align()
+        else if (!WordTiming.wanted) { found[entry.id]?.let { show(it.lines, it.source) } ?: fetch(entry) }
+    }
+
+    fun searchAgain() { song?.let { LyricTimes.forget(it.id, settings(it.id)); found.remove(it.id) }; fetch() }
+
+    /** Who has words for a song whose lyric came from what was kept. */
+    fun loadSources() {
+        val entry = song ?: return
+        if (states.isNotEmpty() || loading || entry.isLocal) return
+        val now = generation
+        LyricsBridge.fetchWithSourceStates(entry.title, entry.artist, (Player.duration * 1000).toLong(), entry.albumName, entry.videoId, null, emptyList(),
+            callback = { _, _, _ -> }, onSourceState = { name, _, state, some -> Player.scope.launch { if (now == generation) { states[name] = state; if (some.isNotEmpty()) results[name] = some } } })
+    }
+
+    /** The next song's words are timed before it begins, when this one is about to end and the player is looked at. */
+    fun timeAhead(entry: QueueEntry, path: String, length: Double) {
+        if (!WordTiming.ready || length <= 0 || !path.startsWith("/") || aheadOf == entry.id || LyricTimes.finished(entry.id, settings(entry.id)) != null) return
+        aheadJob?.cancel()
+        aheadOf = entry.id
+        aheadJob = Player.scope.launch {
+            fun due() = Player.duration > 0 && Player.duration - Player.now() < 40 && Player.isPlaying && (com.bitchord.app.ui.root.Navigation.player || FloatingLyrics.on) && !Power.low && !Power.hot
+            while (!due() || found[entry.id] == null) { delay(1_000); if (Player.nextEntry?.id != entry.id) { aheadOf = null; return@launch } }
+            val lyric = found[entry.id] ?: return@launch
+            if (lyric.lines.isEmpty() || !LyricFitter.prepare(lyric.lines, entry.id, length, decoder(path, false))) return@launch
+            val done = LyricFitter.fit(lyric.lines, entry.id, length, soon = true, decode = decoder(path, false)) ?: return@launch
+            Log.note("lyrics: ahead of time, ${done.note}", entry.id)
+            if (!done.coverage.anotherSong && (done.coverage.timed > 0 || done.coverage.total == 0)) finish(entry, lyric.source.ifEmpty { null }, length, done)
+        }
     }
 
     /** The next song's words are looked up before it begins. */
@@ -155,11 +290,14 @@ object Lyrics {
     }
 
     fun durationKnown() { if (needsLength && Player.duration > 0 && lines.isEmpty()) fetch() }
-    fun audioReady() { if (looked && lines.isEmpty()) song?.let(LyricWriting::nothingFound) }
+    fun audioReady() {
+        if (looked && lines.isEmpty()) song?.let(LyricWriting::nothingFound)
+        if (lines.isNotEmpty() && aligning?.isActive != true && timing == Timing.Idle) align()
+    }
 
     fun choose(name: String) {
         val entry = song ?: return
-        val text = if (name == WrittenLyrics.LABEL) WrittenLyrics.lines(entry.id) else results[name]
+        val text = if (name == WrittenLyrics.LABEL) WrittenLyrics.lines(entry.id) else results[name] ?: LyricsSetAside.lines(entry.id, name)
         if (text.isNullOrEmpty()) return
         choice = name
         Prefs.put("lyrics_choice_${entry.id}", name)
@@ -175,10 +313,10 @@ object Lyrics {
     private val sung = HashMap<String, List<Double>>()
 
     /** The words of a song, if somebody has looked them up lately. */
-    fun known(id: String): List<LyricLineDto>? = found[id]?.lines ?: WrittenLyrics.lines(id)
+    fun known(id: String): List<LyricLineDto>? = LyricTimes.finished(id, settings(id))?.lines ?: found[id]?.lines ?: WrittenLyrics.lines(id)
 
     /** Beginning and end of each line, by turns; null for a lyric nobody has or that has no times. */
-    fun sungLines(id: String): List<Double>? = sung[id] ?: found[id]?.let { spans(it.lines) }?.also { sung[id] = it }
+    fun sungLines(id: String): List<Double>? = sung[id] ?: known(id)?.let(::spans)?.also { sung[id] = it }
 
     internal fun spans(lines: List<LyricLineDto>): List<Double>? {
         val timed = lines.filter { it.text.isNotBlank() }

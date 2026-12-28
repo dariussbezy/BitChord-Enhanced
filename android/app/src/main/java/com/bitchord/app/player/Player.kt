@@ -133,6 +133,10 @@ object Player {
     private var warmJob: Job? = null
     private var warmedFor = ""
     private var clock: Job? = null
+    /** The phone's own Dolby decoder, for the song it plays. */
+    internal var dolby: Dolby? = null; private set
+    /** The engine rests: a receiver or the Dolby decoder has the song. */
+    private val elsewhere: Boolean get() = Cast.casting || dolby != null
     /** The screen is off or another app is in front. */
     var away = false; set(value) { if (field != value) { field = value; paceClock() } }
     /** Somebody looks at the numbers of the sound. */
@@ -224,14 +228,14 @@ object Player {
         val engine = engine ?: return
         val now = SystemClock.elapsedRealtime()
         sleepAt?.let { if (System.currentTimeMillis() >= it) { sleepAt = null; pause(PauseCause.SleepTimer) } else if (it - System.currentTimeMillis() < 10_000) engine.setSleepGain((it - System.currentTimeMillis()) / 10_000f) }
-        watchStream(engine, now)
+        if (!elsewhere) watchStream(engine, now)
         if (!isPlaying) return
-        setPosition(engine.positionSeconds())
+        setPosition(now())
         if (mixing && (mixUntil < now || engine.mixState() == null && mixUntil - now < 0)) endMix()
         if (now - secondAt < 900) return
         secondAt = now
-        val stats = engine.nerdStats()
-        if (statsWatched > 0 || nerd == null || nerd?.codec != stats.codec || nerd?.kbps != stats.kbps || nerd?.sampleRate != stats.sampleRate) nerd = stats
+        val stats = if (Cast.casting) null else dolby?.stats ?: engine.nerdStats()
+        if (stats == null) nerd = null else if (statsWatched > 0 || nerd == null || nerd?.codec != stats.codec || nerd?.kbps != stats.kbps || nerd?.sampleRate != stats.sampleRate) nerd = stats
         val song = current ?: return
         Listening.sample(song, duration)
         historyId?.let { PlaybackTrackerBridge.onProgress(it, position.toLong()) }
@@ -249,9 +253,9 @@ object Player {
     }
 
     /** Where the listener is, to the frame: what lyrics follow. */
-    fun heard(): Double = if (isPlaying) engine?.heardPositionSeconds() ?: position else position
-    fun now(): Double = if (isPlaying) engine?.positionSeconds() ?: position else position
-    fun mixState(): MixStateRec? = engine?.mixState()
+    fun heard(): Double = if (!isPlaying) position else Cast.position ?: dolby?.position ?: engine?.heardPositionSeconds() ?: position
+    fun now(): Double = if (!isPlaying) position else Cast.position ?: dolby?.position ?: engine?.positionSeconds() ?: position
+    fun mixState(): MixStateRec? = if (elsewhere) null else engine?.mixState()
 
     // ---- Playing a list ----------------------------------------------------
 
@@ -365,6 +369,7 @@ object Player {
 
     private fun load(index: Int, at: Double = 0.0, fill: Boolean = true, fresh: Boolean = false, keepIntent: Boolean = false, settling: Boolean = false, reuse: ResolvedSource? = null) {
         val entry = queue.getOrNull(index) ?: return
+        if (Cast.casting) return loadOnReceiver(index, at, fill)
         val engine = engine
         val silent = !isPlaying && !isBuffering
         val shouldPlay = isPlaying || isBuffering && !holdAfterLoad
@@ -385,6 +390,7 @@ object Player {
         if (keepsOutput) gate.advance(generation) { engine?.clearVoices() }
         else { runCatching { engine?.pause() }; gate.advance(generation) { engine?.stop() } }
         endMix()
+        dolby?.stop(); dolby = null
         plan = null; planReason = null; transitionWindow = null
         playingIndex = index
         current = entry
@@ -412,6 +418,20 @@ object Player {
                 val source = reuse ?: withContext(Dispatchers.IO) { Streams.resolve(entry, fresh) }
                 if (playGeneration != generation) return@launch
                 origins[entry.id] = source
+                if (Dolby.kind(source) != null) {
+                    val made = Dolby.open(entry, source, at)
+                    if (playGeneration != generation) { made.stop(); return@launch }
+                    dolby = made
+                    made.onEnd = { if (dolby === made) trackEnded(TrackEndReason.NATURAL, "") }
+                    made.onFailure = { why -> if (dolby === made) { made.stop(); dolby = null; state = PlaybackState.BUFFERING; failed(entry, StreamError(tr("The audio stream failed; requesting a fresh stream."), why)) } }
+                    made.speed(speed.toFloat())
+                    gain()
+                    val hold = holdAfterLoad
+                    if (!hold) made.play()
+                    loaded(entry, index, made.info, at, source.headers)
+                    if (hold) { holdAfterLoad = false; state = PlaybackState.PAUSED; announce(); save() }
+                    return@launch
+                }
                 val info = gate.perform(generation) {
                     engine!!.loadTrackPaused(request(entry, source, at))
                 } ?: return@launch
@@ -447,17 +467,17 @@ object Player {
         state = PlaybackState.PLAYING
         pauseCause = PauseCause.None
         lastError = null
-        Sound.songStarted(engine)
-        nerd = engine?.nerdStats()
+        if (dolby == null) Sound.songStarted(engine)
+        nerd = dolby?.stats ?: engine?.nerdStats()
         began(entry)
         announce()
         save()
         paceClock()
         fillWindow()
         prepareNext()
-        Autoplay.sequence()
+        if (dolby == null) Autoplay.sequence()
         Lyrics.audioReady()
-        QualitySearch.look(entry)
+        if (dolby == null) QualitySearch.look(entry)
     }
 
     private fun began(entry: QueueEntry) {
@@ -523,6 +543,7 @@ object Player {
     fun toggle() {
         interrupted = false
         hooks.intent()
+        if (Cast.casting) return Cast.toggle()
         val song = current
         if (isBuffering) {
             holdAfterLoad = true
@@ -556,6 +577,7 @@ object Player {
         Listening.resumed()
         paceClock()
         announce()
+        dolby?.let { return it.play() }
         scope.launch {
             try {
                 gate.perform(generation) {
@@ -568,14 +590,17 @@ object Player {
     }
 
     fun pause(cause: PauseCause = PauseCause.User) {
+        // Headphones pulled out of the phone do not silence the television.
+        if (Cast.casting) { if (cause == PauseCause.User || cause == PauseCause.SleepTimer) Cast.pause(); return }
         if (!isPlaying && !isBuffering) return
         val loading = isBuffering
         resumeGeneration++
         interrupted = cause == PauseCause.Interruption
         pauseCause = cause
         waitingForNetwork = null
-        if (!loading) setPosition(engine?.positionSeconds() ?: position)
+        if (!loading) setPosition(now())
         state = PlaybackState.PAUSED
+        dolby?.pause()
         runCatching { engine?.pause() }
         if (loading) {
             playGeneration++
@@ -620,6 +645,7 @@ object Player {
     /** The next song stands ready in the engine: it starts without a gap. */
     private fun skipToArmed(target: Int): Boolean {
         val engine = engine ?: return false
+        if (elsewhere) return false
         val entry = queue[target]
         if (!isPlaying || loadedId == null || loadedId != current?.id) return false
         val armed = engine.pendingTrack() ?: return false
@@ -667,13 +693,14 @@ object Player {
         if (!to.isFinite()) return
         val seconds = to.coerceIn(0.0, if (duration > 0) duration else Double.MAX_VALUE)
         hooks.intent()
+        if (Cast.casting) { Lyrics.sought(seconds); return Cast.seek(seconds) }
         if (loadedId == null || loadedId != current?.id) {
             current?.let { restored = it.id to seconds; setPosition(seconds) }
             return announce()
         }
         if (seconds <= 0.1 && position > 10 && isPlaying) historyId?.let { PlaybackTrackerBridge.onTrackChanged(position.toLong()); PlaybackTrackerBridge.onPlaying(it) }
         Lyrics.sought(seconds)
-        engine?.seek(seconds)
+        dolby?.seek(seconds) ?: engine?.seek(seconds)
         setPosition(seconds)
         stillAt = -1.0
         announce()
@@ -725,6 +752,7 @@ object Player {
         speed = value.coerceIn(0.5, 2.0)
         Prefs.put("playback_speed", speed.toFloat())
         runCatching { engine?.setPlaybackSpeed(speed.toFloat()) }
+        dolby?.speed(speed.toFloat())
         announce()
     }
 
@@ -777,7 +805,7 @@ object Player {
         gain()
     }
     fun changeVolume(value: Float) { volume = value.coerceIn(0f, 1f); Prefs.put("app_volume", volume); gain() }
-    private fun gain() { engine?.setVolume(volume * volume * volume * if (ducked) 0.16f else 1f) }
+    private fun gain() { val level = volume * volume * volume * if (ducked) 0.16f else 1f; engine?.setVolume(level); dolby?.volume(level) }
 
     internal fun duck(on: Boolean) {
         if (on == ducked) return
@@ -785,8 +813,120 @@ object Player {
         ducked = on
         val to = if (on) 0.16f else 1f
         scope.launch {
-            for (step in 1..20) { engine?.setVolume(volume * volume * volume * (from + (to - from) * step / 20)); delay(10) }
+            for (step in 1..20) { val level = volume * volume * volume * (from + (to - from) * step / 20); engine?.setVolume(level); dolby?.volume(level); delay(10) }
         }
+    }
+
+    // ---- On another device ---------------------------------------------------
+
+    private var announced: String? = null
+    private var refusals = 0
+
+    /** The song leaves the phone: where it was, and whether it was playing. */
+    internal fun handOverToReceiver(): Pair<Double, Boolean> {
+        val playing = isPlaying || isBuffering && !holdAfterLoad
+        val at = if (loadedId != null && loadedId == current?.id) now() else restored?.takeIf { it.first == current?.id }?.second ?: position
+        letGoOfEngine()
+        restored = null
+        setPosition(at)
+        state = if (playing) PlaybackState.BUFFERING else PlaybackState.PAUSED
+        Focus.release()
+        startEngine()
+        paceClock()
+        announce()
+        return at to playing
+    }
+
+    internal fun returnFromReceiver(at: Double, playing: Boolean) {
+        letGoOfEngine()
+        setPosition(at)
+        state = PlaybackState.PAUSED
+        restored = current?.let { it.id to at }
+        announce()
+        save()
+        if (playing) toggle()
+    }
+
+    private fun letGoOfEngine() {
+        playGeneration++
+        resumeGeneration++
+        nextJob?.cancel()
+        waitingForNetwork = null
+        interrupted = false
+        holdAfterLoad = false
+        loadingGeneration = null
+        endMix()
+        plan = null; planReason = null; transitionWindow = null
+        dolby?.stop(); dolby = null
+        loadedId = null
+        loadedPath = null
+        nerd = null
+        runCatching { engine?.pause() }
+        gate.advance(playGeneration) { engine?.stop() }
+    }
+
+    private fun loadOnReceiver(index: Int, at: Double, fill: Boolean) {
+        val entry = queue[index]
+        if (historyId != null) PlaybackTrackerBridge.onTrackChanged(position.toLong())
+        playingIndex = index
+        current = entry
+        historyId = youtubeId(entry)
+        restored = null
+        setPosition(at)
+        duration = entry.durationSeconds
+        lastError = null
+        state = PlaybackState.BUFFERING
+        scrobbled = false
+        announced = null
+        songChanged(entry)
+        save()
+        fillWindow()
+        Autoplay.fill(force = fill)
+        Cast.load(entry, at, true)
+    }
+
+    internal fun followReceiver(session: CastSession, loading: Boolean) {
+        val next = when {
+            loading || session.play == CastSession.Play.Loading -> PlaybackState.BUFFERING
+            session.play == CastSession.Play.Playing -> PlaybackState.PLAYING
+            else -> PlaybackState.PAUSED
+        }
+        if (!loading) {
+            setPosition(session.position)
+            if (session.duration > 0 && kotlin.math.abs(duration - session.duration) > 0.5) { duration = session.duration; Lyrics.durationKnown() }
+        }
+        if (state == next) return
+        state = next
+        val entry = current
+        if (next == PlaybackState.PLAYING && entry != null && announced != entry.id) { announced = entry.id; refusals = 0; began(entry) }
+        paceClock()
+        announce()
+    }
+
+    internal fun receiverFinishedTrack() {
+        if (historyId != null) PlaybackTrackerBridge.onPlaybackFinished(duration.toLong())
+        current?.let { if (!scrobbled) { scrobbled = true; ScrobbleBridge.scrobble(it.artist, it.title, it.albumName, duration.toInt()) } }
+        historyId = null
+        when {
+            sleepAfterTrack -> sleepAfterTrack = false
+            repeat == RepeatMode.One -> return load(playingIndex, fill = false)
+            nextPlayable(playingIndex) != null || repeat == RepeatMode.All -> return advance(byListener = false)
+        }
+        state = PlaybackState.PAUSED
+        setPosition(0.0)
+        announce()
+    }
+
+    internal fun receiverRefusedTrack(name: String) {
+        val entry = current ?: return
+        refusals++
+        val message = tr("“%@” can’t be played on %@.", entry.title, name)
+        val next = nextPlayable(playingIndex)
+        if (refusals <= 3 && next != null) { load(next, fill = false); lastError = message; return }
+        lastError = message
+        refusals = 0
+        state = PlaybackState.PAUSED
+        announce()
     }
 
     // ---- What the engine says ----------------------------------------------
@@ -960,6 +1100,7 @@ object Player {
     fun prepareNext() {
         nextJob?.cancel()
         if (sleepAfterTrack || loadedId == null || loadedId != current?.id || engine == null) return
+        if (elsewhere) { if (!Cast.casting) nextEntry?.let { next -> warm(); if (next.id != current?.id) { Lyrics.ahead(next); nextJob = scope.launch(Dispatchers.IO) { delay(4_000); runCatching { Streams.resolve(next) } } } }; return }
         nextRevision++
         gate.revision = nextRevision
         NextSong.prepare(playGeneration, nextRevision)

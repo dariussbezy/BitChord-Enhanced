@@ -217,7 +217,12 @@ private fun Page(page: LyricPage, picking: LyricPicking, controlsUp: Boolean, on
                 }
             }
             if (picking.active) ShareBar(page, picking)
-            val status = Translator.status ?: if (Look.on(PlayerSwitch.LyricsCredit) && Lyrics.source != null) (if (page.synced) tr("Lyrics by %@", Lyrics.source!!) else tr("Lyrics by %@ · not synced", Lyrics.source!!)) else null
+            val status = Translator.status ?: if (Look.on(PlayerSwitch.LyricsCredit) && Lyrics.source != null) when (Lyrics.timing) {
+                Lyrics.Timing.Analyzing -> tr("Lyrics by %@ · timing the words…", Lyrics.source!!)
+                Lyrics.Timing.Complete -> tr("Lyrics by %@ · timed by BitChord", Lyrics.source!!)
+                Lyrics.Timing.Partial -> tr("Lyrics by %@ · partly timed by BitChord", Lyrics.source!!)
+                else -> if (page.synced) tr("Lyrics by %@", Lyrics.source!!) else tr("Lyrics by %@ · not synced", Lyrics.source!!)
+            } else null
             if (status != null && controlsUp) Text(status, Type.subheadline.medium, Color.White.copy(alpha = 0.72f), Modifier.fillMaxWidth().padding(horizontal = 24.dp).tap { PlayerSheets.lyricsSource() })
         }
     }

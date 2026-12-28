@@ -71,6 +71,7 @@ import com.bitchord.app.data.Look
 import com.bitchord.app.data.PlayerFeature
 import com.bitchord.app.data.PlayerSwitch
 import com.bitchord.app.player.BestPart
+import com.bitchord.app.player.Cast
 import com.bitchord.app.player.PhoneVolume
 import com.bitchord.app.player.Player
 import com.bitchord.app.player.QualitySearch
@@ -241,7 +242,7 @@ fun VolumeRow(modifier: Modifier = Modifier) {
     val ink = Color.White.copy(alpha = 0.6f + 0.4f * grab)
     Row(modifier.fillMaxWidth().graphicsLayer { if (!still) { scaleX = 1 + 0.035f * grab; scaleY = scaleX } }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Glyph("speaker.fill", 20.dp, 14.dp, tint = ink)
-        PullBar({ if (phone) PhoneVolume.level else Player.volume }, { held = it != null; if (it != null) { if (phone) PhoneVolume.set(it) else Player.changeVolume(it) } }, {}, Modifier.weight(1f), 30.dp, true) { at, thick ->
+        PullBar({ if (Cast.casting) Cast.volume else if (phone) PhoneVolume.level else Player.volume }, { held = it != null; if (it != null) { if (Cast.casting) Cast.changeVolume(it) else if (phone) PhoneVolume.set(it) else Player.changeVolume(it) } }, {}, Modifier.weight(1f), 30.dp, true) { at, thick ->
             val y = (size.height - thick) / 2; val round = CornerRadius(thick / 2)
             drawRoundRect(Color.White.copy(alpha = 0.26f), Offset(0f, y), Size(size.width, thick), round)
             clipPill(y, thick) { drawRect(Color.White.copy(alpha = 0.72f + 0.28f * grab), Offset(0f, y), Size(size.width * at, thick)) }
@@ -305,6 +306,8 @@ fun quality(): QualityBadge? {
     val codec = stats?.codec.orEmpty()
     val lossless = codec.isNotEmpty() && StreamFormat(codec).isLossless == true
     return when {
+        codec == "EAC3-JOC" -> QualityBadge("Dolby Atmos", "waveform", true)
+        codec == "EAC3" || codec == "AC3" || codec == "AC4" -> QualityBadge("Dolby Audio", "waveform", true)
         lossless -> QualityBadge(tr(if ((stats?.bitDepth?.toInt() ?: 0) > 16 || (stats?.sampleRate?.toInt() ?: 0) > 48_000) "Hi-Res Lossless" else "Lossless"), "waveform", true, upgraded = upgraded)
         (stats?.kbps?.toInt() ?: 0) >= 256 -> QualityBadge(tr("High quality"), "headphones", searching = searching, upgraded = upgraded)
         codec.isEmpty() && searching -> QualityBadge(tr("Upgrading Quality"), "waveform", searching = true)

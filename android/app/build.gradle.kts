@@ -107,6 +107,9 @@ dependencies {
 
     // The system's player, on the lock screen and in the notifications.
     implementation("androidx.media3:media3-session:1.11.1")
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
+    implementation("androidx.media3:media3-ui-compose:1.11.1")
 
     testImplementation("junit:junit:4.13.2")
     // Screens drawn on the machine that builds: see src/test/…/Screens.kt.

@@ -19,6 +19,9 @@ mod android;
 pub mod analyzer;
 pub mod decode;
 pub mod diagnostics;
+// On the iPhone Core ML listens.
+#[cfg(not(target_vendor = "apple"))]
+pub mod ear;
 pub mod eq;
 pub mod karaoke;
 pub mod lyric_fit;
@@ -115,7 +118,23 @@ mod qos {
         }
     }
 
-    #[cfg(not(target_vendor = "apple"))]
+    /// Android gives an app's threads one weight unless told otherwise. These
+    /// are the ones its own `Process` class names: background, default, audio.
+    #[cfg(target_os = "android")]
+    fn weigh_current_thread(nice: i32) {
+        // SAFETY: two integers in, one out. 0 is the calling thread; where the
+        // system refuses, the thread stays as it was.
+        unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, nice); }
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn settle_current_thread() { weigh_current_thread(10); }
+    #[cfg(target_os = "android")]
+    pub fn hurry_current_thread() { weigh_current_thread(0); }
+    #[cfg(target_os = "android")]
+    pub fn raise_current_thread() { weigh_current_thread(-16); }
+
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     pub fn settle_current_thread() {}
 
     /// Puts the calling thread in the user-initiated class: work somebody waits
@@ -128,11 +147,10 @@ mod qos {
         }
     }
 
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     pub fn hurry_current_thread() {}
 
-    /// Nothing to raise: only Apple platforms express a scheduling class here,
-    /// and on the others the equivalent is the platform's own audio policy.
-    #[cfg(not(target_vendor = "apple"))]
+    /// Nothing to raise elsewhere.
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     pub fn raise_current_thread() {}
 }

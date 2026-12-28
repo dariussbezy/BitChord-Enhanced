@@ -14,6 +14,7 @@ import com.bitchord.app.data.Look
 import com.bitchord.app.data.PlayerFeature
 import com.bitchord.app.data.PlayerSwitch
 import com.bitchord.app.player.BestPart
+import com.bitchord.app.player.Cast
 import com.bitchord.app.player.FloatingLyrics
 import com.bitchord.app.player.Lyrics
 import com.bitchord.app.player.Player
@@ -72,7 +73,8 @@ class PlayerTools(val pane: Pane, val show: (Pane) -> Unit, val picking: LyricPi
             PlayerFeature.Romanize -> version(Translator.Mode.Romanize, feature, hasLyrics)
             PlayerFeature.MusicVideo -> null
             PlayerFeature.ListenTogether -> of(feature) { PartySheets.open() }
-            PlayerFeature.AudioOutput -> of(feature, Route.symbol, Route.name) { PlayerSheets.output() }
+            PlayerFeature.AudioOutput -> of(feature, if (Cast.casting) "tv.and.hifispeaker.fill" else Route.symbol, Cast.device?.takeIf { Cast.casting }?.name ?: Route.name) { PlayerSheets.output() }
+            PlayerFeature.PlayOn -> of(feature, on = Cast.casting) { PlayerSheets.output() }
             PlayerFeature.MixWithOthers -> of(feature, on = Player.mixesWithOthers) { Player.changeMixesWithOthers(!Player.mixesWithOthers); if (Player.mixesWithOthers) Toast.show(tr("Other apps stay audible.")) }
             PlayerFeature.Quality -> quality()?.let { of(feature, it.symbol, it.title) { PlayerSheets.pipeline() } }
             PlayerFeature.PlayingFrom -> originCaption()?.let { of(feature, label = it, enabled = false) }
@@ -82,6 +84,7 @@ class PlayerTools(val pane: Pane, val show: (Pane) -> Unit, val picking: LyricPi
             PlayerFeature.SpeedPitch -> of(feature) { PlayerSheets.speedPitch() }
             PlayerFeature.LyricsSource -> of(feature, label = Lyrics.source?.let { tr("Lyrics by %@", it) } ?: feature.title) { PlayerSheets.lyricsSource() }
             PlayerFeature.LyricsOffset -> of(feature, enabled = hasLyrics) { PlayerSheets.lyricsTiming() }
+            PlayerFeature.RedoTiming -> if (!Lyrics.canRedoTiming) null else of(feature, enabled = hasLyrics) { Lyrics.redoTiming(); Toast.show(tr("Listening to this song again, closer this time")) }
             PlayerFeature.FloatingLyrics -> of(feature, on = FloatingLyrics.on, enabled = FloatingLyrics.on || hasLyrics) { FloatingLyrics.toggle() }
             PlayerFeature.ShareLyrics -> of(feature, enabled = hasLyrics) { show(Pane.Lyrics); picking.on = true }
             PlayerFeature.SleepTimer -> sleepStatus().let { left -> of(feature, label = left?.let { tr("Sleep timer · %@", it) } ?: feature.title, on = if (left == null) null else true, choices = Actions.sleepChoices()) }

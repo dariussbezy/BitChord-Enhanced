@@ -249,6 +249,8 @@ private fun rowsOf(page: SettingsPage, query: String): List<RowList.Group> = Row
             switch("lyrics_blur", "Blur Other Lines", null, true, "focus", shown = synced) { AppSettings.setLyricsBlur(it) }
             switch("player_lyric_line", "Show Current Line in Player", null, true, "preview", shown = synced)
             group(tr("Timing"))
+            row("Word Timing", "karaoke", "word by word", "model", shown = synced) { LinkRow(tr("Word Timing"), wordTimingState()) { open { WordTimingPage() } } }
+            row("Timed Lyrics", "list", "saved", "delete", shown = synced && com.bitchord.app.player.WordTiming.wanted) { LinkRow(tr("Timed Lyrics")) { open { TimedLyricsPage() } } }
             row("Lyrics Timing", "offset", "delay", "bluetooth", "headphones", shown = synced) { LinkRow(tr("Lyrics Timing"), "%+.2f s".format(LyricsTiming.ms / 1000f)) { PlayerSheets.lyricsTiming() } }
             row("Write Missing Lyrics", "transcribe", "no lyrics", "second voice", shown = synced) { LinkRow(tr("Write Missing Lyrics"), tr(if (!LyricWriting.size.ready) "Not Installed" else if (LyricWriting.automatic) "On" else "When Asked")) { open { SettingsForm(tr("Write Missing Lyrics")) { WritingRows() } } } }
             group()

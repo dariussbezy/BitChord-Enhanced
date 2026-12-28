@@ -50,7 +50,9 @@ import com.bitchord.app.player.Equalizer
 import com.bitchord.app.player.Log
 import com.bitchord.app.player.LyricWriting
 import com.bitchord.app.player.Lyrics
+import com.bitchord.app.player.LyricTimes
 import com.bitchord.app.player.Models
+import com.bitchord.app.player.WordTiming
 import com.bitchord.app.player.Player
 import com.bitchord.app.player.QueueEntry
 import com.bitchord.app.player.Sound
@@ -193,7 +195,38 @@ private fun TonePad(enabled: Boolean) = Column(verticalArrangement = Arrangement
 fun ModelsPage() = SettingsForm(tr("Models")) {
     Section(tr("Automix"), tr("BitChord finds beats and keys by itself. This one hears where somebody sings, so two voices never meet in a mix.")) { ModelRow(Models.Model.Vocals.title, Models.Model.Vocals.detail, listOf(Models.Model.Vocals)) }
     Section(tr("Karaoke")) { ModelRow(Models.Model.Stems.title, Models.Model.Stems.detail, listOf(Models.Model.Stems)) }
-    Section(tr("Lyrics")) { for (size in LyricWriting.Size.entries) ModelRow("${tr("Lyrics Writer")} · ${size.title}", null, size.models) }
+    Section(tr("Lyrics")) { ModelRow(Models.Model.Lyrics.title, Models.Model.Lyrics.detail, listOf(Models.Model.Lyrics)); for (size in LyricWriting.Size.entries) ModelRow("${tr("Lyrics Writer")} · ${size.title}", null, size.models) }
+}
+
+@Composable
+fun wordTimingState(): String { Prefs.epoch; return tr(if (!WordTiming.wanted) "Off" else when (Models.status(Models.Model.Lyrics)) { Models.Status.Installed -> "On"; is Models.Status.Downloading -> "Downloading"; else -> "Not Installed" }) }
+
+@Composable
+fun WordTimingPage() = SettingsForm(tr("Word Timing")) {
+    Prefs.epoch
+    Section(footer = tr("Lights each word as it is sung. Works the device harder.") + "\n" + tr("Works in most languages.")) {
+        ToggleRow(tr("Word Timing"), WordTiming.wanted) { on -> WordTiming.wanted = on; if (on) Models.download(Models.Model.Lyrics) else Models.cancel(Models.Model.Lyrics) }
+    }
+    Section { ModelRow(Models.Model.Lyrics.title, null, listOf(Models.Model.Lyrics)) }
+}
+
+@Composable
+fun TimedLyricsPage() {
+    var all by remember { mutableStateOf<List<LyricTimes.Saved>?>(null) }; var again by remember { mutableStateOf(0) }
+    LaunchedEffect(again) { all = LyricTimes.saved() }
+    val songs = all.orEmpty()
+    ListPage(tr("Timed Lyrics"), trailing = { if (songs.isNotEmpty()) RoundButton("trash", tr("Clear All"), { Alerts.confirm(tr("Delete all timed lyrics?"), tr("The songs are listened to again when they next play."), tr("Delete")) { Player.scope.launch { LyricTimes.deleteAll(); again++ } } }) }, ground = colors.groupedBackground) {
+        if (all == null) item { Box(Modifier.fillMaxWidth().padding(60.dp), contentAlignment = Alignment.Center) { Spinner() } }
+        else if (songs.isEmpty()) item { EmptyState("quote.bubble", tr("No Timed Lyrics"), tr("Songs show up here once Word Timing has listened to them.")) }
+        else {
+            item("sum") { Text("${songCount(songs.size)} · ${sizeOf(songs.sumOf { it.bytes })}", Type.footnote, colors.secondary, Modifier.padding(start = 24.dp, bottom = 8.dp)) }
+            itemsIndexed(songs, key = { _, it -> it.file.path }) { _, saved -> val song = saved.song; Row(Modifier.fillMaxWidth().animateItem().padding(horizontal = 20.dp, vertical = 6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Cover(song.art, 44.dp, radius = 6.dp)
+                Column(Modifier.weight(1f)) { Text(song.title.orEmpty(), Type.body, lines = 1); Text(listOfNotNull(song.artist, song.label, if (song.total > 0) tr("%@ of %@ lines", song.timed, song.total) else null).filter { it.isNotEmpty() }.joinToString(" · "), Type.footnote, colors.secondary, lines = 1) }
+                Pressable({ Player.scope.launch { LyricTimes.delete(saved); again++ } }, Modifier.size(36.dp), label = tr("Delete")) { SymbolIcon("trash", 16.dp, tint = colors.red) }
+            } }
+        }
+    }
 }
 
 @Composable

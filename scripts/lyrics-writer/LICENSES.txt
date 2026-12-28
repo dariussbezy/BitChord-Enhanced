@@ -27,3 +27,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+lyric-ear.rten is Meta's Omnilingual ASR CTC 300M v2
+(https://github.com/facebookresearch/omnilingual-asr, Apache License 2.0,
+https://www.apache.org/licenses/LICENSE-2.0), quantized to 8 bits and exported by
+k2-fsa (https://github.com/k2-fsa/sherpa-onnx, Apache License 2.0), with the graph
+rebuilt by scripts/lyrics-ear/rebuild.py. It is used to place known words in time,
+never to transcribe.

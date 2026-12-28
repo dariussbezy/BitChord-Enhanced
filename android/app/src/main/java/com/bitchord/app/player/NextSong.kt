@@ -101,7 +101,7 @@ internal object NextSong {
                 val safety = if (automix) constrainAutomixPlanForSources(
                     plain(TransitionStyleRec.EQUAL_POWER, minOf(5.0, safeFade), outgoing, "safety:", true), expected, source.source, outgoing, incoming) else null
                 gate.perform(generation, revision) { engine.queueNextIfCurrent(player.request(next, source, 0.0, safety), expected) } ?: return@launch
-                withContext(Dispatchers.Main) { if (wanted()) { if (safety != null) player.adopt(safety); if (!itself) { Lyrics.ahead(next); QualitySearch.lookAhead(next, source) } } }
+                withContext(Dispatchers.Main) { if (wanted()) { if (safety != null) player.adopt(safety); if (!itself) { Lyrics.ahead(next); Lyrics.timeAhead(next, source.source, incoming); QualitySearch.lookAhead(next, source) } } }
                 Regions.prepare(engine, expected, player.youtubeId(now))
                 Regions.prepare(engine, source.source, player.youtubeId(next))
                 if (!automix) return@launch
