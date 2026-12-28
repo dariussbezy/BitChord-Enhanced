@@ -239,3 +239,17 @@ fn the_music_under_the_words_is_turned_down() {
     assert!((even + 10.0).abs() < 1.0 && loud < even - 4.0 && soft > even + 2.0, "{even} {loud} {soft}");
     assert!([even, loud, soft].iter().all(|db| (-18.0..=-6.0).contains(db)));
 }
+
+/// Without the ear for voices, and without a lyric, a mix is not cut down to
+/// nothing: one song goes, and the other comes.
+#[test]
+fn not_knowing_who_sings_makes_no_cut() {
+    use super::super::voices::{careful, unknown, CAREFUL_SECONDS};
+    let out = record(&[(16.0, 0.6, false), (184.0, 1.0, true)]);
+    let deaf = Analysis { voice_from_lyric: false, ..out.clone() };
+    let mut plan = at_the_edges(&out, 0.0, 8.0);
+    assert!(!unknown(&out, &out, &plan));
+    assert!(unknown(&deaf, &out, &plan) && unknown(&out, &deaf, &plan) && unknown(&out, &Analysis::default(), &plan));
+    careful(&mut plan, out.duration);
+    assert!(plan.one_after_the_other && plan.fade_seconds == CAREFUL_SECONDS);
+}

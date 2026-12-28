@@ -185,6 +185,19 @@ fn held_gains(progress: f64, hold: f64, underlay_db: f64) -> (f32, f32) {
     (rise as f32, angle.cos() as f32)
 }
 
+/// How much of the fade each of the two has when one goes after the other.
+const EACH_SHARE: f64 = 0.66;
+
+/// The `(rise, fall)` pair that lets one song go before the other comes: in the
+/// middle both are 9 dB down, and a voice in either is no more than a trace.
+pub(super) fn careful_gains(progress: f64) -> (f32, f32) {
+    let p = progress.clamp(0.0, 1.0);
+    let quarter = core::f64::consts::FRAC_PI_2;
+    let fall = ((p / EACH_SHARE).min(1.0) * quarter).cos();
+    let rise = (((p - (1.0 - EACH_SHARE)) / EACH_SHARE).max(0.0) * quarter).sin();
+    (rise as f32, fall as f32)
+}
+
 /// The incoming's level by the throw when an effect plan does not carry one.
 pub(super) const EFFECT_INTRO_DB: f64 = -4.0;
 /// Under the outgoing the incoming's bass is held out: one low end at a time,

@@ -1423,3 +1423,20 @@ fn the_last_words_are_not_faded() {
         assert!(rise > 0.999 && fall < 0.001);
     }
 }
+
+/// Not knowing who sings where, one song goes before the other comes: never
+/// both loud, never silence for long, and neither jumps.
+#[test]
+fn one_song_after_the_other() {
+    let plan = TransitionPlan { one_after_the_other: true, fade_seconds: 5.0, ..Default::default() };
+    let mut last = crate::mixer::blend_gains(&plan, 0.0, 5.0);
+    assert!(last.0 < 0.001 && last.1 > 0.999);
+    for step in 1..=500 {
+        let (rise, fall) = crate::mixer::blend_gains(&plan, step as f64 / 500.0, 5.0);
+        assert!(rise.min(fall) < 0.45, "both at {step}: {rise} {fall}");
+        assert!(rise.max(fall) > 0.35, "neither at {step}: {rise} {fall}");
+        assert!((rise - last.0).abs() < 0.02 && (fall - last.1).abs() < 0.02);
+        last = (rise, fall);
+    }
+    assert!(last.0 > 0.999 && last.1 < 0.001);
+}

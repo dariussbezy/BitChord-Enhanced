@@ -144,6 +144,9 @@ pub struct TransitionPlan {
     /// How loud the outgoing's music still is as the incoming's voice begins,
     /// in dB. 0 = the usual.
     pub under_voice_db: f64,
+    /// Nobody knows who sings where: the outgoing has all but gone before the
+    /// incoming is up, so that two voices never stand beside each other.
+    pub one_after_the_other: bool,
     /// F's loop bridge: where on the outgoing's timeline the measured unit
     /// starts, how long it is (the measured downbeat span), and how many times
     /// it is replayed. 0 = no bridge.
@@ -299,6 +302,7 @@ impl Default for TransitionPlan {
             outgoing_hold_seconds: 0.0,
             incoming_up_seconds: 0.0,
             under_voice_db: 0.0,
+            one_after_the_other: false,
             bridge_start_seconds: 0.0,
             bridge_seconds: 0.0,
             bridge_repeats: 0,

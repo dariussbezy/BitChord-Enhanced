@@ -4,7 +4,7 @@ import Foundation
 import UIKit
 #endif
 
-#if canImport(MusicUnderstanding)
+#if canImport(MusicUnderstanding) && os(macOS)
 import MusicUnderstanding
 #endif
 
@@ -12,6 +12,11 @@ import MusicUnderstanding
 ///
 /// Available on iOS 27 / macOS 27+. Older OS versions no-op and leave the
 /// Rust DSP / Beat This path alone.
+///
+/// Not on a phone. There it never answered: the models it brings are made ready
+/// by a service of the system's, outside this app. With that one stuck, no mix
+/// was planned, and the phone stayed hot with BitChord closed, until it was
+/// restarted. What it added was the key, which the planner finds by itself.
 ///
 /// GPU note: Music Understanding runs Core ML / MPS graph work. That asserts
 /// (and can abort the process) when the app is backgrounded, and Apple's
@@ -76,10 +81,14 @@ enum MusicUnderstandingAnalyzer {
 
     /// True when the current OS can run Music Understanding analysis.
     static var isAvailable: Bool {
+        #if os(iOS)
+        return false
+        #else
         if #available(iOS 27.0, macOS 27.0, tvOS 27.0, watchOS 27.0, visionOS 27.0, *) {
             return true
         }
         return false
+        #endif
     }
 
     /// Writes a track the app's own decoder reads to a PCM file AVFoundation
@@ -111,9 +120,7 @@ enum MusicUnderstandingAnalyzer {
         // synthetic tone fixture; that assertion aborts outside Swift errors.
         if ProcessInfo.processInfo.arguments.contains("--verify-sleep") { return false }
         #endif
-        guard isAvailable else {
-            return AutomixOverlayCache.seedCached(forFilePath: filePath)
-        }
+        guard isAvailable else { return false }
         let path = filePath.hasPrefix("file://")
             ? (URL(string: filePath)?.path ?? filePath)
             : filePath
@@ -168,7 +175,7 @@ enum MusicUnderstandingAnalyzer {
 
     @available(iOS 27.0, macOS 27.0, tvOS 27.0, watchOS 27.0, visionOS 27.0, *)
     private static func analyzeAvailable(path: String, decode: Decode?) async -> Bool {
-        #if canImport(MusicUnderstanding)
+        #if canImport(MusicUnderstanding) && os(macOS)
         // Synchronous pre-check before the MainActor hop below narrows the
         // race further: a backgrounding that landed between the caller's check
         // and this one still turns back here.
@@ -247,7 +254,7 @@ enum MusicUnderstandingAnalyzer {
         #endif
     }
 
-    #if canImport(MusicUnderstanding)
+    #if canImport(MusicUnderstanding) && os(macOS)
     @available(iOS 27.0, macOS 27.0, tvOS 27.0, watchOS 27.0, visionOS 27.0, *)
     private static func overlay(from result: MusicUnderstandingSession.SessionResult) -> AutomixAnalysisOverlayRec {
         var bpm: Double?

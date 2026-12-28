@@ -66,7 +66,10 @@ final class AutomixModelStore {
         /// Intel Macs have no Neural Engine, so the graph compiled for it is not
         /// offered there; the standard beat graph finds the same beats.
         static var allCases: [ModelID] {
-            #if arch(x86_64) && os(macOS)
+            #if os(iOS)
+            // See `AutomixModelPolicy`.
+            [.vocals]
+            #elseif arch(x86_64)
             [.beat, .vocals]
             #else
             [.beat, .beatCoreML, .vocals]
@@ -422,6 +425,13 @@ final class AutomixModelStore {
         // the reconcile so a launch after the update frees the space even when a
         // current graph is missing.
         var changed = removeLegacyVocals()
+        #if os(iOS)
+        // Used on a phone no longer, and not listed there to be removed by hand.
+        for id in [ModelID.beat, .beatCoreML] where FileManager.default.fileExists(atPath: fileURL(for: spec(id)).path) {
+            remove(id)
+            changed = true
+        }
+        #endif
 
         for id in ModelID.everyCase where !status(of: id).isBusy {
             let spec = spec(id)
@@ -571,6 +581,9 @@ final class AutomixModelStore {
     /// the failure, and Automix uses rten.
     @discardableResult
     private func reconcileCoreML() async -> Bool {
+        #if os(iOS)
+        return false
+        #else
         let spec = spec(.beatCoreML)
         var changed = false
         let previousArchive = directory.appendingPathComponent(previousName(for: spec), isDirectory: false)
@@ -625,6 +638,7 @@ final class AutomixModelStore {
             }
         }
         return changed
+        #endif
     }
 
     /// Rebuild the compiled model from the verified archive, once. Called when

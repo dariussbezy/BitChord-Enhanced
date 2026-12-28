@@ -194,6 +194,7 @@ pub(super) fn plan_wsola_transition(
         outgoing_hold_seconds: 0.0,
         incoming_up_seconds: 0.0,
         under_voice_db: 0.0,
+        one_after_the_other: false,
         bridge_start_seconds: 0.0,
         bridge_seconds: 0.0,
         bridge_repeats: 0,

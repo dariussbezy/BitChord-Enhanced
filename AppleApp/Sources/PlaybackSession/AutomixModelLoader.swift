@@ -11,10 +11,20 @@ enum AutomixModelPolicy {
         efficient: Bool
     ) -> (beat: String, vocal: String, accelerator: AutomixAccelerator?) {
         guard playbackStarted && enabled else { return ("", "", nil) }
+        #if os(iOS)
+        // The ear for voices alone, in every mode: a mix that cannot tell who
+        // sings where is hardly one. The beat model took nine tenths of the work
+        // on a pair of songs, more than a hot phone got done before the song was
+        // over, and the mixes came out the same with the beat found without it.
+        // On the Neural Engine it was cheap to run, but iOS has to make it ready
+        // first, in a service that can go on heating the phone by itself.
+        return ("", vocal, nil)
+        #else
         // The accelerator only makes sense beside the ONNX beat graph: that graph
         // is the fallback, runs short tracks, and gates `analyzer_ready`.
         let accelerated = efficient || beat.isEmpty ? nil : accelerator
         return (beat, efficient ? "" : vocal, accelerated)
+        #endif
     }
 }
 

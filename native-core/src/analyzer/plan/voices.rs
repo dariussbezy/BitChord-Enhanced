@@ -167,6 +167,41 @@ fn under(singing: &Analysis, words: (f64, f64), other: &Analysis, music: (f64, f
     (UNDER_WORDS_DB - louder).clamp(SOFTEST_UNDER_DB, LOUDEST_UNDER_DB)
 }
 
+/// Whether nothing at all is known of who sings in one of the two during the
+/// blend: no ear for voices, no lyric, or a file that is not all there.
+pub(super) fn unknown(outgoing: &Analysis, incoming: &Analysis, plan: &TransitionPlan) -> bool {
+    let deaf = |song: &Analysis, from: f64, until: f64| {
+        song.energy_curve.is_empty() || !song.voice_from_lyric && song.unlistened(from, until).is_some()
+    };
+    let (start, end) = blend_of(outgoing, plan);
+    deaf(outgoing, start, end) || deaf(incoming, plan.cue_seconds, plan.cue_seconds + plan.fade_seconds)
+}
+
+/// How long a crossing is when nobody knows who sings where.
+pub(super) const CAREFUL_SECONDS: f64 = 5.0;
+
+/// Makes `plan` one that is right whoever sings: the one song goes, and then
+/// the other comes.
+pub(super) fn careful(plan: &mut TransitionPlan, end: f64) {
+    plan.style = TransitionStyle::EqualPower;
+    plan.one_after_the_other = true;
+    plan.fade_seconds = CAREFUL_SECONDS;
+    plan.transition_end_seconds = end;
+    plan.bass_swap = false;
+    plan.filter_sweep = 0.0;
+    plan.vocal_overlap = 0.0;
+    plan.playback_rate = 1.0;
+    plan.post_glide_seconds = 0.0;
+    plan.outgoing_hold_seconds = 0.0;
+    plan.bed_fraction = 0.0;
+    plan.dip_depth = 0.0;
+    plan.effect_seconds = 0.0;
+    plan.bridge_repeats = 0;
+    plan.bridge_seconds = 0.0;
+    plan.loopmix_total_bars = 0;
+    plan.reason = "one song after the other: who sings where is not known".into();
+}
+
 /// How much of the crossing there should be between the last word of the one
 /// and the first of the other.
 const CROSSING_SECONDS: f64 = 2.5;

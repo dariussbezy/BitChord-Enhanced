@@ -301,8 +301,9 @@ pub fn constrain(
     if in_place {
         fade = fade.min(kept);
     } else if plan.transition_end_seconds > 0.0 && (anchor_moved || cue - plan.cue_seconds > 0.05) {
-        // Nothing is left of what was planned. Short, and past any words.
-        fade = fade.min(1.0);
+        // Nothing is left of what was planned. Short, and past any words, unless
+        // the one song goes before the other comes in any case.
+        if !plan.one_after_the_other { fade = fade.min(1.0) }
     }
     for segment in out.excluded.iter().rev() {
         if segment.start_seconds < anchor && segment.end_seconds > anchor - fade {

@@ -181,14 +181,18 @@ extension SettingsView {
 
     private var automixModelsValue: String {
         let store = AutomixModelStore.shared
-        if store.isUsingPreviousGraph(.beat) || store.isUsingPreviousGraph(.beatCoreML) || store.isUsingPreviousGraph(.vocals) {
+        if AutomixModelStore.ModelID.allCases.contains(where: { store.isUsingPreviousGraph($0) }) {
             return String(localized: "Update Available")
         }
+        #if os(iOS)
+        return store.allInstalled ? String(localized: "Installed") : String(localized: "Not Installed")
+        #else
         let installed = [store.status(of: .beat), store.status(of: .vocals)].filter(\.isInstalled).count
         switch installed {
         case 0: return String(localized: "Not Installed")
         case 1: return String(localized: "1 of 2")
         default: return String(localized: "Installed")
         }
+        #endif
     }
 }

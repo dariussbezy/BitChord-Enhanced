@@ -15,7 +15,7 @@
 //! the cache lookups are read-only and the waveform decodes only its region.
 
 use super::curves::{
-    automix_gains, hold_gains, effect_intro_db, effect_intro_gains, fade_gains, hold_fraction,
+    automix_gains, careful_gains, hold_gains, effect_intro_db, effect_intro_gains, fade_gains, hold_fraction,
 };
 use super::state::MixStateSnapshot;
 use super::transition::SHORTEST_BLEND_SECONDS;
@@ -349,7 +349,9 @@ pub fn blend_gains(plan: &TransitionPlan, p: f64, span_seconds: f64) -> (f32, f3
     // The effect branch of `drive_fade` is taken whenever the fade started
     // with a technique — an effect style, or a skip-mix echo.
     let has_fx = plan.style.is_effect() || plan.reason.starts_with("skip-mix:");
-    if has_fx {
+    if plan.one_after_the_other && !has_fx {
+        careful_gains(p)
+    } else if has_fx {
         effect_intro_gains(p, hold, effect_intro_db(plan))
     } else if dj {
         automix_gains(p, plan, hold)

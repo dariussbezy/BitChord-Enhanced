@@ -341,7 +341,7 @@ struct AutomixModelsSheet: View {
                     .accessibilityAddTraits(.isHeader)
             }
             VStack(alignment: .leading, spacing: 20) {
-                point("metronome", "Beat Detection", "Lands transitions on the beat.")
+                if ids.contains(.beat) { point("metronome", "Beat Detection", "Lands transitions on the beat.") }
                 point("music.mic", "Vocal Detection", "Keeps two singers from overlapping.")
                 if ids.contains(.lyrics), !offersWordTiming {
                     point("quote.bubble", "Word Timing", "Lights each word as it is sung.")
@@ -486,7 +486,7 @@ struct AutomixModelsPage: View {
                     }
                 }
             } footer: {
-                Text("Models run on this device. Without them, Automix times songs by tempo alone.")
+                Text("Models run on this device. Without them, Automix lets one song go before the next comes.")
             }
             Section { ModelDownloadRows(download: download) }
             Section { LabeledContent("License", value: "MIT") }

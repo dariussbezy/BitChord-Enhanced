@@ -2,7 +2,7 @@
 //! and finish or upgrade it.
 
 use super::curves::{
-    automix_gains, hold_gains, effect_intro_db, effect_intro_gains, effect_landing,
+    automix_gains, careful_gains, hold_gains, effect_intro_db, effect_intro_gains, effect_landing,
     fade_gains, hold_fraction, ride_effect_intro, ride_filters,
 };
 use super::state::{MixerState, Phase, TransitionState};
@@ -797,6 +797,8 @@ impl MixerState {
         // flam. It glides home after the blend, on the promoted voice.
         let (rise, fall) = if swap {
             fade_gains(p, true)
+        } else if plan.as_ref().is_some_and(|(plan, _)| plan.one_after_the_other) {
+            careful_gains(p)
         } else if dj {
             automix_gains(p, &plan.as_ref().unwrap().0, hold)
         } else if hold > 0.0 || plan.as_ref().is_some_and(|(plan, _)| plan.incoming_up_seconds > 0.0) {

@@ -276,6 +276,7 @@ pub fn plan_pair_with_phrase_bars(
                 outgoing_hold_seconds: 0.0,
                 incoming_up_seconds: 0.0,
                 under_voice_db: 0.0,
+                one_after_the_other: false,
                 bridge_start_seconds: 0.0,
                 bridge_seconds: 0.0,
                 bridge_repeats: 0,
@@ -384,18 +385,31 @@ pub fn plan_pair_with_phrase_bars(
     // And no voice comes in before the other is done, whatever was planned
     // above. Every new join brings stretches nobody has listened to yet.
     if !comparing() {
+        let mut known = true;
         for _ in 0..MAX_VOICE_CHECKS {
             (out, inc) = listened_to(out, outgoing_path, inc, incoming_path, &plan, &decode);
-            if seam::allowed(&out, &inc, &plan) { break }
+            known = !voices::unknown(&out, &inc, &plan);
+            if !known || seam::allowed(&out, &inc, &plan) { break }
             plan = kept_apart(&out, &inc, &plan, heard_until(), &finished);
         }
-        voices::lead(&out, &inc, &mut plan, heard_until());
+        if known {
+            voices::lead(&out, &inc, &mut plan, heard_until());
+        } else {
+            let entry = incoming_top(&inc);
+            voices::careful(&mut plan, edges::content_end_of(&out));
+            plan.cue_seconds = entry;
+        }
     }
     // An album is mastered to run on as it is.
     if !album_sequential { plan.ride_db = edges::level_ride(&out, &inc, &plan) }
     record_transition_edges(&out, &inc, &plan);
     log_plan(&out, &inc, &plan, tier_label);
     plan
+}
+
+/// Where a record begins to be heard.
+fn incoming_top(analysis: &Analysis) -> f64 {
+    analysis.audible_start_time.max(0.0).min(seam::latest_entry(analysis))
 }
 
 /// Both records listened to for voices all through the plan's blend.
@@ -434,6 +448,10 @@ fn one_voice(
     let inc = analyze_cached(incoming_path, skip_vocals, decode, incoming_duration);
     let (out, inc) = (with_lyric(outgoing_path, out.clone()), with_lyric(incoming_path, inc));
     let (out, inc) = listened_to(out, outgoing_path, inc, incoming_path, &plan, decode);
+    if voices::unknown(&out, &inc, &plan) {
+        voices::careful(&mut plan, edges::content_end_of(&out));
+        return plan;
+    }
     while plan.fade_seconds > voices::SHORTEST_CROSSING_SECONDS && voices::crossed(&out, &inc, &plan) > voices::MAX_CROSSED_SECONDS {
         plan.fade_seconds = (plan.fade_seconds - 0.25).max(voices::SHORTEST_CROSSING_SECONDS);
     }
@@ -661,6 +679,7 @@ fn plain_fallback(fade: f64, outgoing: &Analysis) -> TransitionPlan {
         outgoing_hold_seconds: 0.0,
         incoming_up_seconds: 0.0,
         under_voice_db: 0.0,
+        one_after_the_other: false,
         bridge_start_seconds: 0.0,
         bridge_seconds: 0.0,
         bridge_repeats: 0,

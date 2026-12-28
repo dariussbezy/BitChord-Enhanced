@@ -527,15 +527,14 @@ extension PlaybackController {
                 )
                 // Queue a crossing as soon as the source is resolved. Beat and
                 // vocal analysis can take seconds and must not be on the
-                // critical path to hearing the next record after this one. It is
-                // a short one: nobody has listened yet for who sings where, and
-                // eight seconds of this put two voices together whenever the
-                // analysis came too late.
-                let unheardFade = min(1.0, safetyFade)
+                // critical path to hearing the next record after this one. As
+                // nobody has listened yet for who sings where, the one song is
+                // let go before the other comes.
+                let unheardFade = min(5.0, safetyFade)
                 let initialSafetyPlan: TransitionPlanRec? = automix ? TransitionPlanRec(
                     style: .equalPower, bassSwap: false, bassSwapFraction: 0.7,
                     filterSweep: 0, vocalOverlap: 0, fadeSeconds: unheardFade,
-                    outgoingHoldSeconds: 0,
+                    outgoingHoldSeconds: 0, oneAfterTheOther: true,
                     transitionEndSeconds: 0, cueSeconds: 0, playbackRate: 1,
                     bedFraction: 0, bedGainDb: 0, dipDepth: 0, dipWidth: 0,
                     postGlideSeconds: 0, outgoingDurationSeconds: outgoingDuration,
@@ -601,10 +600,6 @@ extension PlaybackController {
                     // from what has arrived.
                     // And not in a song's first seconds, which are already the
                     // busiest: the player, lyrics and artwork all change then.
-                    // A hot or low-power device starts on finished files with
-                    // three minutes to go, not with one: in the last minute the
-                    // engine stops spreading the work out, so holding it until
-                    // then made a hot phone do all of it at once.
                     // And while a better copy of either song is on its way, for
                     // it takes this one's place: a song used to be studied from
                     // end to end twice over, once in each copy.
@@ -614,9 +609,10 @@ extension PlaybackController {
                             ? await self.betterCopyComing(for: [nextId, outgoingId].compactMap { $0 }) : false
                         guard Date() < quietUntil || better
                             || !(Self.fileSettled(currentSource) && Self.fileSettled(resolved.source))
-                            || (Self.holdsEarlyAnalysis && remaining > safetyFade + 180) else { break }
-                        // A minute was cutting it fine for two songs at the
-                        // pace a hot phone, or one in a pocket, works at.
+                        else { break }
+                        // Not put off for a hot phone or one in a pocket: it is a
+                        // few seconds of work whenever it is done, and put off it
+                        // came too late.
                         if outgoingDuration <= 0 || remaining < safetyFade + 100 { break }
                         if PageSession.generation() != accountGeneration { return }
                         try await Task.sleep(nanoseconds: 2_000_000_000)
