@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -77,7 +78,7 @@ fun CustomizeScreen(contentPadding: PaddingValues) {
         for (group in PlayerFeature.Group.entries) {
             SettingsGroup(header = stringResource(group.title)) {
                 PlayerFeature.entries.filter { it.group == group }.forEachIndexed { index, feature ->
-                    if (index > 0) RowDivider()
+                    if (index > 0) TextDivider()
                     PlaceRow(feature, look.place(feature))
                 }
             }
@@ -85,7 +86,7 @@ fun CustomizeScreen(contentPadding: PaddingValues) {
 
         SettingsGroup(header = stringResource(R.string.customize_tabs)) {
             SwitchRow(PlayerSwitch.EXPLORE_TAB, look.on(PlayerSwitch.EXPLORE_TAB), stringResource(R.string.explore), null)
-            RowDivider()
+            TextDivider()
             SwitchRow(PlayerSwitch.RADIO_TAB, look.on(PlayerSwitch.RADIO_TAB), stringResource(R.string.radio), null)
         }
 
@@ -97,14 +98,14 @@ fun CustomizeScreen(contentPadding: PaddingValues) {
                 stringResource(R.string.keep_controls_detail),
             )
             if (automix) {
-                RowDivider()
+                TextDivider()
                 SwitchRow(
                     PlayerSwitch.FREE_JOINS,
                     look.on(PlayerSwitch.FREE_JOINS),
                     stringResource(R.string.free_joins),
                     stringResource(R.string.free_joins_detail),
                 )
-                RowDivider()
+                TextDivider()
                 SwitchRow(
                     PlayerSwitch.SPEEDS_UP,
                     look.on(PlayerSwitch.SPEEDS_UP),
@@ -116,6 +117,11 @@ fun CustomizeScreen(contentPadding: PaddingValues) {
         Spacer(Modifier.height(32.dp))
     }
 }
+
+/** [RowDivider] for rows without an icon. */
+@Composable
+private fun TextDivider() =
+    HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline)
 
 /** A feature and its place: on the player, in the menu, or nowhere. */
 @Composable
@@ -131,7 +137,7 @@ private fun PlaceRow(feature: PlayerFeature, place: FeaturePlace) {
                 color = if (place == FeaturePlace.OFF) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onBackground,
             )
             feature.detail?.let {
-                Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Spacer(Modifier.width(12.dp))

@@ -29,8 +29,16 @@ actual fun StatusBarIcons(dark: Boolean) {
     val view = LocalView.current
     if (view.isInEditMode) return
     val window = findWindow(view) ?: return
+    // The player is a window of its own, over the page, and dark down to its foot.
+    // With the phone in light mode Android gave that window a white navigation bar.
+    val ownWindow = window !== activityOf(view.context)?.window
     SideEffect {
-        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = dark
+        val controller = WindowCompat.getInsetsController(window, view)
+        controller.isAppearanceLightStatusBars = dark
+        if (ownWindow) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+            controller.isAppearanceLightNavigationBars = dark
+        }
     }
 }
 
@@ -103,11 +111,13 @@ fun findWindow(view: android.view.View): android.view.Window? {
         }
         parent = parent.parent
     }
-    var context = view.context
+    return activityOf(view.context)?.window
+}
+
+private fun activityOf(from: android.content.Context): Activity? {
+    var context = from
     while (context is android.content.ContextWrapper) {
-        if (context is Activity) {
-            return context.window
-        }
+        if (context is Activity) return context
         context = context.baseContext
     }
     return null

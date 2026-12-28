@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.theme
 
+import android.os.Build
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -200,6 +201,9 @@ fun SystemBarIcons(dark: Boolean) {
     if (view.isInEditMode) return
     val window = findWindow(view) ?: return
     SideEffect {
+        // The app draws behind the navigation buttons itself. Left on, Android lays
+        // a light strip under them on a phone in light mode, across a dark player.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         WindowCompat.getInsetsController(window, view).apply {
             isAppearanceLightStatusBars = dark
             isAppearanceLightNavigationBars = dark

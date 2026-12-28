@@ -394,8 +394,11 @@ fun SongActionsMenu(
         }
         WebDavUploadRow(song, palette, song.localUri != null, onUploadToWebDav)
 
-        val opensAlbum = has(PlayerFeature.OPEN_ALBUM)
-        val opensArtist = has(PlayerFeature.OPEN_ARTIST)
+        // Only what has a row to draw: a song from the phone's own files has
+        // neither, and left two dividers with nothing between them.
+        val creditedArtists = song.openableArtists()
+        val opensAlbum = has(PlayerFeature.OPEN_ALBUM) && (song.albumId != null || resolvingLinks)
+        val opensArtist = has(PlayerFeature.OPEN_ARTIST) && (creditedArtists.isNotEmpty() || resolvingLinks)
         val showsInfo = has(PlayerFeature.SONG_INFO)
         if ((opensAlbum || opensArtist || showsInfo) && startsGroup()) IosMenuSeparator()
         // Names where each one leads under it, as a menu's "Go to" does.
@@ -410,7 +413,6 @@ fun SongActionsMenu(
                 description = song.albumName,
             ) { onOpenAlbum(id) }
         }
-        val creditedArtists = song.openableArtists()
         if (!opensArtist) {
             // Not wanted in this menu.
         } else if (creditedArtists.isEmpty()) {

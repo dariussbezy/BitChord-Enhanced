@@ -248,6 +248,11 @@ android {
         compose = true
         buildConfig = true
     }
+    // Lint is run by hand (`./gradlew lint`): on every release build it took
+    // longer and more memory than the build itself.
+    lint {
+        checkReleaseBuilds = false
+    }
     testOptions {
         unitTests {
             // Unit tests run against a stub android.jar whose methods throw
