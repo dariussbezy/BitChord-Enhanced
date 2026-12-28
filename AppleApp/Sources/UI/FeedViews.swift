@@ -1071,23 +1071,24 @@ struct SignInBanner: View {
     var onSignIn: () -> Void
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 10) {
             Image(systemName: "person.crop.circle")
-                .font(.title2)
                 .foregroundStyle(.secondary)
                 .decorative()
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Sign in to YouTube Music")
-                    .font(.headline)
-                Text("Personalized recommendations and your library, on every device.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 12)
+            Text("Sign in to YouTube Music")
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 8)
             Button("Sign In", action: onSignIn)
+                .font(.subheadline.weight(.semibold))
                 .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .accessibilityHint("Personalized recommendations and your library, on every device.")
         }
-        .padding(16)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
         .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 14, style: .continuous))
     }
 }

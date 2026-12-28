@@ -1014,12 +1014,15 @@ struct UpNextPane: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            if auth.signedIn, controller.current?.videoId != nil {
+            if controller.current != nil {
                 GlassCircleButton(
                     system: controller.isLiked ? "star.fill" : "star",
                     selected: controller.isLiked,
                     label: controller.isLiked ? String(localized: "Remove Like") : String(localized: "Like")
-                ) { controller.toggleLike() }
+                ) {
+                    Haptics.play(controller.isLiked ? .toggleOff : .toggleOn)
+                    controller.toggleLike()
+                }
             }
             LazyMenu {
                 if let current = controller.current {

@@ -166,7 +166,12 @@ extension PlaybackController {
                     else { return }
                     do {
                         self.prepareNowPlayingForPlayback(entry: entry, duration: self.duration, position: self.position)
-                        if let renderer = self.dolbyRenderer { renderer.play() } else { try engine.play() }
+                        if let renderer = self.dolbyRenderer {
+                            renderer.play()
+                        } else {
+                            engine.riseOnPlay(seconds: StartFade.seconds)
+                            try engine.play()
+                        }
                         self.state = .playing
                         self.pauseCause = .none
                         let speed = Double(PlatformSettings.shared.getFloat(key: "playback_speed", default: 1))
@@ -279,6 +284,7 @@ extension PlaybackController {
     func advanceToNext(userInitiated: Bool) {
         if userInitiated { noteLocalIntent() }
         guard !queue.isEmpty else { return }
+        let settling = userInitiated && skippedAgain()
         let target: Int
         if let next = nextPlayableIndex(after: playingIndex) {
             target = next
@@ -302,7 +308,16 @@ extension PlaybackController {
             }
             return
         }
-        loadCurrent(target, refreshAutoplay: userInitiated)
+        loadCurrent(target, refreshAutoplay: userInitiated, settling: settling)
+    }
+
+    /// Notes a press of Next or Back, and says whether it follows another at
+    /// once. The songs passed on the way are then named and nothing more: each
+    /// used to be looked up and begun to download.
+    private func skippedAgain() -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        defer { lastSkipAt = now }
+        return now - lastSkipAt < 0.7
     }
 
     /// Promotes the engine's armed successor when it is the requested queue
@@ -367,12 +382,13 @@ extension PlaybackController {
             seek(to: 0)
             return
         }
+        let settling = skippedAgain()
         if playingIndex > 0 {
-            loadCurrent(playingIndex - 1)
+            loadCurrent(playingIndex - 1, settling: settling)
         } else if prependPreviousContextEntry() {
-            loadCurrent(0)
+            loadCurrent(0, settling: settling)
         } else if repeatMode == .all, queue.count > 1 {
-            loadCurrent(queue.count - 1)
+            loadCurrent(queue.count - 1, settling: settling)
         } else {
             seek(to: 0)
         }

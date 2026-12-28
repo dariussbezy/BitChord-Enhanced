@@ -21,7 +21,7 @@ struct MusicLanguagesView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .sensoryFeedback(.selection, trigger: chosen)
+        .haptic(.select, on: chosen)
     }
 
     @ViewBuilder

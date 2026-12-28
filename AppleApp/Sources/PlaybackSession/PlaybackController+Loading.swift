@@ -12,12 +12,14 @@ import AppKit
 
 // Loading a queue entry into the engine, including Dolby Atmos.
 extension PlaybackController {
-    func loadCurrent(_ index: Int, startAt: Double? = nil, refreshAutoplay: Bool = true, freshResolution: Bool = false, reuseCurrentSource: Bool = false, preservePlaybackIntent: Bool = false) {
+    func loadCurrent(_ index: Int, startAt: Double? = nil, refreshAutoplay: Bool = true, freshResolution: Bool = false, reuseCurrentSource: Bool = false, preservePlaybackIntent: Bool = false, settling: Bool = false) {
         guard queue.indices.contains(index) else { return }
         if CastManager.shared.isCasting {
             loadOnReceiver(index, startAt: startAt ?? 0, refreshAutoplay: refreshAutoplay)
             return
         }
+        // Out of silence, a song comes up; after another one it just begins.
+        let fromSilence = state != .playing && state != .buffering
         let shouldResumePlayback = state == .playing || (state == .buffering && !holdAfterLoad)
         startEngineIfNeeded()
         let engineStartupTask = self.engineStartupTask
@@ -69,9 +71,21 @@ extension PlaybackController {
         // seconds, and a tap means now.
         dolbyRenderer?.stop()
         dolbyRenderer = nil
-        try? engine.pause()
         let stoppingEngine = engine
-        loadSubmissionGate.advance(to: generation) { try? stoppingEngine.stop() }
+        #if os(iOS)
+        // With the screen off iOS takes an app whose output has stopped for
+        // done and suspends it, before the next song has been found.
+        let keepsOutput = !fromSilence && !AppInFront.shared.now
+        let finishing = BackgroundHold(keepsOutput || !AppInFront.shared.now ? "song load" : nil)
+        #else
+        let keepsOutput = false
+        #endif
+        if keepsOutput {
+            loadSubmissionGate.advance(to: generation) { try? stoppingEngine.clearVoices() }
+        } else {
+            try? engine.pause()
+            loadSubmissionGate.advance(to: generation) { try? stoppingEngine.stop() }
+        }
         upgradeFor = nil
         racingLossless = false
         smartMixInProgress = false
@@ -95,7 +109,7 @@ extension PlaybackController {
         holdAfterLoad = preservePlaybackIntent
             && PlaybackLoadIntentPolicy.shouldHoldQualityReload(shouldResumePlayback: shouldResumePlayback)
         loadingGeneration = generation
-        if refreshAutoplay {
+        if refreshAutoplay, !settling {
             maybeAutoplay(force: true)
         } else {
             maybeAutoplay(lowWaterRefill: true)
@@ -128,7 +142,21 @@ extension PlaybackController {
         let prefs = ResolvePrefs.current()
         let resume = startAt ?? 0
         let task = Task.detached(priority: .userInitiated) {
+            #if os(iOS)
+            defer { finishing.end() }
+            #endif
             do {
+                if settling {
+                    // Another press may follow. The one the listener stops at is
+                    // looked for, and none of those before it.
+                    try await Task.sleep(for: .milliseconds(280))
+                    let settled = await MainActor.run { [weak self] () -> Bool in
+                        guard let self, self.playGeneration == generation else { return false }
+                        if refreshAutoplay { self.maybeAutoplay(force: true) }
+                        return true
+                    }
+                    guard settled else { return }
+                }
                 // In particular, after a cold restore the output task and the
                 // track resolver used to race. A quick local/cache resolve
                 // could send LoadTrack before the engine had an output stream;
@@ -260,7 +288,10 @@ extension PlaybackController {
                     do {
                         self.prepareNowPlayingForPlayback(entry: entry, duration: info.durationSeconds, position: resume)
                         let hold = self.holdAfterLoad
-                        if !hold { try engine.play() }
+                        if !hold {
+                            if fromSilence { engine.riseOnPlay(seconds: StartFade.seconds) }
+                            try engine.play()
+                        }
                         self.currentLoudnessDb = resolved.loudnessDb
                         self.loadDidSucceed(
                             entry: entry, index: index, info: info,

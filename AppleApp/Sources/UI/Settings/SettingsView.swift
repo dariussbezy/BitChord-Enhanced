@@ -26,6 +26,9 @@ struct SettingsView: View {
     @AppStorage("dolby_atmos") var dolbyAtmos = true
     @AppStorage("hide_lyrics_preview") var hideLyricsPreview = false
     @AppStorage(LyricModelFile.switchKey) var lyricWordTiming = false
+    @AppStorage("disable_artist_video") var artistVideoOff = false
+    @AppStorage(StartFade.switchKey) var startFade = true
+    @AppStorage(StartFade.secondsKey) var startFadeSeconds = StartFade.usual
     @AppStorage("keep_screen_on") var keepScreenOn = false
     @AppStorage("show_total_duration") var showTotalDuration = false
     @State var offlineOnly = OfflinePlaybackPolicy.isEnabled
@@ -314,7 +317,7 @@ struct SettingsView: View {
     /// The pages of Settings. Raw values are the names deep links use, so they
     /// outlive the titles.
     enum SettingsSection: String, CaseIterable, Identifiable {
-        case account, customize
+        case account, customize, general
         case sources, audioQuality, playback, transitions, lyrics
         case appearance, nowPlaying
         case downloads, yourData
@@ -322,13 +325,13 @@ struct SettingsView: View {
 
         var id: String { rawValue }
 
-        /// The list's own grouping: you, what plays, how it looks, what is
-        /// kept, and the rest.
+        /// The list's own grouping: you, how it is and looks, what plays, what
+        /// is kept, and the rest.
         static let grouped: [[SettingsSection]] = [
             [.account],
             [.customize],
+            [.general, .appearance, .nowPlaying],
             [.sources, .audioQuality, .playback, .transitions, .lyrics],
-            [.appearance, .nowPlaying],
             [.downloads, .yourData],
             [.advanced, .about],
         ]
@@ -337,6 +340,7 @@ struct SettingsView: View {
             switch self {
             case .account: return String(localized: "Accounts")
             case .customize: return String(localized: "Customize")
+            case .general: return String(localized: "General")
             case .sources: return String(localized: "Sources")
             case .audioQuality: return String(localized: "Audio")
             case .playback: return String(localized: "Playback")
@@ -346,7 +350,7 @@ struct SettingsView: View {
             case .nowPlaying: return String(localized: "Now Playing")
             case .downloads: return String(localized: "Downloads & Storage")
             case .yourData: return String(localized: "Replay & Backup")
-            case .advanced: return String(localized: "Advanced")
+            case .advanced: return String(localized: "Battery & Diagnostics")
             case .about: return String(localized: "About")
             }
         }
@@ -355,6 +359,7 @@ struct SettingsView: View {
             switch self {
             case .account: return "person.crop.circle"
             case .customize: return "wand.and.stars"
+            case .general: return "gearshape"
             case .sources: return "square.stack.3d.up"
             case .audioQuality: return "hifispeaker"
             case .playback: return "play.circle"
@@ -364,7 +369,7 @@ struct SettingsView: View {
             case .nowPlaying: return "opticaldisc"
             case .downloads: return "arrow.down.circle"
             case .yourData: return "clock.arrow.circlepath"
-            case .advanced: return "gearshape.2"
+            case .advanced: return "stethoscope"
             case .about: return "info.circle"
             }
         }
@@ -393,6 +398,7 @@ struct SettingsView: View {
         switch section {
         case .account: buildAccountRows(&rows)
         case .customize: buildCustomizeRows(&rows)
+        case .general: buildGeneralRows(&rows)
         case .sources: buildSourcesRows(&rows)
         case .audioQuality: buildAudioRows(&rows)
         case .playback: buildPlaybackRows(&rows)
@@ -474,6 +480,9 @@ struct SettingsView: View {
         Group {
             if search.isEmpty {
                 List {
+                    if MissingModelsRow.isNeeded(automix: automix, wordTiming: lyricWordTiming) {
+                        Section { MissingModelsRow() }
+                    }
                     ForEach(SettingsSection.grouped, id: \.self) { sections in
                         Section {
                             ForEach(sections) { section in

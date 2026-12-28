@@ -181,6 +181,7 @@ extension PlaybackController {
         closely: Bool = false,
         attempt: Int = 0
     ) {
+        lyricsUntimed = (entry.id, lines)
         guard lines.contains(where: {
             LyricsAudioAligner.needsWords($0) || (LyricModelFile.compiled != nil && !$0.isGap)
         }),
@@ -207,6 +208,7 @@ extension PlaybackController {
 
         lyricsAligning = true
         lyricsAlignmentState = .analyzing
+        if LyricModelFile.compiled != nil { lyrics = LyricFitter.filled(lines) }
         lyricsAlignmentTask = Task { @MainActor [weak self] in
             let coverage = await LyricsAudioAligner.align(
                 lines: lines,
@@ -233,7 +235,17 @@ extension PlaybackController {
                           self.current?.id == entry.id,
                           self.lyricsRequestGeneration == requestGeneration
                     else { return }
-                    self.lyrics = updated
+                    // Said by ear where the song was heard, and at its pace in
+                    // the parts it has not been: there the words used to stop.
+                    self.lyrics = LyricModelFile.compiled != nil ? LyricFitter.filled(updated) : updated
+                },
+                onDone: { [weak self] fitted in
+                    guard let self,
+                          !Task.isCancelled,
+                          self.current?.id == entry.id,
+                          self.lyricsRequestGeneration == requestGeneration
+                    else { return }
+                    self.lyrics = fitted
                 }
             )
             MemoryRelief.soon()
@@ -258,7 +270,7 @@ extension PlaybackController {
                 LyricsAlignmentCache.insert(self.lyrics, for: cacheKey)
                 LyricsAlignmentCache.finish(
                     .init(label: self.lyricsSourceLabel, seconds: trackDuration, coverage: coverage, lines: self.lyrics),
-                    for: entry.id, settings: Self.lyricsSettings(for: entry.id)
+                    for: .init(entry), settings: Self.lyricsSettings(for: entry.id)
                 )
                 // What it was worked out from is not needed again.
                 LyricHearingStore.remove(song: entry.id)
@@ -386,7 +398,8 @@ extension PlaybackController {
         lyricsAlignedLocally = nil
         lyricsAlignmentState = .idle
         alignFetchedLyricsIfNeeded(
-            lyrics,
+            // As they came, without the times that were made up meanwhile.
+            lyricsUntimed.flatMap { $0.id == entry.id ? $0.lines : nil } ?? lyrics,
             for: entry,
             requestGeneration: lyricsRequestGeneration,
             allowPermissionRequest: true,

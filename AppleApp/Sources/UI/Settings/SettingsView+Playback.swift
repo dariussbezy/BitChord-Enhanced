@@ -7,7 +7,24 @@ import UIKit
 // Playback, and the transitions between songs.
 extension SettingsView {
     func buildPlaybackRows(_ rows: inout SettingsRows) {
-        rows.group()
+        let bypassed = controller.settingsAudioReadout.processingBypass != nil
+        rows.group("Play and Resume")
+        rows.row("Fade In", "soft start", "volume", "gradual", "resume", "play") {
+            SettingsToggle("Fade In", detail: "Music comes up softly when you press Play or resume", isOn: $startFade.animation())
+        }
+        rows.row("Fade In Length", "soft start", "seconds", "gradual", when: startFade) {
+            SettingsSlider(
+                title: "Length",
+                valueText: String(localized: "\(startFadeSeconds.formatted(.number.precision(.fractionLength(1)))) s"),
+                value: $startFadeSeconds, range: StartFade.range, step: 0.1
+            )
+        }
+        rows.row("Auto-play on Bluetooth", "bluetooth", "auto", "play", "headphones", "speaker", "connect") {
+            SettingsToggle("Auto-play on Bluetooth", detail: "Resumes playback when Bluetooth headphones or a speaker connect, unless you paused it yourself. While BitChord is open or in the background.", isOn: Binding(
+                get: { PlatformSettings.shared.getBoolean(key: "autoplay_on_bluetooth", default: false) },
+                set: { PlatformSettings.shared.putBoolean(key: "autoplay_on_bluetooth", value: $0) }
+            ))
+        }
         rows.row("Playback Speed", "tempo", "rate", "pitch", "slow", "fast") {
             SettingsSlider(
                 title: "Playback Speed",
@@ -20,31 +37,6 @@ extension SettingsView {
             Toggle("Single-Click to Play", isOn: $singleClickToPlay)
         }
         #endif
-        #if os(iOS)
-        // iPad has no haptic motor for UIImpactFeedbackGenerator; the row is
-        // iPhone-only, as upstream's haptic switch is a phone setting.
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            rows.row("Haptic Feedback", "haptic", "vibration", "feedback", "touch", "buzz") {
-                SettingsToggle("Haptic Feedback", detail: "Vibrates on controls and playback actions", isOn: $hapticFeedback)
-            }
-        }
-        #endif
-        rows.row("Downloaded Music Only", "offline", "offline playback", "saved", "airplane mode") {
-            Toggle("Downloaded Music Only", isOn: Binding(
-                get: { offlineOnly },
-                set: { enabled in
-                    offlineOnly = enabled
-                    OfflinePlaybackPolicy.setEnabled(enabled)
-                    if enabled { controller.offlinePlaybackEnabled() }
-                }
-            ))
-        }
-        rows.row("Auto-play on Bluetooth", "bluetooth", "auto", "play", "headphones", "speaker", "connect") {
-            SettingsToggle("Auto-play on Bluetooth", detail: "Resumes playback when Bluetooth headphones or a speaker connect, unless you paused it yourself. While BitChord is open or in the background.", isOn: Binding(
-                get: { PlatformSettings.shared.getBoolean(key: "autoplay_on_bluetooth", default: false) },
-                set: { PlatformSettings.shared.putBoolean(key: "autoplay_on_bluetooth", value: $0) }
-            ))
-        }
 
         rows.group("Queue")
         rows.row("Swipe a Song to", "swipe", "play next", "add to queue", "gesture") {
@@ -58,6 +50,34 @@ extension SettingsView {
         }
         rows.row("Show Queue History", "previously played", "played songs") {
             Toggle("Show Queue History", isOn: $showQueueHistory)
+        }
+
+        rows.group("Silence and Talking", footer: controller.soundMode == "ENHANCED"
+            ? nil
+            : "Shorten Pauses needs the Enhanced sound mode.")
+        rows.row("Shorten Pauses", "skip silence", "dead air", "gaps") {
+            Toggle("Shorten Pauses", isOn: $skipSilence)
+                .disabled(controller.soundMode != "ENHANCED" || bypassed)
+        }
+        rows.row("Trim Song Edges", "silence", "leading", "trailing", "gap") {
+            SettingsToggle("Trim Song Edges", detail: "Skips silence at the start and end", isOn: Binding(
+                get: { trimEdges },
+                set: { value in
+                    trimEdges = value
+                    PlatformSettings.shared.putBoolean(key: "trim_edge_silence", value: value)
+                    controller.refreshPlaybackRegions()
+                }
+            ))
+        }
+        rows.row("Skip Non-Music Parts", "non-music segments", "skit", "intro", "talking", "sponsorblock") {
+            SettingsToggle("Skip Non-Music Parts", detail: "Skips skits and spoken intros", isOn: Binding(
+                get: { skipNonMusic },
+                set: { value in
+                    skipNonMusic = value
+                    PlatformSettings.shared.putBoolean(key: "skip_non_music", value: value)
+                    controller.refreshPlaybackRegions()
+                }
+            ))
         }
 
         rows.group("Videos")
@@ -88,6 +108,7 @@ extension SettingsView {
     func buildTransitionRows(_ rows: inout SettingsRows) {
         let bypassed = controller.settingsAudioReadout.processingBypass != nil
 
+        buildMissingModels(&rows, automix: automix, wordTiming: false)
         rows.group(footer: bypassed ? "Transitions are off for the way this song is playing." : nil)
         rows.row("Automix", "blend", "beat", "smart fade", "auto fade", "dj", "transition") {
             SettingsToggle("Automix", detail: "Blends songs together on the beat", isOn: $automix.animation())
@@ -149,37 +170,9 @@ extension SettingsView {
             )
             .disabled(bypassed)
         }
-
-        rows.group("Silence", footer: controller.soundMode == "ENHANCED"
-            ? nil
-            : "Shorten Pauses needs the Enhanced sound mode.")
-        rows.row("Shorten Pauses", "skip silence", "dead air", "gaps") {
-            Toggle("Shorten Pauses", isOn: $skipSilence)
-                .disabled(controller.soundMode != "ENHANCED" || bypassed)
-        }
-        rows.row("Trim Song Edges", "silence", "leading", "trailing", "gap") {
-            SettingsToggle("Trim Song Edges", detail: "Skips silence at the start and end", isOn: Binding(
-                get: { trimEdges },
-                set: { value in
-                    trimEdges = value
-                    PlatformSettings.shared.putBoolean(key: "trim_edge_silence", value: value)
-                    controller.refreshPlaybackRegions()
-                }
-            ))
-        }
-        rows.row("Skip Non-Music Parts", "non-music segments", "skit", "intro", "talking", "sponsorblock") {
-            SettingsToggle("Skip Non-Music Parts", detail: "Skips skits and spoken intros", isOn: Binding(
-                get: { skipNonMusic },
-                set: { value in
-                    skipNonMusic = value
-                    PlatformSettings.shared.putBoolean(key: "skip_non_music", value: value)
-                    controller.refreshPlaybackRegions()
-                }
-            ))
-        }
     }
 
-    private var automixModelsValue: String {
+    var automixModelsValue: String {
         let store = AutomixModelStore.shared
         if AutomixModelStore.ModelID.allCases.contains(where: { store.isUsingPreviousGraph($0) }) {
             return String(localized: "Update Available")

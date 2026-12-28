@@ -16,6 +16,11 @@ final class PlaybackDebugLog: @unchecked Sendable {
     /// lines. Used on `writer` only.
     private var handle: FileHandle?
     private var length = 0
+    /// Lines on their way to the file, on `writer` only. Written together: a
+    /// line at a time kept the storage awake for as long as music played.
+    private var pending = ""
+    private var due = false
+    private static let gathered: TimeInterval = 30
 
     init(capacity: Int = 80, directory: URL? = nil) {
         self.capacity = capacity
@@ -31,6 +36,10 @@ final class PlaybackDebugLog: @unchecked Sendable {
         for name in ["NSApplicationWillTerminateNotification", "UIApplicationWillTerminateNotification"] {
             observers.append(NotificationCenter.default.addObserver(forName: .init(name), object: nil, queue: nil) { [weak self] _ in self?.markCleanExit() })
         }
+        // The app may be ended from here on without a word.
+        observers.append(NotificationCenter.default.addObserver(
+            forName: .init("UIApplicationDidEnterBackgroundNotification"), object: nil, queue: nil
+        ) { [weak self] _ in self.map { log in log.writer.async { log.flush() } } })
     }
     deinit { for observer in observers { NotificationCenter.default.removeObserver(observer) } }
     /// Compiled once: every line goes through them, on the thread it came from.
@@ -63,7 +72,21 @@ final class PlaybackDebugLog: @unchecked Sendable {
     func record(_ message: String, about mediaId: String? = nil) {
         let value = Self.sanitize("\(Date().ISO8601Format()) \(mediaId.map { "media=\($0) " } ?? "")\(message)")
         lock.lock(); lines.append(value); if lines.count > capacity { lines.removeFirst(lines.count - capacity) }; lock.unlock()
-        writer.async { [self] in append(value + "\n") }
+        writer.async { [self] in
+            pending += value + "\n"
+            if pending.utf8.count > 32_768 { return flush() }
+            guard !due else { return }
+            due = true
+            writer.asyncAfter(deadline: .now() + Self.gathered) { [weak self] in self?.flush() }
+        }
+    }
+    /// On `writer`.
+    private func flush() {
+        due = false
+        guard !pending.isEmpty else { return }
+        let lines = pending
+        pending = ""
+        append(lines)
     }
     func dump() -> String { lock.lock(); defer { lock.unlock() }; return lines.joined(separator: "\n") }
     private func runFiles() -> [URL] {
@@ -92,13 +115,14 @@ final class PlaybackDebugLog: @unchecked Sendable {
             handle = opened
         } catch { /* Disk failure never interrupts transport. */ }
     }
-    func markCleanExit() { writer.sync { append("RUN CLEAN EXIT\n") } }
+    func markCleanExit() { writer.sync { flush(); append("RUN CLEAN EXIT\n") } }
     func clearHistory() {
-        writer.sync { try? handle?.close(); handle = nil; for file in runFiles() { try? FileManager.default.removeItem(at: file) }; append("RUN START history cleared\n") }
+        writer.sync { pending = ""; try? handle?.close(); handle = nil; for file in runFiles() { try? FileManager.default.removeItem(at: file) }; append("RUN START history cleared\n") }
         lock.lock(); lines.removeAll(); lock.unlock()
     }
     func saveReport(snapshot: String) throws -> URL {
         try writer.sync {
+            flush()
             var report = "BitChord diagnostic report\n\(Date().ISO8601Format())\n\nENGINE SNAPSHOT\n\(Self.sanitize(snapshot))\n"
             for file in runFiles() {
                 let text = (try? String(contentsOf: file, encoding: .utf8)) ?? "unavailable"

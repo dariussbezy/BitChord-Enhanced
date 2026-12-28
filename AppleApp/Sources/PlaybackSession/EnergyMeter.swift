@@ -105,7 +105,8 @@ final class EnergyMeter {
 
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var last: Reading?
-    private static let interval = 10.0
+    /// Closer while somebody looks into it.
+    private static var interval: Double { WorkRecorder.shared.on ? 10 : 30 }
     private static let kept = 360
 
     func start() {
@@ -118,7 +119,7 @@ final class EnergyMeter {
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.sample()
-                try? await Task.sleep(for: .seconds(Self.interval), tolerance: .seconds(2))
+                try? await Task.sleep(for: .seconds(Self.interval), tolerance: .seconds(Self.interval / 5))
             }
         }
     }
@@ -133,7 +134,7 @@ final class EnergyMeter {
         noteBattery()
         defer { self.last = reading }
         // A gap means the app was asleep, not that it was idle.
-        guard let last, case let seconds = reading.uptime - last.uptime, seconds > 1, seconds < 60 else { return }
+        guard let last, case let seconds = reading.uptime - last.uptime, seconds > 1, seconds < 90 else { return }
         var workers: [Worker: Double] = [:]
         for (id, thread) in reading.threads {
             let spent = thread.seconds - (last.threads[id]?.seconds ?? 0)

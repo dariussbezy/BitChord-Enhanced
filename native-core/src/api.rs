@@ -133,13 +133,6 @@ pub(super) fn plan_automix_impl_with_tier_and_phrase_bars(
                 .map(|r| (r.samples, r.sample_rate, r.start_seconds))
         },
         |path| {
-            let tagged_duration = crate::metadata::read_track_metadata(path)
-                .map(|m| m.duration_seconds)
-                .filter(|duration| duration.is_finite() && *duration > 0.0)
-                .unwrap_or(0.0);
-            if tagged_duration > 0.0 {
-                return tagged_duration;
-            }
             let headers = if path == outgoing {
                 outgoing_headers
             } else if path == incoming {
@@ -147,17 +140,26 @@ pub(super) fn plan_automix_impl_with_tier_and_phrase_bars(
             } else {
                 &empty_headers
             };
-            crate::decode::SymphoniaDecoder::open_available(
-                &crate::decode::SourceKind::parse(path),
-                headers,
-            )
-            .ok()
-            .and_then(|decoder| decoder.duration_seconds())
-            .filter(|duration| duration.is_finite() && *duration > 0.0)
-            .unwrap_or(0.0)
+            length_of(path, headers)
         },
     );
     TransitionPlanRec::from(plan)
+}
+
+/// How long a track is: by its tags' reader, and by the decoder where that one
+/// knows nothing, as with every song from YouTube.
+fn length_of(path: &str, headers: &std::collections::HashMap<String, String>) -> f64 {
+    let known = |seconds: &f64| seconds.is_finite() && *seconds > 0.0;
+    crate::metadata::read_track_metadata(path)
+        .map(|m| m.duration_seconds)
+        .filter(known)
+        .or_else(|| {
+            crate::decode::SymphoniaDecoder::open_available(&crate::decode::SourceKind::parse(path), headers)
+                .ok()
+                .and_then(|decoder| decoder.duration_seconds())
+                .filter(known)
+        })
+        .unwrap_or(0.0)
 }
 
 /// Sets the app-wide HTTP proxy for the native decoder's streaming reader.
@@ -489,6 +491,7 @@ pub fn rank_automix_candidates(
     study: u32,
 ) -> Vec<u32> {
     let _paced = crate::pace::Paced::arm(Some(crate::pace::BACKGROUND_DUTY));
+    let headers = std::collections::HashMap::new();
     crate::analyzer::rank_candidate_indices(
         &current_path,
         &candidate_paths,
@@ -498,15 +501,14 @@ pub fn rank_automix_candidates(
         skip_vocals,
         study,
         |path, start, dur, mono| {
-            decode_region_impl(path, start, dur, mono)
+            decode_region_at_rate(path, start, dur, mono, &headers,
+                mono.then_some(crate::analyzer::BEAT_SPECTROGRAM_SAMPLE_RATE as u32))
                 .ok()
                 .map(|r| (r.samples, r.sample_rate, r.start_seconds))
         },
-        |path| {
-            crate::metadata::read_track_metadata(path)
-                .map(|m| m.duration_seconds)
-                .unwrap_or(0.0)
-        },
+        // The songs of the cache have no length in their tags. Without one each
+        // was studied for seconds, at every song, and nothing came of it.
+        |path| length_of(path, &headers),
     )
 }
 

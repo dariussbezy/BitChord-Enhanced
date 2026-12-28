@@ -134,10 +134,14 @@ struct PlayerPreview: View {
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 34, height: 34)
-                    .background(.white.opacity(0.16), in: Circle())
+                HStack(spacing: 8) {
+                    ForEach([controller?.isLiked == true ? "star.fill" : "star", "ellipsis"], id: \.self) { symbol in
+                        Image(systemName: symbol)
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(width: 34, height: 34)
+                            .background(.white.opacity(0.16), in: Circle())
+                    }
+                }
             }
             .padding(.horizontal, 24)
             VStack(spacing: 8) {

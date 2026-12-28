@@ -23,7 +23,10 @@ pub fn measure(source: &str) -> Result<LoudnessMeasurement, String> {
         Mode::I | Mode::TRUE_PEAK | Mode::HISTOGRAM,
     )
     .map_err(|e| e.to_string())?;
+    // Wanted for the next time the song plays: spread out like all else that is.
+    let _paced = crate::pace::Paced::arm(Some(crate::pace::BACKGROUND_DUTY));
     loop {
+        crate::pace::tick();
         let pcm = decoder.read_stereo(4096).map_err(|e| e.to_string())?;
         if pcm.is_empty() {
             break;

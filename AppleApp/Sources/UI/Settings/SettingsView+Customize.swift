@@ -36,7 +36,18 @@ extension SettingsView {
             SettingsLink("Change the Order") { PlayerOrderView() }
         }
 
+        rows.group("Tabs")
+        rows.row("Explore", "tab", "hide", "bottom bar") {
+            look.toggle(.exploreTab, "Explore")
+        }
+        rows.row("Radio", "tab", "hide", "bottom bar") {
+            look.toggle(.radioTab, "Radio")
+        }
+
         rows.group("Behavior")
+        rows.row("Keep the Controls beside the Lyrics", "full screen", "maximize", "hide", "lyrics") {
+            look.toggle(.controlsStay, "Keep the Controls beside the Lyrics", detail: "Off, the lyrics take the whole screen after a few seconds")
+        }
         rows.row("Slider Moves the Phone’s Volume", "volume", "buttons", "loud") {
             look.toggle(.phoneVolume, "Slider Moves the Phone’s Volume", detail: "Off, BitChord keeps a volume of its own")
         }

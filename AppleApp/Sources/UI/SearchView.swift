@@ -492,6 +492,9 @@ struct SearchView: View {
         PageStack {
             resultsColumn
                 .navigationTitle("Search")
+                #if os(iOS)
+                .modifier(TabPageTitle())
+                #endif
                 // Song menus are ephemeral, so the song-info sheet they raise
                 // is hosted here rather than off a menu item.
                 .toolbar {

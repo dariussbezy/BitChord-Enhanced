@@ -56,7 +56,7 @@ struct HomeLayoutEditorSheet: View {
                     }
                 }
         }
-        .sensoryFeedback(.selection, trigger: prefs.layout)
+        .haptic(.select, on: prefs.layout)
         #if os(iOS)
         // Full height: the list is long, and dragging a row needs the room.
         .presentationDetents([.large])

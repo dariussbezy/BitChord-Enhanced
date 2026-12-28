@@ -29,7 +29,7 @@ grep -Fq 'PlatformSettings.shared.getBoolean(key: "haptic_feedback_enabled", def
 check "Haptics.isEnabled reads haptic_feedback_enabled from PlatformSettings" $?
 
 # play() checks isEnabled before doing anything.
-grep -Fq 'guard isEnabled, !reduceMotion else { return }' \
+grep -Fq 'guard isEnabled, plays(.of(haptic)) else { return }' \
   AppleApp/Sources/PlaybackSession/Haptics.swift
 check "Haptics.play guards on isEnabled" $?
 

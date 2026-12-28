@@ -300,16 +300,13 @@ enum AppIntentActions {
     /// Like or unlike what is playing.
     static func likeCurrent() async throws -> String {
         let services = AppServices.shared
-        guard services.auth.signedIn else { throw BitChordIntentError.signedOut }
-        guard let current = services.controller.current, let videoId = current.videoId else {
-            throw BitChordIntentError.nothingPlaying
-        }
-        if let failure = await services.controller.toggleLikeAndWait(videoId: videoId) {
+        guard let current = services.controller.current else { throw BitChordIntentError.nothingPlaying }
+        if let failure = await services.controller.toggleLikeAndWait(current) {
             throw BitChordIntentError.refused(failure)
         }
         return services.controller.isLiked
             ? String(localized: "Liked \(current.title)")
-            : String(localized: "Removed \(current.title) from Liked Music")
+            : String(localized: "Removed \(current.title) from Liked Songs")
     }
 
     /// Add the resolved song to the end of the queue without disturbing what is

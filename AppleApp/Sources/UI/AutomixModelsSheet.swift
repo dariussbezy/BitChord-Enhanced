@@ -256,7 +256,9 @@ struct AutomixModelsSheet: View {
         content
             .task { await store.refresh() }
             .animation(.smooth(duration: 0.3), value: stage)
-            .sensoryFeedback(.success, trigger: stage) { old, new in old == .downloading && new == .ready }
+            .onChange(of: stage) { old, new in
+                if old == .downloading && new == .ready { Haptics.play(.toggleOn) }
+            }
     }
 
     #if os(macOS)

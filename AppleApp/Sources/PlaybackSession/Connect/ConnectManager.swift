@@ -123,8 +123,20 @@ final class ConnectManager {
     func attach(controller: PlaybackController) {
         guard self.controller == nil else { return }
         self.controller = controller
-        if isDiscoverable { startListener() }
+        // iOS asks for the local network as soon as anything listens on it. A
+        // phone that nobody has connected to anything has no reason to.
+        if isDiscoverable, wanted { startListener() }
     }
+
+    /// The devices page has been opened, or a device is paired.
+    private var wanted: Bool {
+        #if os(iOS)
+        PlatformSettings.shared.getBoolean(key: Self.wantedKey, default: false) || !pairedDevices.isEmpty
+        #else
+        true
+        #endif
+    }
+    private static let wantedKey = "connect_wanted"
 
     // MARK: Discovery
 
@@ -139,6 +151,8 @@ final class ConnectManager {
         }
         browser.start()
         self.browser = browser
+        PlatformSettings.shared.putBoolean(key: Self.wantedKey, value: true)
+        if isDiscoverable { startListener() }
     }
 
     func stopBrowsing() {

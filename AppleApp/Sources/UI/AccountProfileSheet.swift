@@ -622,19 +622,25 @@ struct Avatar: View {
 }
 
 #if os(iOS)
-/// A page's leading top-bar items: the BitChord mark and, on the iPad, back and
-/// forward through the tab's pages, beside it as the Mac's titlebar has them.
+/// A page's leading top-bar items: on the iPad, back and forward through the
+/// tab's pages, as the Mac's titlebar has them.
 struct TopBarLeadingItems: ToolbarContent {
     @Environment(\.pageHistory) private var history
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) { TopBarLeadingMark() }
         if let history {
-            if #available(iOS 26.0, *) {
-                ToolbarSpacer(.fixed, placement: .topBarLeading)
-            }
             ToolbarItem(placement: .topBarLeading) { PageHistoryButtons(navigator: history) }
         }
+    }
+}
+
+/// The title of a tab's first page on the phone: large, and in the top bar
+/// itself beside the buttons there, with no empty bar over it.
+struct TabPageTitle: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    func body(content: Content) -> some View {
+        content.toolbarTitleDisplayMode(sizeClass == .regular ? .automatic : .inlineLarge)
     }
 }
 
@@ -667,15 +673,3 @@ struct PageHistoryButtons: View {
     }
 }
 #endif
-
-/// Root-page brand mark: upstream FrostedTopBar's leading BitChord logo,
-/// sized and positioned for native Apple navigation bars across all primary tabs.
-struct TopBarLeadingMark: View {
-    var body: some View {
-        Image(.bchLogo)
-            .resizable()
-            .scaledToFit()
-            .frame(width: 28, height: 18)
-            .accessibilityHidden(true)
-    }
-}

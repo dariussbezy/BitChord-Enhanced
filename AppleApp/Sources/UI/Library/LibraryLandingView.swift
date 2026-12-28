@@ -67,6 +67,7 @@ struct LibraryLandingView: View {
             VStack(alignment: .leading, spacing: 26) {
                 // 1. Recaps: YouTube's own, when signed in.
                 RecapLibrarySection(inset: inset)
+                likedShelf
 
                 // 2. Signed-out prompt or Signed-in Library shelves
                 if !auth.signedIn {
@@ -356,6 +357,41 @@ struct LibraryLandingView: View {
                 .padding(.vertical, 2)
             }
             .contentMargins(.horizontal, inset, for: .scrollContent)
+        }
+    }
+
+    /// The songs liked with the star, account or not.
+    private var likedShelf: some View {
+        let songs = LikedSongs.shared.songs
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Liked Songs").font(Theme.Fonts.sectionTitle)
+                Spacer()
+                PushLink { LikedSongsView() } label: { ShowAllLabel() }
+                    .buttonStyle(.plain)
+            }
+            .padding(.horizontal, inset)
+            if songs.isEmpty {
+                PushLink { LikedSongsView() } label: {
+                    Label("Tap the star beside a song to keep it here", systemImage: "star")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, inset)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: tileGap) {
+                        ForEach(Array(songs.prefix(10).enumerated()), id: \.element.id) { index, song in
+                            songTile(title: song.title, subtitle: song.artist, artworkURL: song.thumbnailUrl, artworkData: song.artworkData) {
+                                controller.play(songs, at: index, context: String(localized: "Liked Songs"), contextID: "liked:songs")
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .contentMargins(.horizontal, inset, for: .scrollContent)
+            }
         }
     }
 

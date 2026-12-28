@@ -40,8 +40,15 @@ final class WorkRecorder {
         didSet {
             guard on != oldValue else { return }
             UserDefaults.standard.set(on, forKey: Self.key)
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.sinceKey)
             StallWatch.shared.set(on)
         }
+    }
+    private static let sinceKey = "energy_detailed_since"
+    /// Forgotten, it went on costing battery for good.
+    private static let longest: TimeInterval = 3 * 3600
+    private static var expired: Bool {
+        Date().timeIntervalSince1970 - UserDefaults.standard.double(forKey: sinceKey) > longest
     }
 
     @ObservationIgnored private var lookedAt = Date.distantPast
@@ -49,7 +56,7 @@ final class WorkRecorder {
     private static let keptSpots = 400, keptStalls = 60
 
     private init() {
-        on = UserDefaults.standard.bool(forKey: Self.key)
+        on = UserDefaults.standard.bool(forKey: Self.key) && !Self.expired
         StallWatch.shared.set(on)
     }
 
@@ -59,9 +66,10 @@ final class WorkRecorder {
         stalls = []
     }
 
-    /// Told every ten seconds how busy the app was.
+    /// Told now and then how busy the app was.
     func note(load: Double, at place: EnergyMeter.Place) {
         // Also a quiet time: what runs all the while music plays adds up.
+        if on, Self.expired { on = false }
         guard on, load > 0.04, !looking, Date().timeIntervalSince(lookedAt) > 25 else { return }
         looking = true
         Task {

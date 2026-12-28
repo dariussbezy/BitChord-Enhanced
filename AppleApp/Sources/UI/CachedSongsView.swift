@@ -123,9 +123,14 @@ struct CachedSongsView: View {
                 .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
+            Button("Remove from Cache", systemImage: "trash", role: .destructive) {
+                Task { await remove(entry) }
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .foregroundStyle(.red)
         }
         .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
     }
 
     private var totalSize: String {

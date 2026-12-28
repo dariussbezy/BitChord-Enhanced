@@ -352,26 +352,8 @@ pub(super) fn technique_plan(
 
     // Eligible techniques, each with why.
     let mut eligible: Vec<(TransitionStyle, &str)> = Vec::new();
-    if grid && out_vocal >= 0.35 {
-        eligible.push((
-            TransitionStyle::EchoOut,
-            "echo out: the outgoing record ends on a vocal",
-        ));
-    } else if grid {
-        // An echo thrown on the last beat finishes an instrumental ending as
-        // well as a sung one. Without it the wash, eligible on almost every
-        // unmatched pair, took two effects in three and repeated back to back.
-        eligible.push((
-            TransitionStyle::EchoOut,
-            "echo out: thrown on the record's last beat",
-        ));
-    }
-    if grid && outgoing.beat_confidence >= 0.45 && !slow && out_vocal < 0.5 {
-        eligible.push((
-            TransitionStyle::LoopRoll,
-            "loop roll: a strong grid and an instrumental ending",
-        ));
-    }
+    // Neither the echo nor the loop roll is among them: both say the same
+    // moment three or four times over, which listeners took for a fault.
     if grid && outgoing.beat_confidence >= 0.4 && out_vocal < 0.8 {
         eligible.push((
             TransitionStyle::Texture,
@@ -406,11 +388,8 @@ pub(super) fn technique_plan(
             },
         ));
     }
-    if grid && eligible.is_empty() {
-        eligible.push((
-            TransitionStyle::EchoOut,
-            "echo out: tempos too far apart for a blend",
-        ));
+    if eligible.is_empty() {
+        return None;
     }
     // History changes the score rather than making a style ineligible after
     // one use. A pair re-plan excludes its own prior result, so it remains

@@ -1016,9 +1016,7 @@ struct SongRow: View {
     private var active: Bool { isCurrent || controller.marks.role(entry.id) != .idle }
     #if os(iOS)
     private var isStarred: Bool {
-        let _ = LikeStore.shared.epoch
-        guard let videoId = entry.videoId else { return false }
-        return LibraryActions.cachedLike(videoId) == "LIKE"
+        controller.isLiked(entry)
     }
     #endif
     /// Whether this is the window's selected row.
@@ -1090,17 +1088,12 @@ struct SongRow: View {
                 }
                 .tint(Color.accentColor)
             }
-            if auth.signedIn, let vid = entry.videoId {
-                Button {
-                    // Through the controller, so this row's heart reports a
-                    // refusal the same way the player's does. It used to call
-                    // `rate` directly and discard the answer.
-                    controller.toggleLike(videoId: vid)
-                } label: {
-                    Label(LibraryActions.cachedLike(vid) == "LIKE" ? "Unlike" : "Like", systemImage: LibraryActions.cachedLike(vid) == "LIKE" ? "star.fill" : "star")
-                }
-                .tint(.pink)
+            // Through the controller, so this row's star reports a refusal the
+            // same way the player's does.
+            Button { controller.toggleLike(entry) } label: {
+                Label(isStarred ? "Unlike" : "Like", systemImage: isStarred ? "star.fill" : "star")
             }
+            .tint(.pink)
             if !entry.isLocal {
                 Button {
                     switch DownloadStore.shared.download(entry) {

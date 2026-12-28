@@ -27,10 +27,18 @@ struct SongActionButtons: View {
             toast.queueNotice(String(localized: "Added to queue: \(entry.title)"))
         }
         Button("Start Radio", systemImage: "dot.radiowaves.left.and.right") { controller.playRadio(entry) }
+        if !(auth.signedIn && entry.videoId != nil) {
+            Divider()
+            Button(controller.isLiked(entry) ? "Remove Like" : "Like", systemImage: controller.isLiked(entry) ? "star.fill" : "star") {
+                controller.toggleLike(entry)
+            }
+        }
         if auth.signedIn, let vid = entry.videoId {
             Divider()
-            Button(SongRatingActions.likeTitle(vid), systemImage: LibraryActions.cachedLike(vid) == "LIKE" ? "star.fill" : "star") {
-                Task { await SongRatingActions.toggleLike(videoId: vid, controller: controller, toast: toast) }
+            Button(controller.isLiked(entry) ? "Remove Like" : "Like", systemImage: controller.isLiked(entry) ? "star.fill" : "star") {
+                Task {
+                    if let failure = await controller.toggleLikeAndWait(entry) { toast.show(failure, kind: .failure) }
+                }
             }
             Button(SongRatingActions.dislikeTitle(vid), systemImage: LibraryActions.cachedLike(vid) == "DISLIKE" ? "hand.thumbsdown.fill" : "hand.thumbsdown") {
                 Task { await SongRatingActions.toggleDislike(videoId: vid, controller: controller, toast: toast) }
@@ -602,6 +610,7 @@ struct IslandLyricsPicker: View {
 
     private func choose(_ style: IslandLyrics.Style) {
         island.use(style, controller: controller)
+        OpenMenu.shared.chosen()
         guard style != .off else { return }
         if !island.explained {
             DispatchQueue.main.async(execute: explain)

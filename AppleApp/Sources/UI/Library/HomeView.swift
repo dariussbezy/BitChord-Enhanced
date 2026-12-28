@@ -30,9 +30,11 @@ struct HomeView: View {
         PageStack {
             content
                 .navigationTitle(greetingTitle)
+                #if os(iOS)
+                .modifier(TabPageTitle())
+                #endif
                 .toolbar {
                     #if os(iOS)
-                    // Upstream FrostedTopBar's root-page leading BitChord logo.
                     TopBarLeadingItems()
                     if let recap = feed.recap, let entry = RecapStore.fresh(in: recap) {
                         RecapBadgeToolbarItem(entry: entry, page: recap)
@@ -349,16 +351,14 @@ private struct HomeFeedSkeleton: View {
     /// The `SignInBanner`'s shape: a full-width rounded card with an icon, two
     /// text lines, and a trailing button.
     private var signInBannerPlaceholder: some View {
-        HStack(spacing: 14) {
-            SkeletonBlock(height: 28, cornerRadius: 14).frame(width: 28)
-            VStack(alignment: .leading, spacing: 6) {
-                SkeletonBlock(height: 16, cornerRadius: 4).frame(width: 180)
-                SkeletonBlock(height: 13, cornerRadius: 4).frame(width: 240)
-            }
-            Spacer(minLength: 12)
-            SkeletonBlock(height: 32, cornerRadius: 8).frame(width: 72)
+        HStack(spacing: 10) {
+            SkeletonBlock(height: 20, cornerRadius: 10).frame(width: 20)
+            SkeletonBlock(height: 14, cornerRadius: 4).frame(width: 160)
+            Spacer(minLength: 8)
+            SkeletonBlock(height: 28, cornerRadius: 14).frame(width: 64)
         }
-        .padding(16)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
         .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 14, style: .continuous))
         .accessibilityHidden(true)
     }

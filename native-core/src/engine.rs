@@ -45,6 +45,7 @@ pub struct PlayerEngine {
     /// When set, the device callback outputs silence immediately — pause must
     /// not wait for the mixer to drain ~2 s of already-queued samples.
     pub(super) output_paused: Arc<AtomicBool>,
+    rise: Arc<crate::render::Rise>,
     pub(super) output_holds: Arc<AtomicU32>,
     pub(super) started: AtomicBool,
     pub(super) shutdown: Arc<AtomicBool>,
@@ -134,6 +135,7 @@ impl PlayerEngine {
             flush_ring: Arc::new(AtomicBool::new(false)),
             bail_flush: Arc::new(AtomicBool::new(false)),
             output_paused: Arc::new(AtomicBool::new(false)),
+            rise: Default::default(),
             output_holds: Arc::new(AtomicU32::new(0)),
             started: AtomicBool::new(false),
             shutdown: Arc::new(AtomicBool::new(false)),
@@ -157,7 +159,7 @@ impl PlayerEngine {
             loudness_enabled: Arc::new(AtomicBool::new(false)),
             automix_tier: Arc::new(Mutex::new(AutomixTier::Balanced)),
             automix_phrase_bars: Arc::new(Mutex::new(0)),
-            automix_loopmix_enabled: Arc::new(Mutex::new(true)),
+            automix_loopmix_enabled: Arc::new(Mutex::new(false)),
             automix_thread_cap: Arc::new(Mutex::new(None)),
             control: Mutex::new(None),
         })
@@ -181,7 +183,7 @@ impl PlayerEngine {
     /// by construction. `None` asks cpal, which is the only answer available
     /// everywhere else.
     pub fn start(&self, rate: Option<f64>, channels: Option<u32>) -> Result<(), EngineError> {
-        let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
+        let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,symphonia=error"))
             .format(|buf, record| {
                 use std::io::Write;
                 crate::diagnostics::technical_event(format!(
@@ -300,6 +302,7 @@ impl PlayerEngine {
             flush_ring: self.flush_ring.clone(),
             bail_flush: self.bail_flush.clone(),
             output_paused: self.output_paused.clone(),
+            rise: self.rise.clone(),
             output_holds: self.output_holds.clone(),
             rebuild_lock: Arc::new(Mutex::new(())),
             pcm_mode: self.pcm_mode.clone(),
@@ -680,6 +683,12 @@ impl PlayerEngine {
         })
     }
 
+    /// Has the next start of playback come up from silence over this long. Zero
+    /// for one that starts at its full level.
+    pub fn rise_on_play(&self, seconds: f64) {
+        self.rise.ask(seconds);
+    }
+
     pub fn play(&self) -> Result<(), EngineError> {
         self.mix_cell.heard.resume(self.buffered_frames.load(Ordering::Relaxed));
         #[cfg(target_os = "ios")]
@@ -695,6 +704,14 @@ impl PlayerEngine {
         #[cfg(target_os = "ios")]
         self.set_ios_output_running(false)?;
         Ok(())
+    }
+
+    /// Ends every voice and leaves the output running, silent. With the output
+    /// stopped between two songs iOS takes an app in the background for done,
+    /// and suspends it before the next one has been found.
+    pub fn clear_voices(&self) -> Result<(), EngineError> {
+        self.bail_flush.store(true, Ordering::Release);
+        self.send(Command::Stop)
     }
 
     pub fn stop(&self) -> Result<(), EngineError> {
@@ -797,6 +814,13 @@ impl PlayerEngine {
     /// seek or a new song has really made a sound. For pictures and lyrics.
     pub fn heard_position_seconds(&self) -> f64 {
         self.mix_cell.heard.read(self.buffered_frames.load(Ordering::Relaxed))
+    }
+
+    /// How long the present output route usually holds sound, and the longest
+    /// it can: a longer figure from the device is not believed. A longest of
+    /// zero is a route such as AirPlay, where seconds are real.
+    pub fn set_route_delay(&self, usual: f64, longest: f64) {
+        self.mix_cell.heard.set_route_delay(usual, longest);
     }
 
     pub fn duration_seconds(&self) -> f64 {
@@ -1344,13 +1368,13 @@ mod tests {
     }
 
     #[test]
-    fn loopmix_setting_defaults_on_and_tracks_the_host_switch() {
+    fn loopmix_setting_defaults_off_and_tracks_the_host_switch() {
         let engine = PlayerEngine::new();
-        assert!(*engine.automix_loopmix_enabled.lock().unwrap());
-        engine.set_automix_loopmix_enabled(false);
         assert!(!*engine.automix_loopmix_enabled.lock().unwrap());
         engine.set_automix_loopmix_enabled(true);
         assert!(*engine.automix_loopmix_enabled.lock().unwrap());
+        engine.set_automix_loopmix_enabled(false);
+        assert!(!*engine.automix_loopmix_enabled.lock().unwrap());
     }
 }
 

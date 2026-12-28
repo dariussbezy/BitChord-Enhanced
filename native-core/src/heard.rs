@@ -37,6 +37,11 @@ pub struct HeardClock {
     /// When the last frame the device took will have been heard, in
     /// microseconds of `origin()`.
     heard_until: AtomicU64,
+    /// The longest delay the present route can have, in microseconds, and what
+    /// takes the place of a longer one. iOS has said two seconds of a Bluetooth
+    /// headset, and the words then ran two seconds behind the song.
+    longest_delay: AtomicU64,
+    usual_delay: AtomicU64,
 }
 
 fn origin() -> Instant {
@@ -55,6 +60,8 @@ impl HeardClock {
         Self {
             anchor: Mutex::new(Anchor { end: 0.0, rate: 1.0, sample_rate: 0.0, floor: 0.0, held: true, seeks: 0 }),
             heard_until: AtomicU64::new(0),
+            longest_delay: AtomicU64::new(u64::MAX),
+            usual_delay: AtomicU64::new(0),
         }
     }
 
@@ -102,8 +109,25 @@ impl HeardClock {
     /// The device callback: it took `frames` of music, the first of which
     /// sounds after `delay`.
     pub fn took(&self, now: Instant, delay: Duration, frames: usize, sample_rate: u32) {
+        let delay = self.believable(delay);
         let length = Duration::from_secs_f64(frames as f64 / sample_rate.max(1) as f64);
         self.heard_until.store(micros(now + delay + length), Ordering::Release);
+    }
+
+    /// What the present route usually holds, and the longest it can. A longest
+    /// of zero believes the device: a route such as AirPlay really holds seconds.
+    pub fn set_route_delay(&self, usual: f64, longest: f64) {
+        let micros = |seconds: f64| (seconds.max(0.0) * 1_000_000.0) as u64;
+        self.usual_delay.store(micros(usual), Ordering::Release);
+        self.longest_delay.store(if longest > 0.0 { micros(longest) } else { u64::MAX }, Ordering::Release);
+    }
+
+    /// Runs in the device callback: no locks, no logging.
+    fn believable(&self, delay: Duration) -> Duration {
+        if delay.as_micros() as u64 <= self.longest_delay.load(Ordering::Acquire) {
+            return delay;
+        }
+        Duration::from_micros(self.usual_delay.load(Ordering::Acquire))
     }
 
     pub fn read(&self, buffered_frames: u64) -> f64 {
@@ -159,6 +183,24 @@ mod tests {
         // 250 ms queued, 40 ms of device, 10 ms of buffer.
         near(clock.read_at(12_000, now), 9.70);
         near(clock.read_at(12_000, now + Duration::from_millis(5)), 9.705);
+    }
+
+    #[test]
+    fn an_impossible_delay_is_believed_only_where_it_can_be_true() {
+        let clock = HeardClock::new();
+        let now = Instant::now();
+        let long = Duration::from_millis(2_020);
+        clock.publish(10.0, 1.0, RATE);
+        // AirPlay, or a route nobody described.
+        clock.took(now, long, 480, RATE);
+        near(clock.read_at(12_000, now), 7.72);
+        // A Bluetooth headset.
+        clock.set_route_delay(0.18, 0.6);
+        clock.took(now, long, 480, RATE);
+        near(clock.read_at(12_000, now), 9.56);
+        // What it says is used while it is possible.
+        clock.took(now, Duration::from_millis(160), 480, RATE);
+        near(clock.read_at(12_000, now), 9.58);
     }
 
     #[test]

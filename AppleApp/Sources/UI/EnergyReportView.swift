@@ -54,7 +54,7 @@ struct EnergyReportView: View {
             } header: {
                 Text("Which Functions")
             } footer: {
-                Text("Notes which functions keep the processor busy and what holds up the screen. Turn it on, use BitChord as you usually do for a while, then share the report. It costs a little battery itself.")
+                Text("Notes which functions keep the processor busy and what holds up the screen. Turn it on, use BitChord as you usually do for a while, then share the report. It costs a little battery itself, and switches itself off after three hours.")
             }
 
             Section("Where It Goes") {

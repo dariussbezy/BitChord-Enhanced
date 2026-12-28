@@ -175,6 +175,8 @@ enum PlayerFeature: String, CaseIterable, Identifiable {
         switch self {
         case .karaoke, .translate, .romanize, .musicVideo, .listenTogether, .audioOutput, .playOn, .airPlay,
              .mixWithOthers, .quality, .playingFrom, .audioPipeline, .automix, .bestPart, .trackLog, .shareLyrics: .off
+        // What is wanted once in a while, and made the menu long for every day.
+        case .radio, .removeFromCache, .songInfo, .automixOverview, .speedPitch: .off
         default: .menu
         }
     }
@@ -223,17 +225,22 @@ enum PlayerSwitch: String, CaseIterable {
     case phoneVolume, dragAnywhere, returnsToPlayer, songsFirst, cascade, dotsAhead, freeJoins
     // The original's way, and off.
     case speedsUp, queueModes, queueMarks, outputName, lyricsCredit, miniProgress, originalKeys
+    // Neither: the listener's own, which no preset touches.
+    case exploreTab, radioTab, controlsStay
 
     var key: String { "customize_" + rawValue }
 
     var standard: Bool {
         switch self {
-        case .phoneVolume, .dragAnywhere, .returnsToPlayer, .songsFirst, .cascade, .dotsAhead, .freeJoins: true
-        case .speedsUp, .queueModes, .queueMarks, .outputName, .lyricsCredit, .miniProgress, .originalKeys: false
+        case .phoneVolume, .dragAnywhere, .returnsToPlayer, .songsFirst, .cascade, .dotsAhead, .freeJoins, .exploreTab, .radioTab: true
+        case .speedsUp, .queueModes, .queueMarks, .outputName, .lyricsCredit, .miniProgress, .originalKeys, .controlsStay: false
         }
     }
 
-    /// The original's answer is always the other one.
+    /// Those that a preset sets.
+    static let ofPresets = allCases.filter { ![.exploreTab, .radioTab, .controlsStay].contains($0) }
+
+    /// The original's answer to these is always the other one.
     var original: Bool { !standard }
 }
 
@@ -305,12 +312,18 @@ final class PlayerLook {
         read()
         // Choosing Clean used to leave Share Lyrics in the menu.
         let moved = "customize_clean_without_share"
-        guard !UserDefaults.standard.bool(forKey: moved) else { return }
-        UserDefaults.standard.set(true, forKey: moved)
-        let others = PlayerFeature.allCases.filter { $0 != .shareLyrics }
-        if place(.shareLyrics) == .menu, others.allSatisfy({ place($0) == $0.standard }) {
-            places[.shareLyrics] = .off
-            UserDefaults.standard.set(FeaturePlace.off.rawValue, forKey: Customize.key(.shareLyrics))
+        leave([.shareLyrics], once: moved)
+        leave([.radio, .removeFromCache, .songInfo, .automixOverview, .speedPitch], once: "customize_clean_shorter")
+    }
+
+    /// Takes out of the menu of whoever has Clean what Clean no longer has.
+    private func leave(_ gone: [PlayerFeature], once: String) {
+        guard !UserDefaults.standard.bool(forKey: once) else { return }
+        UserDefaults.standard.set(true, forKey: once)
+        guard PlayerFeature.allCases.allSatisfy({ gone.contains($0) ? place($0) == .menu : place($0) == $0.standard }) else { return }
+        for feature in gone {
+            places[feature] = .off
+            UserDefaults.standard.set(FeaturePlace.off.rawValue, forKey: Customize.key(feature))
         }
     }
 
@@ -406,7 +419,7 @@ final class PlayerLook {
             case .original: put(feature, feature.original)
             }
         }
-        for item in PlayerSwitch.allCases { set(item, preset == .original ? item.original : item.standard) }
+        for item in PlayerSwitch.ofPresets { set(item, preset == .original ? item.original : item.standard) }
         use(preset == .original ? .original : .glass)
         resetOrder()
     }
@@ -415,9 +428,9 @@ final class PlayerLook {
     var preset: Preset? {
         guard !hasOwnOrder else { return nil }
         let places = PlayerFeature.allCases.map(place)
-        let switches = PlayerSwitch.allCases.map(on)
-        if switches == PlayerSwitch.allCases.map(\.original), places == PlayerFeature.allCases.map(\.original) { return .original }
-        guard switches == PlayerSwitch.allCases.map(\.standard) else { return nil }
+        let switches = PlayerSwitch.ofPresets.map(on)
+        if switches == PlayerSwitch.ofPresets.map(\.original), places == PlayerFeature.allCases.map(\.original) { return .original }
+        guard switches == PlayerSwitch.ofPresets.map(\.standard) else { return nil }
         if places == PlayerFeature.allCases.map(\.standard) { return .clean }
         return zip(PlayerFeature.allCases, places).allSatisfy { $1 == ($0.places.contains(.menu) ? .menu : .off) }
             ? .everythingInMenu : nil

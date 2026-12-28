@@ -1154,6 +1154,10 @@ final class AutomixModelStore {
             try? FileManager.default.removeItem(at: part)
             records[spec.fileName] = Record(sha256: spec.sha256, bytes: spec.byteCount, installedAt: Date())
             saveRecords()
+            // iOS works a model out once, the first time it is opened, and that
+            // can take most of a minute. It was left to the first song, which
+            // had no words until the app was started again.
+            await LyricListener.shared.warm()
             return .installed
         case .discarded:
             return .notInstalled

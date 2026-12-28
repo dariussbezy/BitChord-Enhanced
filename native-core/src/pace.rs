@@ -64,7 +64,18 @@ impl Drop for Paced {
 
 /// Whether this thread's work is being spread out, and nothing is waiting on it.
 pub(crate) fn unhurried() -> bool {
-    STATE.with(|state| state.get()).is_some() && !HURRIED.load(std::sync::atomic::Ordering::Relaxed)
+    crate::analyzer::models::is_paced()
+        || STATE.with(|state| state.get()).is_some() && !HURRIED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The share of a core to keep to now. Never a hurry with the app away: iOS
+/// ends one that works too much there, and the phone is in a pocket.
+fn duty(armed: f64, hurried: bool, away: bool) -> f64 {
+    match (away, hurried) {
+        (true, _) => armed.min(BACKGROUND_DUTY),
+        (false, true) => armed.max(HURRIED_DUTY),
+        (false, false) => armed,
+    }
 }
 
 /// Called from hot loops. Unarmed it is one thread-local read; armed, once a
@@ -77,7 +88,7 @@ pub(crate) fn tick() {
         if worked < SLICE {
             return;
         }
-        let duty = if HURRIED.load(std::sync::atomic::Ordering::Relaxed) { armed.max(HURRIED_DUTY) } else { armed };
+        let duty = duty(armed, HURRIED.load(std::sync::atomic::Ordering::Relaxed), crate::analyzer::models::is_paced());
         let rest = worked.mul_f64((1.0 - duty) / duty).min(LONGEST_REST);
         std::thread::sleep(rest);
         state.set(Some((armed, Instant::now())));
@@ -115,6 +126,14 @@ mod tests {
             assert!(wall >= Duration::from_millis(330), "{wall:?}");
         }
         assert!(STATE.with(|s| s.get()).is_none());
+    }
+
+    #[test]
+    fn nothing_hurries_with_the_app_away() {
+        assert_eq!(duty(0.5, true, true), BACKGROUND_DUTY);
+        assert_eq!(duty(0.5, true, false), HURRIED_DUTY);
+        assert_eq!(duty(0.5, false, false), 0.5);
+        assert_eq!(duty(0.1, false, true), 0.1);
     }
 
     #[test]

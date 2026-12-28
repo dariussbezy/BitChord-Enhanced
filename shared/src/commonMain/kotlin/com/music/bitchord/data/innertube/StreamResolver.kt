@@ -43,7 +43,7 @@ object StreamResolver {
     ): ResolvedStream? {
         val generation = Innertube.sessionGeneration
         val key = "$generation|$videoId|$maxKbps|$codecPreference"
-        recent.snapshot()[key]?.takeIf { it.at.elapsedNow() < 20.seconds }?.let { return it.stream }
+        recent.snapshot()[key]?.takeIf { it.at.elapsedNow() < RECENT_TRUST }?.let { return it.stream }
         botCheckedUntil.load()?.takeIf { it.hasNotPassedNow() }?.let { throw BotCheckException() }
         failed.snapshot()[videoId]?.let { if (it.at.elapsedNow() < FAILURE_MEMORY) throw it.cause }
         val candidate = scope.async(start = CoroutineStart.LAZY) {
@@ -212,6 +212,9 @@ object StreamResolver {
     private class Failed(val cause: Throwable, val at: TimeMark)
     private val failed = CowMap<String, Failed>()
     private val FAILURE_MEMORY = 30.seconds
+    // An address lasts hours, and one that is refused is dropped at once: going
+    // back a song need not ask for it anew.
+    private val RECENT_TRUST = 10.minutes
     private val REBUILD_SPACING = 60.seconds
     private val rebuiltAt = AtomicReference<TimeMark?>(null)
     private fun remember(videoId: String, cause: Throwable) {

@@ -67,15 +67,38 @@ final class OpenMenu {
         }
     }
 
+    /// The editions that are drawn whatever `isOpen` says. It goes by a view of
+    /// UIKit's, and one that is kept after its menu has gone held the marks of
+    /// this one where they were for as long as the player was up.
+    @ObservationIgnored private(set) var due = 0
+
     /// Something in it is out of date.
     func holdBack() {
         guard !waiting else { return }
         waiting = true
         Task {
-            while Self.isOpen { try? await Task.sleep(for: .seconds(0.4)) }
+            var looks = 0
+            while Self.isOpen, looks < 50 {
+                looks += 1
+                try? await Task.sleep(for: .seconds(0.4))
+            }
             waiting = false
-            edition += 1
+            renew()
         }
+    }
+
+    /// Something in it was chosen, which closes it: what it says is made again
+    /// as soon as it is out of sight.
+    func chosen() {
+        Task {
+            try? await Task.sleep(for: .seconds(0.45))
+            renew()
+        }
+    }
+
+    private func renew() {
+        edition += 1
+        due = edition
     }
 }
 
@@ -88,6 +111,7 @@ struct PlayerMoreMenuButton: View, Equatable {
         if old.edition == new.edition, old.menu.look == new.menu.look { return true }
         guard Thread.isMainThread else { return false }
         return MainActor.assumeIsolated {
+            if old.edition < OpenMenu.shared.due { return false }
             guard OpenMenu.isOpen else { return false }
             OpenMenu.shared.holdBack()
             return true
@@ -104,6 +128,9 @@ struct PlayerMoreMenuButton: View, Equatable {
                     Section { rows(block) }
                 }
             }
+            if let share = menu.share {
+                Section { ShareLink(item: share) { Label("Share", systemImage: "square.and.arrow.up") } }
+            }
         } label: {
             Image(systemName: "ellipsis")
                 .scaledFont(size: 15, weight: .semibold)
@@ -119,8 +146,7 @@ struct PlayerMoreMenuButton: View, Equatable {
         .accessibilityLabel("More")
     }
 
-    /// Like, Dislike and Share as the strip of icons iOS puts at the head of a
-    /// menu. Without the first two, Share is a row like any other.
+    /// Like and Dislike as the strip of icons iOS puts at the head of a menu.
     @ViewBuilder private var top: some View {
         if let ratings = menu.ratings {
             ControlGroup {
@@ -130,13 +156,7 @@ struct PlayerMoreMenuButton: View, Equatable {
                     Image(systemName: ratings.disliked ? "hand.thumbsdown.fill" : "hand.thumbsdown")
                 }
                 .accessibilityLabel(ratings.disliked ? String(localized: "Undo Dislike") : String(localized: "Dislike"))
-                if let share = menu.share {
-                    ShareLink(item: share) { Image(systemName: "square.and.arrow.up") }
-                        .accessibilityLabel("Share")
-                }
             }
-        } else if let share = menu.share {
-            ShareLink(item: share) { Label("Share", systemImage: "square.and.arrow.up") }
         }
     }
 
@@ -148,6 +168,7 @@ struct PlayerMoreMenuButton: View, Equatable {
                 } else {
                     // Whatever it opens comes up once the menu is gone.
                     Button(role: row.destructive ? .destructive : nil) {
+                        OpenMenu.shared.chosen()
                         DispatchQueue.main.async { row.act() }
                     } label: { label(row) }
                 }
@@ -177,8 +198,8 @@ extension NowPlayingView {
                 ?? URL(string: "https://music.youtube.com")
             if auth.signedIn, let id = entry.videoId {
                 menu.ratings = .init(
-                    liked: LibraryActions.cachedLike(id) == "LIKE", disliked: LibraryActions.cachedLike(id) == "DISLIKE",
-                    like: { Task { await SongRatingActions.toggleLike(videoId: id, controller: controller, toast: toast) } },
+                    liked: controller.isLiked(entry), disliked: LibraryActions.cachedLike(id) == "DISLIKE",
+                    like: { controller.toggleLike(entry) },
                     dislike: { Task { await SongRatingActions.toggleDislike(videoId: id, controller: controller, toast: toast) } }
                 )
             }

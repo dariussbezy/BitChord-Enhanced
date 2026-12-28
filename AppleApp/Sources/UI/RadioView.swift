@@ -29,7 +29,7 @@ struct RadioView: View {
             }
             .navigationTitle("Radio")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.large)
+            .modifier(TabPageTitle())
             .toolbar {
                 TopBarLeadingItems()
                 ToolbarItem(placement: .topBarTrailing) { TopBarAccountButton() }

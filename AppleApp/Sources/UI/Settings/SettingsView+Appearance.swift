@@ -17,27 +17,6 @@ extension SettingsView {
                 Text("Dark").tag("dark")
             }
         }
-        rows.row("Language", "app language", "locale", "english", "spanish", "french", "german", "portuguese",
-                 "hindi", "japanese", "korean", "chinese") {
-            SettingsPicker("Language", selection: $language) {
-                Text("System").tag("")
-                Divider()
-                ForEach(["en", "es", "fr", "de", "pt", "hi", "ja", "ko", "zh-Hans"], id: \.self) { code in
-                    Text(verbatim: Self.languageName(code)).tag(code)
-                }
-            }
-        }
-        rows.row("Music Languages", "search", "native language", "songs", "romanian", "order") {
-            SettingsLink("Music Languages", value: MusicLanguages.chosen.prefix(2).map(MusicLanguages.name).joined(separator: ", ")) {
-                MusicLanguagesView()
-            }
-        }
-        #if os(macOS)
-        rows.row("Show Player in Menu Bar", "status bar", "menu bar extra") {
-            Toggle("Show Player in Menu Bar", isOn: $menuBarPlayer)
-        }
-        #endif
-
         rows.group("Effects")
         rows.row("Reduce Motion", "reduce animation", "gradient", "drift", "still") {
             SettingsToggle("Reduce Motion", detail: "Keeps the player background still", isOn: $reduceAnimation)
@@ -45,11 +24,47 @@ extension SettingsView {
         rows.row("Reduce Transparency", "reduce dynamic blur", "glass", "frosted", "contrast") {
             SettingsToggle("Reduce Transparency", detail: "Uses solid colors in place of glass", isOn: $reduceBlur)
         }
+
+        rows.group("Artist Pages")
+        rows.row("Artist Videos", "artist", "motion", "loop", "photo", when: canvas) {
+            SettingsToggle(
+                "Artist Videos", detail: "Plays a looping video at the top of an artist’s page",
+                isOn: Binding(get: { !artistVideoOff }, set: { artistVideoOff = !$0 })
+            )
+        }
+        rows.row("Artist Signatures", "autograph", "wikimedia", "logo") {
+            Toggle("Artist Signatures", isOn: Binding(
+                get: { artistSignatures },
+                set: { value in
+                    withAnimation { artistSignatures = value }
+                    AppSettings.shared.setArtistSignaturesEnabled(value: value)
+                }
+            ))
+        }
+        rows.row("Signature Source", "wikimedia", "commons", "url", when: artistSignatures) {
+            SettingsField("Source", text: Binding(
+                get: { artistSignaturesWikimediaUrl },
+                set: { value in
+                    artistSignaturesWikimediaUrl = value
+                    AppSettings.shared.setArtistSignaturesWikimediaUrl(value: value)
+                }
+            ), prompt: "commons.wikimedia.org", kind: .url)
+        }
+
+        rows.group(footer: highPerf ? "Uses more battery while BitChord is open." : nil)
+        rows.row("High Refresh Rate", "high performance mode", "promotion", "hz", "smooth", "frame rate") {
+            Toggle("High Refresh Rate", isOn: $highPerf.animation())
+        }
+        rows.row("Refresh Rate", "hz", "display", when: highPerf) {
+            SettingsPicker("Refresh Rate", selection: $refreshRate) {
+                ForEach(PerformanceTuner.supportedRates, id: \.self) { Text("\($0) Hz").tag($0) }
+            }
+        }
     }
 
     /// Each language in its own words, so it can be found by someone who
     /// cannot read the one the app is in.
-    private static func languageName(_ code: String) -> String {
+    static func languageName(_ code: String) -> String {
         let locale = Locale(identifier: code)
         return locale.localizedString(forIdentifier: code)?.capitalized(with: locale) ?? code
     }
@@ -92,32 +107,10 @@ extension SettingsView {
                 Text("Total Length").tag(true)
             }
         }
-        rows.row("Keep Screen Awake", "idle", "timeout", "sleep", "display") {
-            Toggle("Keep Screen Awake", isOn: $keepScreenOn)
-        }
-
-        rows.group("Artist Pages")
-        rows.row("Artist Signatures", "autograph", "wikimedia", "logo") {
-            Toggle("Artist Signatures", isOn: Binding(
-                get: { artistSignatures },
-                set: { value in
-                    withAnimation { artistSignatures = value }
-                    AppSettings.shared.setArtistSignaturesEnabled(value: value)
-                }
-            ))
-        }
-        rows.row("Signature Source", "wikimedia", "commons", "url", when: artistSignatures) {
-            SettingsField("Source", text: Binding(
-                get: { artistSignaturesWikimediaUrl },
-                set: { value in
-                    artistSignaturesWikimediaUrl = value
-                    AppSettings.shared.setArtistSignaturesWikimediaUrl(value: value)
-                }
-            ), prompt: "commons.wikimedia.org", kind: .url)
-        }
     }
 
     func buildLyricsRows(_ rows: inout SettingsRows) {
+        buildMissingModels(&rows, automix: false, wordTiming: lyricWordTiming && syncedLyrics)
         rows.group()
         rows.row("Synced Lyrics", "karaoke", "time-synced") {
             SettingsToggle("Synced Lyrics", detail: "Lyrics follow the song as it plays", isOn: $syncedLyrics.animation())
@@ -138,6 +131,18 @@ extension SettingsView {
                 }
             ))
         }
+        rows.group("Word Timing")
+        #if !arch(x86_64)
+        rows.row("Word Timing", "word-by-word", "karaoke", "align", "download", "storage", when: syncedLyrics) {
+            SettingsLink("Word Timing", value: WordTimingView.summary(isOn: lyricWordTiming)) {
+                WordTimingView(isOn: $lyricWordTiming, changed: controller.lyricsTimingChanged)
+            }
+        }
+        rows.row("Timed Lyrics", "cache", "delete", "saved", "word timing", "storage", when: syncedLyrics) {
+            SettingsLink("Timed Lyrics") { TimedLyricsView() }
+        }
+        #endif
+
         #if os(iOS)
         rows.group("Dynamic Island", footer: "Lyrics show there and on the Lock Screen when you leave BitChord.")
         rows.row("Dynamic Island Lyrics", "live activity", "lyrics on lock screen", when: syncedLyrics) {
@@ -162,13 +167,6 @@ extension SettingsView {
         #endif
 
         rows.group()
-        #if !arch(x86_64)
-        rows.row("Word Timing", "word-by-word", "karaoke", "align", "download", "storage", when: syncedLyrics) {
-            SettingsLink("Word Timing", value: WordTimingView.summary(isOn: lyricWordTiming)) {
-                WordTimingView(isOn: $lyricWordTiming, changed: controller.lyricsTimingChanged)
-            }
-        }
-        #endif
         rows.row("Lyrics Sources", "provider", "paxsenix", "api key", "lrc", "genius", "musixmatch") {
             SettingsLink("Lyrics Sources", value: LyricsSourceOption.summary(lyricsSources)) {
                 LyricsSourcesView(selection: $lyricsSources, order: $lyricsSourceOrder, syllableSync: $syllableSync)

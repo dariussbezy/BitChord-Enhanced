@@ -48,7 +48,7 @@ enum SettingsSectionName {
         let key = component.lowercased().filter { $0.isLetter || $0.isNumber }
         let aliases = [
             "localmusic": "downloads", "storage": "downloads",
-            "performance": "advanced", "miscellaneous": "playback",
+            "performance": "appearance", "miscellaneous": "general",
             "audio": "audioQuality", "automix": "transitions",
             "backup": "yourData", "replay": "yourData",
             "updates": "about", "player": "nowPlaying",

@@ -63,6 +63,10 @@ enum LyricHearingStore {
         queue.async { try? FileManager.default.removeItem(at: folder(song)) }
     }
 
+    static func removeAll() {
+        queue.async { try? FileManager.default.removeItem(at: root) }
+    }
+
     private static func prune() {
         guard let songs = try? FileManager.default.contentsOfDirectory(
             at: root, includingPropertiesForKeys: [.contentModificationDateKey]

@@ -475,6 +475,57 @@ enum LyricFitter {
         return out
     }
 
+    /// Words for every line that has a time and none for its words, said from
+    /// there at the pace the lyric is sung at. Shown while the song has not
+    /// been heard yet, or says too little so far: hearing it takes seconds on a
+    /// cool phone and a good part of a minute on a warm one, with the whole line
+    /// lit and still until then. What is heard takes their place.
+    static func filled(_ lines: [LyricLineDto]) -> [LyricLineDto] {
+        func start(_ line: LyricLineDto) -> Int64 { line.words.first?.startMs ?? line.timeMs }
+        func weight(_ word: String) -> Int64 {
+            word.unicodeScalars.reduce(0) { $0 + (LyricLetters.isUnspaced($1) ? 3 : $1.properties.isAlphabetic ? 1 : 0) }
+        }
+        // How long there is for each until the next line, or the break after it.
+        var until: Int64?
+        var room = [Int64?](repeating: nil, count: lines.count)
+        for index in lines.indices.reversed() {
+            let at = start(lines[index])
+            guard at > 0 || index == 0 else { continue }
+            room[index] = until.map { $0 - at }
+            until = at
+        }
+        var parts: [Int: (words: [String], weights: [Int64], total: Int64)] = [:]
+        var paces: [Int64] = []
+        for (index, line) in lines.enumerated() where LyricsAudioAligner.needsWords(line) && (line.timeMs > 0 || index == 0) {
+            let words = LyricLetters.words(in: line.text)
+            let weights = words.map { max(1, weight($0)) }
+            let total = weights.reduce(0, +)
+            guard words.count > 1 else { continue }
+            parts[index] = (words, weights, total)
+            if let room = room[index], room > 0 { paces.append(room / total) }
+        }
+        // A lyric without times has nothing to go by.
+        guard paces.count >= 3 else { return lines }
+        paces.sort()
+        // Most lines run into the next one. A long rest after one says nothing.
+        let pace = min(max(paces[paces.count / 3], 45), 140)
+        return lines.enumerated().map { index, line in
+            guard let part = parts[index] else { return line }
+            let length = min(part.total * pace, room[index].map { $0 * 19 / 20 } ?? .max)
+            guard length >= part.total * 25 else { return line }
+            var said: Int64 = 0
+            let made = zip(part.words, part.weights).map { word, weight in
+                let from = line.timeMs + length * said / part.total
+                said += weight
+                return LyricWordDto(startMs: from, endMs: line.timeMs + length * said / part.total, text: word)
+            }
+            return LyricLineDto(
+                timeMs: line.timeMs, text: line.text, words: made, sungUntilMs: KotlinLong(value: line.timeMs + length),
+                background: line.background, alignment: line.alignment
+            )
+        }
+    }
+
     /// The lyric with its breaks where the song has them: the dots from when
     /// the voice is gone until it comes back, whether or not the lyric marked
     /// the place, and none for a break too short to see.

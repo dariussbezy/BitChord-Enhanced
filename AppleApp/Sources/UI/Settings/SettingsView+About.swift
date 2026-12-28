@@ -17,25 +17,6 @@ extension SettingsView {
     }
 
     func buildAdvancedRows(_ rows: inout SettingsRows) {
-        rows.group(footer: highPerf ? "Uses more battery while BitChord is open." : nil)
-        rows.row("High Refresh Rate", "high performance mode", "promotion", "hz", "smooth", "frame rate") {
-            Toggle("High Refresh Rate", isOn: $highPerf.animation())
-        }
-        rows.row("Refresh Rate", "hz", "display", when: highPerf) {
-            SettingsPicker("Refresh Rate", selection: $refreshRate) {
-                ForEach(PerformanceTuner.supportedRates, id: \.self) { Text("\($0) Hz").tag($0) }
-            }
-        }
-
-        rows.group()
-        rows.row("Keep Place When Switching Versions", "smart version alignment", "waveform", "sync", "source") {
-            SettingsToggle(
-                "Keep Place When Switching Versions",
-                detail: "Lines up the two recordings, even if one has an intro",
-                isOn: $smartAlign
-            )
-        }
-
         rows.group()
         rows.row("Energy Use", "battery", "heat", "hot", "cpu", "gpu", "power", "diagnostics", "consumption") {
             SettingsLink("Energy Use") { EnergyReportView() }

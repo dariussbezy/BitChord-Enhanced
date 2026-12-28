@@ -17,8 +17,8 @@ struct PlayerOrderView: View {
                         .disabled(!look.hasOwnOrder)
                 }
             }
-            .sensoryFeedback(.selection, trigger: look.order)
-            .sensoryFeedback(.selection, trigger: look.groups)
+            .haptic(.select, on: look.order)
+            .haptic(.select, on: look.groups)
     }
 
     private var list: some View {

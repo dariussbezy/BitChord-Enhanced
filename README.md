@@ -21,6 +21,7 @@ BitChord does a lot, but its screens were crowded. This version starts clean, wi
 - Every feature of the player goes on the player, in the three-dot menu, or off, with a live preview.
 - Three starting points: Clean, Everything in the Menu, and Like the Original.
 - Four button styles: Glass, Bubbles, Minimal and Original.
+- Explore and Radio can be hidden, and the player's controls can stay beside the lyrics.
 
 **Lyrics**
 - Word Timing listens to the song on the phone and lights each word as it is sung, in most languages. It is an optional download.
@@ -32,6 +33,9 @@ BitChord does a lot, but its screens were crowded. This version starts clean, wi
 - Preview a mix between two songs, and sort a playlist by tempo and key.
 
 **The rest**
+- Liked Songs without an account, with a star in the player and among the system's media controls.
+- Music comes up softly on Play and resume, for as long as you like.
+- Haptics have a strength, and a switch for each kind of button.
 - The player's slider moves the phone's own volume.
 - Search shows songs above suggestions.
 - Settings has an energy report of what the app spends.

@@ -40,7 +40,6 @@ use super::vocal;
 use crate::mixer::{TransitionPlan, TransitionStyle};
 
 use analysis::Analysis;
-use bridge::apply_bridge;
 use cache::{analyze_cached, last_sources, with_lyric};
 use choose::plan_from_with_phrase_bars;
 use cue::{bound_cue, record_transition_edges};
@@ -319,7 +318,6 @@ pub fn plan_pair_with_phrase_bars(
     let finished = |out: &Analysis, inc: &Analysis, mut plan: TransitionPlan| {
         respect_music_edges(out, inc, &mut plan);
         bound_cue(inc, &mut plan);
-        apply_bridge(out, &mut plan);
         plan
     };
     // An effect that would leave a hole gives way to a blend that does not.

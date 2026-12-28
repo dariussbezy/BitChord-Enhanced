@@ -505,6 +505,10 @@ final class PlaybackController {
     @ObservationIgnored var lyricsAlignmentTask: Task<Void, Never>?
     @ObservationIgnored var lyricsAhead: LyricsAhead?
     @ObservationIgnored var lyricsTimingUsable = LyricModelFile.compiled != nil
+    /// When Next or Back was last pressed, by the system's running time.
+    @ObservationIgnored var lastSkipAt: TimeInterval = -.infinity
+    /// The lyric being timed, as its source sent it.
+    @ObservationIgnored var lyricsUntimed: (id: String, lines: [LyricLineDto])?
     @ObservationIgnored var lyricsAheadTask: Task<Void, Never>?
     var canvasURL: URL?
     var canvasFallbackURL: URL?
@@ -590,7 +594,7 @@ final class PlaybackController {
     /// Whether the Automix planner may choose a LoopMix transition (beat-matched
     /// instrumental loop mix). On by default, matching the engine's own default,
     /// so existing sessions keep their behaviour until the listener says otherwise.
-    var automixLoopMixEnabled = PlatformSettings.shared.getBoolean(key: "automix_loopmix", default: true)
+    var automixLoopMixEnabled = PlatformSettings.shared.getBoolean(key: "automix_loopmix", default: false)
     var hideVolumeBar = PlatformSettings.shared.getBoolean(key: "hide_volume_bar", default: false)
     /// Hides the "Playing from" / "Played by" caption on the main player.
     /// Read by the player UI; persisted here so the choice survives restarts.
@@ -791,6 +795,12 @@ final class PlaybackController {
         Customize.applyAutomixWishes()
         engine.registerCallback(callback: EngineCallbacks(controller: self))
         startAnalysisGovernor()
+        #if os(iOS)
+        AudioRouteState.shared.onRefresh = { [engine] route in
+            let delay = route.outputDelay
+            engine.setRouteDelay(usual: delay.usual, longest: delay.longest)
+        }
+        #endif
         // From the beginning, so that it knows of every coming and going.
         _ = AppInFront.shared
         EnergyMeter.shared.start()
@@ -925,6 +935,9 @@ final class PlaybackController {
         nowPlaying.onNext = { [weak self] in self?.next() }
         nowPlaying.onPrevious = { [weak self] in self?.previous() }
         nowPlaying.onSeek = { [weak self] seconds in self?.seek(to: seconds) }
+        nowPlaying.onLike = { [weak self] in self?.toggleLike() }
+        // Not at once: this is part of what it asks about being made.
+        Task { [weak self] in self?.followLiked() }
         // The audio session is activated by `startEngineIfNeeded`, not here.
         // Activating from `init` raced the engine start — two detached tasks
         // with nothing ordering them — and a RemoteIO unit built before the
@@ -980,7 +993,7 @@ final class PlaybackController {
                 let phraseBars = storedPhraseBars == 8 || storedPhraseBars == 16 ? storedPhraseBars : 0
                 eng.setAutomixPhraseBars(bars: UInt32(phraseBars))
                 eng.setAutomixLoopmixEnabled(
-                    enabled: PlatformSettings.shared.getBoolean(key: "automix_loopmix", default: true)
+                    enabled: PlatformSettings.shared.getBoolean(key: "automix_loopmix", default: false)
                 )
                 try eng.start(
                     rate: format?.rate,

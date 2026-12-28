@@ -9,6 +9,7 @@ use crate::mixer::{TransitionPlan, TransitionStyle};
 
 /// F's bridge decision for one clean crossfade.
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) struct BridgeUnit {
     pub(super) start: f64,
     pub(super) seconds: f64,
@@ -50,6 +51,7 @@ pub(super) const VOCAL_FREE_PEAK_MAX: f64 = 0.55;
 /// [`bridge_unit`] — because the PLL's bars drift by 50-90 ms over a whole
 /// track while staying locally regular, which is exactly what a two-bar loop
 /// can use.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn bar_grid_usable(analysis: &Analysis) -> bool {
     let bars = &analysis.downbeats;
     if bars.len() < 5 {
@@ -75,6 +77,7 @@ pub(super) fn bar_grid_usable(analysis: &Analysis) -> bool {
 /// chord (or its content end), is measured from the downbeats themselves, and
 /// is vocal-free. Nothing here is tuned to the corpus: the thresholds are the
 /// model's own floor and the 15 ms grid tolerance.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn bridge_unit(
     outgoing: &Analysis,
     plan: &TransitionPlan,
@@ -173,10 +176,14 @@ pub(super) fn bridge_unit(
     Err(failure)
 }
 
+/// Not used by any plan: bars played a second time sound like a fault. Kept,
+/// with its tests, for what it knows of a record's bars.
+///
 /// Extends a clean crossfade with one replay of a measured, vocal-free unit of
 /// the outgoing's outro. The record's end (and a cold ending's hold) move by
 /// the unit; the blend start does not move, so the incoming enters where it did
 /// and the outgoing has one more unit of music to cross under it.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn apply_bridge(outgoing: &Analysis, plan: &mut TransitionPlan) {
     // The clean crossfade is a filter fade now; the bridge extends either.
     if !matches!(

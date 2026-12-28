@@ -157,7 +157,7 @@ extension PlaybackController {
             guard fitted.coverage.timed > 0 || fitted.coverage.anotherSong || fitted.coverage.total == 0 else { return }
             LyricsAlignmentCache.finish(
                 .init(label: ahead.label, seconds: duration, coverage: fitted.coverage, lines: fitted.lines),
-                for: entry.id, settings: settings
+                for: .init(entry), settings: settings
             )
         }
     }
@@ -188,7 +188,10 @@ extension PlaybackController {
     /// the song playing is timed the way it is now.
     func lyricsTimingChanged() {
         let usable = LyricModelFile.compiled != nil
-        guard usable != lyricsTimingUsable else { return }
+        // Here, and the song playing still has none of it.
+        let missed = usable && lyricsAlignmentTask == nil && lyricsAlignedLocally == nil
+            && lyrics.contains(where: LyricsAudioAligner.needsWords)
+        guard usable != lyricsTimingUsable || missed else { return }
         lyricsTimingUsable = usable
         lyricsAheadTask?.cancel()
         lyricsAheadTask = nil
@@ -213,5 +216,11 @@ extension PlaybackController {
                 }
             }
         )
+    }
+}
+
+extension LyricsAlignmentCache.Song {
+    init(_ entry: QueueEntry) {
+        self.init(id: entry.id, title: entry.title, artist: entry.artist, art: entry.thumbnailUrl)
     }
 }

@@ -51,12 +51,15 @@ extension NowPlayingView {
                 )
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if auth.signedIn, controller.current?.videoId != nil {
+            if controller.current != nil {
                 GlassCircleButton(
                     system: controller.isLiked ? "star.fill" : "star",
                     selected: controller.isLiked,
                     label: controller.isLiked ? String(localized: "Remove Like") : String(localized: "Like")
-                ) { controller.toggleLike() }
+                ) {
+                    Haptics.play(controller.isLiked ? .toggleOff : .toggleOn)
+                    controller.toggleLike()
+                }
             }
             if sharePicking {
                 GlassCircleButton(system: "xmark", label: String(localized: "Stop picking lyrics")) {
@@ -153,6 +156,7 @@ extension NowPlayingView {
     }
 
     func hideLyricsControls() {
+        guard !PlayerLook.shared.on(.controlsStay) else { return }
         lyricsControlsOpen = false
     }
 }

@@ -502,8 +502,8 @@ struct RootView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
                 macSideRow(.home, "Home", "house")
-                macSideRow(.explore, "Explore", "square.grid.2x2")
-                macSideRow(.radio, "Radio", "dot.radiowaves.left.and.right")
+                if look.on(.exploreTab) { macSideRow(.explore, "Explore", "square.grid.2x2") }
+                if look.on(.radioTab) { macSideRow(.radio, "Radio", "dot.radiowaves.left.and.right") }
                 // Music keeps Search with the top-level destinations.
                 macSideRow(.search, "Search", "magnifyingglass")
 
@@ -684,19 +684,23 @@ struct RootView: View {
                 } label: {
                     sidebarLabel("Home", symbol: "house.fill", tab: .home)
                 }
-                Tab(value: RootPage.tab(.explore)) {
-                    ExploreView()
-                        .historyStack(pageHistories.navigator(RootPage.tab(.explore)))
-                        .modifier(iPadPlaybackChrome())
-                } label: {
-                    sidebarLabel("Explore", symbol: "square.grid.2x2.fill", tab: .explore)
+                if look.on(.exploreTab) {
+                    Tab(value: RootPage.tab(.explore)) {
+                        ExploreView()
+                            .historyStack(pageHistories.navigator(RootPage.tab(.explore)))
+                            .modifier(iPadPlaybackChrome())
+                    } label: {
+                        sidebarLabel("Explore", symbol: "square.grid.2x2.fill", tab: .explore)
+                    }
                 }
-                Tab(value: RootPage.tab(.radio)) {
-                    RadioView()
-                        .historyStack(pageHistories.navigator(RootPage.tab(.radio)))
-                        .modifier(iPadPlaybackChrome())
-                } label: {
-                    sidebarLabel("Radio", symbol: "dot.radiowaves.left.and.right", tab: .radio)
+                if look.on(.radioTab) {
+                    Tab(value: RootPage.tab(.radio)) {
+                        RadioView()
+                            .historyStack(pageHistories.navigator(RootPage.tab(.radio)))
+                            .modifier(iPadPlaybackChrome())
+                    } label: {
+                        sidebarLabel("Radio", symbol: "dot.radiowaves.left.and.right", tab: .radio)
+                    }
                 }
                 TabSection("Library") {
                     // Programmatic destination for the group button. No visible
@@ -767,11 +771,15 @@ struct RootView: View {
                 Tab("Home", systemImage: "house.fill", value: RootPage.tab(.home)) {
                     HomeView(feed: homeFeed)
                 }
-                Tab("Explore", systemImage: "square.grid.2x2.fill", value: RootPage.tab(.explore)) {
-                    ExploreView()
+                if look.on(.exploreTab) {
+                    Tab("Explore", systemImage: "square.grid.2x2.fill", value: RootPage.tab(.explore)) {
+                        ExploreView()
+                    }
                 }
-                Tab("Radio", systemImage: "dot.radiowaves.left.and.right", value: RootPage.tab(.radio)) {
-                    RadioView()
+                if look.on(.radioTab) {
+                    Tab("Radio", systemImage: "dot.radiowaves.left.and.right", value: RootPage.tab(.radio)) {
+                        RadioView()
+                    }
                 }
                 Tab("Library", systemImage: "square.stack.fill", value: RootPage.tab(.library)) {
                     LibraryView()
@@ -872,7 +880,12 @@ struct RootView: View {
         if tab == .search, tab == current { appModel.searchFocusTrigger &+= 1 }
     }
 
+    private var look: PlayerLook { .shared }
+
     private func resolvedTab(_ tab: AppModel.Tab) -> AppModel.Tab {
+        // Hidden in Customize: whatever still asks for it gets Home.
+        if tab == .explore, !look.on(.exploreTab) { return .home }
+        if tab == .radio, !look.on(.radioTab) { return .home }
         #if os(macOS)
         if tab == .library { return .libraryYouTube }
         return tab
@@ -885,7 +898,7 @@ struct RootView: View {
         // Radio has its own phone tab. The previous Radio tab borrowed the Made
         // for You raw value, so that saved selection migrates to Radio as well;
         // other library sections chosen on iPad land on the unified Library tab.
-        if tab == .radio || tab == .libraryMadeForYou { return .radio }
+        if tab == .radio || tab == .libraryMadeForYou { return look.on(.radioTab) ? .radio : .home }
         return Self.isLibrarySection(tab) ? .library : tab
         #endif
     }

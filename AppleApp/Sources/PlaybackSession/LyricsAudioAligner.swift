@@ -73,7 +73,8 @@ enum LyricsAudioAligner {
         closely: Bool = false,
         allowPermissionRequest: Bool = false,
         onState: @escaping @MainActor (LyricsAlignmentState) -> Void = { _ in },
-        onUpdate: @escaping Update
+        onUpdate: @escaping Update,
+        onDone: Update? = nil
     ) async -> Coverage {
         let needing = lines.indices.filter { needsWords(lines[$0]) }
         let none = Coverage(timed: 0, total: needing.count)
@@ -90,7 +91,7 @@ enum LyricsAudioAligner {
             guard !Task.isCancelled else { return none }
             if let fitted {
                 PlaybackDebugLog.shared.record("lyrics: \(fitted.note)")
-                onUpdate(fitted.lines)
+                (onDone ?? onUpdate)(fitted.lines)
                 let result = fitted.coverage
                 onState(result.anotherSong ? .noMatch : result.timed == result.total ? .complete : result.timed == 0 ? .noMatch : .partial)
                 return result

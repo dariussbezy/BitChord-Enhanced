@@ -278,9 +278,11 @@ actor LyricListener {
             } else {
                 made = await part(
                     window, columns: columns, song: song, durationSeconds: durationSeconds, ear: ear, soon: soon,
-                    // Not in the slow lane with the words about to run out. A lyric
-                    // that needs the whole song to be placed is in no hurry.
-                    gently: playhead == nil || served(now) && left > 12 || refusals > 2, decode: decode, reading: current
+                    // Not in the slow lane with the words about to run out. Once
+                    // a part said too little, or on a warm phone, the words that
+                    // go by the song's pace do for as long as this takes.
+                    gently: playhead == nil || served(now) && left > 12 || refusals > 0 || Self.hot
+                        || Self.warm && window != here, decode: decode, reading: current
                 )
             }
             guard let part = made else {

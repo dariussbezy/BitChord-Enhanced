@@ -50,6 +50,9 @@ struct LibraryView: View {
             } else {
                 LibraryLandingView(onPickFolder: { pickFolder() })
                 .navigationTitle("Library")
+                #if os(iOS)
+                .modifier(TabPageTitle())
+                #endif
                 .toolbar {
                     #if os(iOS)
                     TopBarLeadingItems()

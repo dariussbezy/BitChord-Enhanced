@@ -52,6 +52,7 @@ pub(super) struct OutputControl {
     pub(super) flush_ring: Arc<AtomicBool>,
     pub(super) bail_flush: Arc<AtomicBool>,
     pub(super) output_paused: Arc<AtomicBool>,
+    pub(super) rise: Arc<crate::render::Rise>,
     pub(super) output_holds: Arc<AtomicU32>,
     pub(super) mix_cell: Arc<MixStateCell>,
     pub(super) pcm_mode: Arc<AtomicU32>,
@@ -1129,6 +1130,9 @@ pub(super) fn open_output_stream(
     if pcm16 {
         let mut scratch = vec![0.0f32; (sample_rate as usize * channels).max(8192)];
         let mut bail_ramp = BailRamp {
+            rise: control.rise.clone(),
+            risen: 0,
+            rises: 0,
             app_gain: 1.0,
             recovery_gain: 1.0,
             last_frame: [0.0; 2],
@@ -1178,6 +1182,9 @@ pub(super) fn open_output_stream(
             .map_err(|e| EngineError::StreamInit(e.to_string()))
     } else {
         let mut bail_ramp = BailRamp {
+            rise: control.rise.clone(),
+            risen: 0,
+            rises: 0,
             app_gain: 1.0,
             recovery_gain: 1.0,
             last_frame: [0.0; 2],

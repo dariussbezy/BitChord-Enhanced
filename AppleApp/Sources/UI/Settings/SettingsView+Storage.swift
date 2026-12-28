@@ -4,6 +4,18 @@ import BitChordShared
 // Downloads, music already on the device, and the cache.
 extension SettingsView {
     func buildStorageRows(_ rows: inout SettingsRows) {
+        rows.group()
+        rows.row("Downloaded Music Only", "offline", "offline playback", "saved", "airplane mode") {
+            Toggle("Downloaded Music Only", isOn: Binding(
+                get: { offlineOnly },
+                set: { enabled in
+                    offlineOnly = enabled
+                    OfflinePlaybackPolicy.setEnabled(enabled)
+                    if enabled { controller.offlinePlaybackEnabled() }
+                }
+            ))
+        }
+
         rows.group("Downloads")
         rows.row("Download Quality", "bitrate", "lossless", "flac", "offline") {
             SettingsPicker("Quality", selection: $downloadQuality) {
@@ -63,6 +75,18 @@ extension SettingsView {
             }
         }
 
+        rows.group("Models", footer: "What Automix and Word Timing listen with, on this device.")
+        rows.row("Automix Models", "vocal", "download models", "install") {
+            SettingsLink("Automix Models", value: automixModelsValue) { AutomixModelsPage() }
+        }
+        #if !arch(x86_64)
+        rows.row("Word Timing", "download models", "install") {
+            SettingsLink("Word Timing", value: WordTimingView.summary(isOn: lyricWordTiming)) {
+                WordTimingView(isOn: $lyricWordTiming, changed: controller.lyricsTimingChanged)
+            }
+        }
+        #endif
+
         rows.group("Cache", footer: "Songs you play are kept so they start at once next time.")
         rows.row("Song Cache Limit", "storage", "disk", "space", "size", "unlimited") {
             SettingsPicker("Limit", selection: cacheLimit) {
@@ -73,6 +97,9 @@ extension SettingsView {
         }
         rows.row("Show Cached Songs in Library", "folder", "cached") {
             Toggle("Show in Library", isOn: $showCachedSongs)
+        }
+        rows.row("Cached Songs", "list", "delete", "storage", "saved") {
+            SettingsLink("Cached Songs") { CachedSongsView() }
         }
         rows.row("Clear Song Cache", "free space", "delete", "storage") {
             clearRow("Song Cache", clear: "Clear Song Cache", size: songCacheBytes, empty: songCacheBytes == 0) {

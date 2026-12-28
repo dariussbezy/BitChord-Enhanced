@@ -32,6 +32,14 @@ extension SettingsView {
             .disabled(qualityAppliedTo == controller.current?.id)
         }
 
+        rows.row("Keep Place When Switching Versions", "smart version alignment", "waveform", "sync", "source") {
+            SettingsToggle(
+                "Keep Place When Switching Versions",
+                detail: "Lines up the two recordings, even if one has an intro",
+                isOn: $smartAlign
+            )
+        }
+
         rows.group("Sound", footer: soundFooter(readout))
         rows.row("Sound Mode", "transparent", "enhanced", "dynamic", "clarity", "compressor", "match loudness", "compare", "exciter") {
             SettingsLink("Sound Mode", value: SoundModePage.name(controller.soundMode)) { SoundModePage() }

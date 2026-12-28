@@ -536,6 +536,9 @@ fn bail_flush_ramps_output_down_over_120ms_and_flushes_backlog() {
     let bail_flush = Arc::new(AtomicBool::new(true));
     let paused = Arc::new(AtomicBool::new(false));
     let mut bail_ramp = BailRamp {
+        rise: Default::default(),
+        risen: 0,
+        rises: 0,
         app_gain: 1.0,
         recovery_gain: 1.0,
         last_frame: [0.0; 2],
@@ -648,4 +651,39 @@ fn source_verification_decodes_payload_instead_of_trusting_the_extension() {
         .verify_audio_source(path.display().to_string(), None)
         .is_err());
     std::fs::remove_file(path).unwrap();
+}
+
+/// A song that comes up from silence does so over the time asked for, from its
+/// first own sound on, and is let alone after that.
+#[test]
+fn music_rises_from_silence_when_asked() {
+    use crate::render::{render_f32, BailRamp};
+    use std::sync::{atomic::{AtomicBool, AtomicU32, AtomicU64}, Arc};
+    let rate = 48_000u32;
+    let (mut producer, mut consumer) = rtrb::RingBuffer::<f32>::new(rate as usize * 4);
+    let fill = |producer: &mut rtrb::Producer<f32>, frames: usize| {
+        for _ in 0..frames * 2 { producer.push(1.0).unwrap(); }
+    };
+    let arc = |on: bool| Arc::new(AtomicBool::new(on));
+    let (volume, peak) = (Arc::new(AtomicU32::new(1.0f32.to_bits())), Arc::new(AtomicU32::new(0)));
+    let (buffered, underruns) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+    let (flush, bail, paused) = (arc(false), arc(false), arc(false));
+    let mut ramp = BailRamp { app_gain: 1.0, recovery_gain: 1.0, ..BailRamp::default() };
+    let rise = ramp.rise.clone();
+    let mut heard = |consumer: &mut rtrb::Consumer<f32>, frames: usize| {
+        let mut out = vec![0.0f32; frames * 2];
+        render_f32(consumer, &volume, &buffered, &underruns, &peak, &flush, &bail, &paused, &mut ramp, rate, 2, &mut out);
+        out
+    };
+    fill(&mut producer, 1_000);
+    assert_eq!(heard(&mut consumer, 1_000)[1_998], 1.0);
+    rise.ask(0.5);
+    // Nothing to hear yet: the rise waits for the music.
+    heard(&mut consumer, 480);
+    fill(&mut producer, 48_000);
+    let out = heard(&mut consumer, 48_000);
+    assert!(out[200] < 0.01, "{}", out[200]);
+    assert!((out[12_000 * 2] - 0.25).abs() < 0.01, "{}", out[12_000 * 2]);
+    assert_eq!(out[24_100 * 2], 1.0);
+    assert!(out.windows(4).all(|w| w[2] >= w[0] - 1e-6));
 }

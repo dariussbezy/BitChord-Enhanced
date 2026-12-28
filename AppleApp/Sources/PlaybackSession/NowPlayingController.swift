@@ -168,6 +168,12 @@ final class NowPlayingController {
             Task { @MainActor [weak self] in self?.onPrevious?() }
             return .success
         })
+        center.likeCommand.localizedTitle = String(localized: "Like")
+        center.likeCommand.isEnabled = true
+        handlers.append(center.likeCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.onLike?() }
+            return .success
+        })
         center.changePlaybackPositionCommand.isEnabled = true
         handlers.append(center.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let position = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime else {
@@ -187,6 +193,7 @@ final class NowPlayingController {
     var onNext: (() -> Void)?
     var onPrevious: (() -> Void)?
     var onSeek: ((Double) -> Void)?
+    var onLike: (() -> Void)?
 
 #if os(iOS)
     @available(iOS 27, *)
@@ -384,6 +391,17 @@ final class NowPlayingController {
         lastIsPlaying = isPlaying
         lastPosition = position
         hasPublishedMetadata = true
+    }
+
+    /// Whether the star among the system's own controls is lit.
+    func updateLiked(_ liked: Bool) {
+#if os(iOS)
+        if #available(iOS 27, *), let model = modern as? ModernNowPlaying {
+            if model.liked != liked { model.liked = liked }
+            return
+        }
+#endif
+        MPRemoteCommandCenter.shared().likeCommand.isActive = liked
     }
 
     func updateCommands(canNext: Bool, canPrevious: Bool, canSeek: Bool) {
@@ -690,6 +708,7 @@ private final class ModernNowPlaying: MediaSessionRepresentable {
     var canNext = false
     var canPrevious = false
     var canSeek = false
+    var liked = false
     var contentID: String?
     @ObservationIgnored private var lastSnapshotState: String?
     @ObservationIgnored private lazy var lifecycle = NowPlayingLifecycle(
@@ -867,6 +886,9 @@ private final class ModernNowPlaying: MediaSessionRepresentable {
                 guard let self else { throw CancellationError() }
                 try self.perform("seek position=\(seconds)", action: self.delegate?.onSeek.map { seek in { seek(seconds) } })
             }.enabled(canSeek),
+            .feedback(title: String(localized: "Like"), shortTitle: String(localized: "Like"), status: liked ? .positive : .neutral) { [weak self] _ in
+                try self?.perform("like", action: self?.delegate?.onLike)
+            },
         ]
     }
 

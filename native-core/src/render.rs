@@ -104,8 +104,31 @@ pub(super) fn render_bitperfect(
     consumed as usize
 }
 
+/// Music asked to come up from silence instead of starting at its full level.
+///
+/// Asked for just before playback starts and taken up by the output with the
+/// first sound that leaves the ring, so it covers a song begun and one resumed
+/// alike, and costs one multiplication a frame while it lasts.
+#[derive(Default)]
+pub(super) struct Rise {
+    /// How long, in milliseconds. Zero when nothing was asked.
+    asked: AtomicU32,
+}
+
+impl Rise {
+    pub(super) fn ask(&self, seconds: f64) {
+        let millis = if seconds.is_finite() { (seconds * 1000.0).clamp(0.0, 20_000.0) } else { 0.0 };
+        self.asked.store(millis as u32, Ordering::Release);
+    }
+}
+
 #[derive(Default)]
 pub(super) struct BailRamp {
+    pub(super) rise: Arc<Rise>,
+    /// Frames of it heard so far, and how many there are. None are left when
+    /// the two are the same.
+    pub(super) risen: u32,
+    pub(super) rises: u32,
     pub(super) app_gain: f32,
     pub(super) recovery_gain: f32,
     pub(super) last_frame: [f32; 2],
@@ -121,6 +144,18 @@ pub(super) struct BailRamp {
 /// leftover-ring flush, 120 ms deferred bail ramp-out, and pause-silence handled.
 /// The one render path both output formats share — the word length is a property
 /// of the unit, not of the mix. Returns the frames taken from the ring.
+impl BailRamp {
+    /// The level now. Squared, because the ear hears a straight line as a jump
+    /// followed by nothing.
+    fn risen_gain(&self) -> f32 {
+        if self.risen >= self.rises {
+            return 1.0;
+        }
+        let part = self.risen as f32 / self.rises as f32;
+        part * part
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_f32(
     consumer: &mut rtrb::Consumer<f32>,
@@ -174,7 +209,7 @@ pub(super) fn render_f32(
         let mut peak = 0.0f32;
         for frame in data.chunks_exact_mut(channels.max(1)) {
             bail_ramp.recovery_gain = (bail_ramp.recovery_gain - step).max(0.0);
-            let gain = bail_ramp.app_gain * bail_ramp.recovery_gain;
+            let gain = bail_ramp.app_gain * bail_ramp.recovery_gain * bail_ramp.risen_gain();
             frame.fill(0.0);
             if channels == 1 {
                 frame[0] = (bail_ramp.last_frame[0] + bail_ramp.last_frame[1]) * 0.5 * gain;
@@ -202,6 +237,11 @@ pub(super) fn render_f32(
             return 0;
         }
         bail_ramp.primed = true;
+    }
+    let asked = bail_ramp.rise.asked.swap(0, Ordering::AcqRel);
+    if asked > 0 {
+        bail_ramp.risen = 0;
+        bail_ramp.rises = (asked as u64 * sample_rate as u64 / 1000) as u32;
     }
     let mut underflowed = false;
     let mut consumed_frames = 0u64;
@@ -246,7 +286,12 @@ pub(super) fn render_f32(
         }
         let gain_step = 1.0 / (sample_rate.max(1) as f32 * 0.010);
         bail_ramp.app_gain += (vol - bail_ramp.app_gain).clamp(-gain_step, gain_step);
-        let gain = bail_ramp.app_gain * bail_ramp.recovery_gain;
+        // What is left of the song before keeps its own level.
+        let level = if from_ring { bail_ramp.risen_gain() } else { 1.0 };
+        if from_ring && bail_ramp.risen < bail_ramp.rises {
+            bail_ramp.risen += 1;
+        }
+        let gain = bail_ramp.app_gain * bail_ramp.recovery_gain * level;
         frame.fill(0.0);
         if channels == 1 {
             frame[0] = (stereo[0] + stereo[1]) * 0.5 * gain;

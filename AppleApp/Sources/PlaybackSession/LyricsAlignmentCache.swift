@@ -60,7 +60,12 @@ enum LyricsAlignmentCache {
 
     private struct SavedTrack: Codable {
         var label: String?, seconds: Double, timed: Int, total: Int, lines: [Saved]
+        /// Whose it is, for the list in Settings: the file goes by a hash.
+        var id: String?, title: String?, artist: String?, art: String?
     }
+
+    /// The song a lyric was timed for.
+    struct Song { var id: String, title: String, artist: String, art: String? }
 
     private static var finished: [String: Finished] = [:]
     private static var finishedOrder: [String] = []
@@ -85,13 +90,75 @@ enum LyricsAlignmentCache {
         return found
     }
 
-    static func finish(_ lyric: Finished, for id: String, settings: String) {
-        let key = trackKey(id, settings: settings)
+    static func finish(_ lyric: Finished, for song: Song, settings: String) {
+        let key = trackKey(song.id, settings: settings)
         keep(lyric, for: key)
         write(SavedTrack(
             label: lyric.label, seconds: lyric.seconds, timed: lyric.coverage.timed,
-            total: lyric.coverage.total, lines: lyric.lines.map(Saved.init)
+            total: lyric.coverage.total, lines: lyric.lines.map(Saved.init),
+            id: song.id, title: song.title, artist: song.artist, art: song.art
         ), to: file(key))
+    }
+
+    // MARK: - What is kept
+
+    struct SavedSong: Identifiable, Sendable {
+        let file: URL
+        let id: String?, title: String?, artist: String?, art: String?, source: String?
+        let timed: Int, total: Int
+        /// Its first line.
+        let opening: String
+        let date: Date
+        let bytes: Int64
+    }
+
+    /// Every song with timed words, the latest first.
+    static func savedSongs() async -> [SavedSong] {
+        await Task.detached(priority: .userInitiated) {
+            let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
+            let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)) ?? []
+            return files.filter { $0.lastPathComponent.hasPrefix("track-") }.compactMap { file -> SavedSong? in
+                guard let data = try? Data(contentsOf: file),
+                      let saved = try? JSONDecoder().decode(SavedTrack.self, from: data) else { return nil }
+                let values = try? file.resourceValues(forKeys: Set(keys))
+                return SavedSong(
+                    file: file, id: saved.id, title: saved.title, artist: saved.artist, art: saved.art, source: saved.label,
+                    timed: saved.timed, total: saved.total, opening: saved.lines.first { !$0.x.isEmpty }?.x ?? "…",
+                    date: values?.contentModificationDate ?? .distantPast, bytes: Int64(values?.fileSize ?? 0)
+                )
+            }.sorted { $0.date > $1.date }
+        }.value
+    }
+
+    /// Lets go of one, and of the same words kept by what they say.
+    static func delete(_ song: SavedSong) async {
+        values = [:]
+        order = []
+        let key = song.file.deletingPathExtension().lastPathComponent
+        finished[key] = nil
+        finishedOrder.removeAll { $0 == key }
+        if let id = song.id { LyricHearingStore.remove(song: id) }
+        await Task.detached(priority: .utility) {
+            func texts(_ lines: [Saved]) -> [String] { lines.map(\.x).filter { !$0.isEmpty } }
+            let mine = (try? Data(contentsOf: song.file)).flatMap { try? JSONDecoder().decode(SavedTrack.self, from: $0) }
+            try? FileManager.default.removeItem(at: song.file)
+            guard let words = mine.map({ texts($0.lines) }) else { return }
+            let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            for file in files where !file.lastPathComponent.hasPrefix("track-") {
+                guard let data = try? Data(contentsOf: file),
+                      let lines = try? JSONDecoder().decode([Saved].self, from: data), texts(lines) == words else { continue }
+                try? FileManager.default.removeItem(at: file)
+            }
+        }.value
+    }
+
+    static func deleteAll() async {
+        values = [:]
+        order = []
+        finished = [:]
+        finishedOrder = []
+        LyricHearingStore.removeAll()
+        await Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }.value
     }
 
     static func forget(_ id: String, settings: String) {

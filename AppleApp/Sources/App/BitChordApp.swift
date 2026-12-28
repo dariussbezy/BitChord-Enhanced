@@ -184,7 +184,8 @@ struct BitChordApp: App {
                     Task {
                         await LaunchReadiness.shared.waitForContent()
                         Task { await PageRequestCoordinator.shared.removeLegacyCache() }
-                        await AutomixModelStore.shared.refresh()
+                        // Before the store looks: a download that ends meanwhile
+                        // is told to nobody else.
                         AutomixModelStore.shared.onChanged = {
                             controller.lyricsTimingChanged()
                             Task {
@@ -192,6 +193,7 @@ struct BitChordApp: App {
                                 if controller.automixEnabled { controller.syncEngineQueueNext() }
                             }
                         }
+                        await AutomixModelStore.shared.refresh()
                         // After onChanged is wired, so a finished update reloads
                         // the analyzer onto the new graph.
                         AutomixModelStore.shared.updateOutdated()

@@ -381,3 +381,11 @@ enum AdjustableAccessibility {
             }
     }
 }
+
+extension View {
+    /// A tap of the phone when a value changes, as Settings says: SwiftUI's own
+    /// feedback asks neither whether it is wanted nor how strong.
+    func haptic<Value: Equatable>(_ haptic: Haptic, on value: Value) -> some View {
+        onChange(of: value) { _, _ in Haptics.play(haptic) }
+    }
+}

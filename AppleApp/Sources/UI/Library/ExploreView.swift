@@ -13,6 +13,9 @@ struct ExploreView: View {
         PageStack {
             MoodDirectory()
                 .navigationTitle("Explore")
+                #if os(iOS)
+                .modifier(TabPageTitle())
+                #endif
                 .toolbar {
                     #if os(iOS)
                     TopBarLeadingItems()

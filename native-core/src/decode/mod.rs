@@ -196,7 +196,7 @@ impl SymphoniaDecoder {
                 SourceKind::Path(p) => p.rsplit('/').next().unwrap_or(p),
                 SourceKind::Url(_) => "url",
             };
-            log::info!(
+            log::debug!(
                 "opened {label}: codec={} rate={} ch={} bits=1 duration={:.3}s (DSD)",
                 decoder.codec(),
                 decoder.sample_rate(),
@@ -434,7 +434,7 @@ impl SymphoniaState {
             SourceKind::Path(p) => p.rsplit('/').next().unwrap_or(p),
             SourceKind::Url(_) => "url",
         };
-        log::info!(
+        log::debug!(
             "opened {label}: codec={codec} rate={sample_rate} ch={channels} bits={bit_depth} duration={duration_secs:?}s frames={:?}",
             track.num_frames
         );

@@ -33,16 +33,16 @@ extension NowPlayingView {
             Spacer(minLength: 10)
             ChromeGlassGroup {
                 HStack(spacing: 0) {
-                    if auth.signedIn, current?.videoId != nil {
+                    if current != nil {
                         GlassCircleButton(
                             system: controller.isLiked ? "star.fill" : "star",
                             selected: controller.isLiked,
                             label: controller.isLiked ? String(localized: "Remove from Liked") : String(localized: "Like")
                         ) {
-                            Haptics.play(.tap)
+                            Haptics.play(controller.isLiked ? .toggleOff : .toggleOn)
                             controller.toggleLike()
                         }
-                        .help(controller.isLiked ? "Remove from Liked Music" : "Like")
+                        .help(controller.isLiked ? "Remove from Liked" : "Like")
                         .padding(.trailing, 8)
                     }
                     moreMenu

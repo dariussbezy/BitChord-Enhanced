@@ -1,5 +1,6 @@
 import Foundation
 import BitChordShared
+import Observation
 import os
 #if os(iOS)
 import UIKit
@@ -14,8 +15,36 @@ import AppKit
 extension PlaybackController {
     /// The heart in the player, for whatever is playing.
     func toggleLike() {
-        guard let vid = current?.videoId else { return }
-        toggleLike(videoId: vid)
+        guard let current else { return }
+        toggleLike(current)
+    }
+
+    /// Whether a song is liked: here, or in the account.
+    func isLiked(_ entry: QueueEntry) -> Bool {
+        _ = LikeStore.shared.epoch
+        if LikedSongs.shared.holds(entry) { return true }
+        guard AppServices.shared.auth.signedIn, let id = entry.videoId else { return false }
+        return LibraryActions.cachedLike(id) == "LIKE"
+    }
+
+    func toggleLike(_ entry: QueueEntry) {
+        Task { @MainActor [weak self] in
+            if let failure = await self?.toggleLikeAndWait(entry) { self?.lastError = failure }
+        }
+    }
+
+    /// Kept on this device at once. With an account that is told too, and when
+    /// it refuses, both are as they were.
+    func toggleLikeAndWait(_ entry: QueueEntry) async -> String? {
+        let like = !isLiked(entry), was = LikedSongs.shared.holds(entry)
+        LikedSongs.shared.set(entry, liked: like)
+        guard AppServices.shared.auth.signedIn, let id = entry.videoId,
+              (LibraryActions.cachedLike(id) == "LIKE") != like else { return nil }
+        let generation = PageSession.generation()
+        let failure = await LibraryActions.toggleLike(videoId: id)
+        if failure != nil { LikedSongs.shared.set(entry, liked: was) }
+        refreshAfterRating(failure: failure, sessionGeneration: generation)
+        return failure
     }
 
     /// The heart for a named track — the row swipe and the long-press menu use
@@ -28,15 +57,9 @@ extension PlaybackController {
     /// is the app's single failure surface (RootView turns it into a toast), so
     /// a like that YouTube refuses is said out loud in the same place a
     /// playback failure is.
-    func toggleLike(videoId: String) {
-        Task { @MainActor [weak self] in
-            if let failure = await self?.toggleLikeAndWait(videoId: videoId) {
-                self?.lastError = failure
-            }
-        }
-    }
-
     func toggleLikeAndWait(videoId: String) async -> String? {
+        // Known by more than its id when it is in the queue.
+        if let entry = queue.first(where: { $0.videoId == videoId }) { return await toggleLikeAndWait(entry) }
         let generation = PageSession.generation()
         let failure = await LibraryActions.toggleLike(videoId: videoId)
         refreshAfterRating(failure: failure, sessionGeneration: generation)
@@ -49,6 +72,9 @@ extension PlaybackController {
         let failure = await LibraryActions.rate(videoId: videoId, status: status)
         if generation == PageSession.generation() {
             if failure != nil { LikeStore.shared.set(videoId, previous) }
+            if failure == nil, status != "LIKE", let kept = LikedSongs.shared.songs.first(where: { $0.videoId == videoId }) {
+                LikedSongs.shared.set(kept, liked: false)
+            }
             // The one rating that edits what is already queued: a disliked
             // recommendation leaves the tail. Nothing else moves.
             if failure == nil, status == "DISLIKE" {
@@ -68,10 +94,17 @@ extension PlaybackController {
         maybeAutoplay(force: true)
     }
 
+    /// Keeps the star among the system's own controls as it is here, whatever
+    /// changes it: another song, a tap in a list, an answer from the account.
+    func followLiked() {
+        let liked = withObservationTracking { isLiked } onChange: { [weak self] in
+            Task { @MainActor in self?.followLiked() }
+        }
+        nowPlaying.updateLiked(liked)
+    }
+
     var isLiked: Bool {
-        _ = LikeStore.shared.epoch
-        guard let vid = current?.videoId else { return false }
-        return LibraryActions.cachedLike(vid) == "LIKE"
+        current.map(isLiked) ?? false
     }
 
     /// The transport position, advanced between engine polls.

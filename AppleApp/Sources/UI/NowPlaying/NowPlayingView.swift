@@ -201,8 +201,8 @@ struct NowPlayingView: View {
         }
         // The controls leave the page to the lyrics once they have been left
         // alone for a while, and only with the song playing.
-        .task(id: [pane == .lyrics, lyricsControlsOpen, controller.isPlaying]) {
-            guard pane == .lyrics, lyricsControlsOpen, controller.isPlaying else { return }
+        .task(id: [pane == .lyrics, lyricsControlsOpen, controller.isPlaying, PlayerLook.shared.on(.controlsStay)]) {
+            guard pane == .lyrics, lyricsControlsOpen, controller.isPlaying, !PlayerLook.shared.on(.controlsStay) else { return }
             controlsRest.touch()
             while true {
                 do { try await Task.sleep(for: .seconds(max(0.3, controlsRest.left))) } catch { return }
