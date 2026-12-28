@@ -143,6 +143,8 @@ object Player {
     class Hooks {
         val songChanged = mutableListOf<(QueueEntry?) -> Unit>()
         val changed = mutableListOf<() -> Unit>()
+        /** Once a second while a song plays. */
+        val second = mutableListOf<() -> Unit>()
         /** The listener pressed something, as opposed to the party. */
         var intent: () -> Unit = {}
     }
@@ -236,6 +238,7 @@ object Player {
         scrobble(song)
         if (now % 5000 < 1000) savePosition()
         BestPart.passed(position)
+        hooks.second.forEach { it() }
     }
 
     private fun setPosition(seconds: Double) {

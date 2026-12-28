@@ -82,7 +82,7 @@ object PlaylistSheets {
         val close = LocalCloseSheet.current
         var lists by remember { mutableStateOf<List<UserPlaylist>?>(null) }
         var error by remember { mutableStateOf<String?>(null) }
-        LaunchedEffect(Unit) { try { lists = YouTube.playlists() } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "$e" } }
+        LaunchedEffect(Unit) { try { lists = YouTube.playlists() } catch (e: CancellationException) { throw e } catch (e: Exception) { error = said(e) } }
         Column {
             SheetBar(tr("Add to Playlist"), trailing = { RoundButton("xmark", tr("Close"), close) })
             Text(title, Type.subheadline, colors.secondary, Modifier.padding(horizontal = 20.dp), lines = 1)

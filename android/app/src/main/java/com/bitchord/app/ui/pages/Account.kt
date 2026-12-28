@@ -109,7 +109,7 @@ private fun AccountSheet() {
     val close = LocalCloseSheet.current
     LaunchedEffect(Auth.listeningAs?.accountId) { Auth.refreshChannels() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        SheetBar(tr("Account"), trailing = { RoundButton("checkmark", tr("Done"), close) })
+        SheetBar(tr("Account"), leading = {}, trailing = { RoundButton("checkmark", tr("Done"), close) })
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(20.dp)) {
             if (Auth.signedIn) {
                 val profile = Auth.listeningAs?.activeProfile; val name = profile?.name ?: Auth.accountName ?: tr("Signed In")

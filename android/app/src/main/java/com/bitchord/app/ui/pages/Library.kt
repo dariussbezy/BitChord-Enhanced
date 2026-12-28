@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.bitchord.app.ui.root.said
 import com.bitchord.app.data.Auth
 import com.bitchord.app.data.Downloads
 import com.bitchord.app.data.LikedSongs
@@ -93,7 +94,7 @@ object LibraryModel {
             coroutineScope {
                 async { runCatching { YouTube.history() }.onSuccess { history = it.map(QueueEntry::from) } }
                 async { runCatching { YouTube.librarySongs() }.onSuccess { songs = it.map(QueueEntry::from) } }
-                async { try { shelves = YouTube.library().shelves } catch (e: CancellationException) { throw e } catch (e: Exception) { Auth.reportIfExpired(e.message); if (shelves == null) error = e.message ?: "$e" } }
+                async { try { shelves = YouTube.library().shelves } catch (e: CancellationException) { throw e } catch (e: Exception) { Auth.reportIfExpired(e.message); if (shelves == null) error = said(e) } }
             }
         }
         RadioModel.load(force)
@@ -137,7 +138,7 @@ private fun Recaps(page: RecapPage) = Column(verticalArrangement = Arrangement.s
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(tr("Your Recaps"), Type.sectionTitle, modifier = Modifier.padding(horizontal = 16.dp))
         Sideways(16.dp) { items(page.recaps) { one -> Column(Modifier.width(164.dp).held({ Actions.list(one.browseId, one.title, "", one.coverUrl, opens = true) }) { Pages.browse(one.browseId, one.title) }, Arrangement.spacedBy(8.dp)) {
-            Box { Cover(one.coverUrl, 164.dp, radius = 14.dp); Pressable({ Actions.play(one.browseId, one.title, true) }, Modifier.align(Alignment.BottomEnd).padding(8.dp).size(36.dp).background(Color.Black.copy(alpha = 0.42f), CapsuleShape), label = tr("Play")) { SymbolIcon("play.fill", 14.dp, tint = Color.White) } }
+            Box { Cover(one.coverUrl, 164.dp, radius = 14.dp); Pressable({ RecapStory.open = one }, Modifier.align(Alignment.BottomEnd).padding(8.dp).size(36.dp).background(Color.Black.copy(alpha = 0.42f), CapsuleShape), label = tr("Play")) { SymbolIcon("play.fill", 14.dp, tint = Color.White) } }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { Text(one.title, Type.itemTitle, lines = 2); one.songCount?.let { Text(songCount(it), Type.itemSubtitle, colors.secondary, lines = 1) } }
         } } }
     }

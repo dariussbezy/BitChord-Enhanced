@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.bitchord.app.ui.root.said
 import com.bitchord.app.data.ArtistArt
 import com.bitchord.app.data.Auth
 import com.bitchord.app.data.Downloads
@@ -132,7 +133,7 @@ class DetailModel(val id: String, private val wanted: String, private val params
             page = found; saved = found.librarySaved == true; next = found.continuation?.ifEmpty { null }; suggested = found.suggestedSongs
             loading = false
             if (kind == ListKind.Artist) { art = ArtistArt.cached(id); art = ArtistArt.find(id, found.title.ifEmpty { wanted }, found.songs.map { it.title } + found.sections.flatMap { it.items }.filter { it.browseId?.startsWith("MPRE") == true }.map { it.title }) ?: art }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { Auth.reportIfExpired(e.message); if (page == null) error = e.message ?: "$e" } finally { loading = false }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { Auth.reportIfExpired(e.message); if (page == null) error = said(e) } finally { loading = false }
     }
 
     suspend fun more(): Boolean {

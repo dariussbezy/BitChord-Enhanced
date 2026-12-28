@@ -24,6 +24,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.bitchord.app.ui.root.said
 import com.bitchord.app.data.Auth
 import com.bitchord.app.data.Files
 import com.bitchord.app.data.Haptic
@@ -96,7 +97,7 @@ object HomeModel {
                 loadedAt = System.currentTimeMillis(); seen.clear()
                 Files.write("home.json", HomeFeed.serializer(), HomeFeed(shelves.orEmpty().take(12), null, chips)); Prefs.put("home_for", Auth.accountName.orEmpty())
                 more()
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { Auth.reportIfExpired(e.message); if (shelves == null) error = e.message ?: "$e" } finally { loading = false }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { Auth.reportIfExpired(e.message); if (shelves == null) error = said(e) } finally { loading = false }
         }
         Player.scope.launch { local = localShelves() }
         TopPicks.load(force)
@@ -132,7 +133,7 @@ object HomeModel {
         chip = new?.takeIf { it != chip }
         val wanted = chip ?: return
         chipShelves = null
-        chipJob = Player.scope.launch { try { val feed = YouTube.chip(wanted.params); chipShelves = feed.shelves.distinctBy { it.title.lowercase() }; chipNext = feed.continuation } catch (e: CancellationException) { throw e } catch (e: Exception) { chipError = e.message ?: "$e" } }
+        chipJob = Player.scope.launch { try { val feed = YouTube.chip(wanted.params); chipShelves = feed.shelves.distinctBy { it.title.lowercase() }; chipNext = feed.continuation } catch (e: CancellationException) { throw e } catch (e: Exception) { chipError = said(e) } }
     }
 
     /** Shelves out of what was heard on this phone. */

@@ -78,12 +78,12 @@ open AppleApp/BitChord.xcodeproj
 
 **On Codemagic:** add a keystore named `bitchord_enhanced` under Code signing identities, Android keystores, and start the `Android APK` workflow. Android takes an update only from the same key, so keep it.
 
-**On any computer** with JDK 21, Rust through `rustup`, and the Android SDK with platform 37.0, build-tools 35, CMake 3.22.1 and NDK 27:
+**On any computer** with JDK 21, Rust through `rustup`, and the Android SDK with platform 37.2, build-tools 36, CMake 3.22.1 and NDK 27:
 
 ```sh
 ./scripts/build-android-core.sh
-cd AndroidApp
-./gradlew :app:assembleDevDebug
+cd android
+./gradlew :app:assembleDebug
 ```
 
 The code for iPad and Mac is still in the project, but this version is made for and used on iPhone.
@@ -91,9 +91,9 @@ The code for iPad and Mac is still in the project, but this version is made for 
 | Folder | What is in it |
 | --- | --- |
 | [`AppleApp`](AppleApp) | The app, in SwiftUI |
-| [`AndroidApp`](AndroidApp) | The Android app, in Kotlin and Compose. What it adds to the original is in `com.music.bitchord.enhanced` |
-| [`native-core`](native-core) | Playback, Automix and lyric timing, in Rust. Android uses it for Automix and written lyrics |
-| [`shared`](shared) | Catalog, sources and lyrics lookup of the iPhone app, in Kotlin Multiplatform |
+| [`android`](android) | The Android app: the iPhone app's screens written again in Compose |
+| [`native-core`](native-core) | Playback, Automix and lyric timing, in Rust. for both phones |
+| [`shared`](shared) | Catalog, sources and lyrics lookup for both phones, in Kotlin Multiplatform |
 
 Listen Together needs a server of your own. [Automatic addon renewal](ADDON_REFRESH.md) uses a link you supply; no addon providers are bundled.
 

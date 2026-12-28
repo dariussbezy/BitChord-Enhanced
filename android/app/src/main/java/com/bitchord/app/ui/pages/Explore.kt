@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.bitchord.app.ui.root.said
 import com.bitchord.app.data.Auth
 import com.bitchord.app.data.Files
 import com.bitchord.app.data.YouTube
@@ -77,7 +78,7 @@ object Moods {
         if (covers.isEmpty()) Files.read("mood-covers.json", kind)?.let(covers::putAll)
         error = null
         job = Player.scope.launch {
-            try { sections = YouTube.moods() } catch (e: CancellationException) { throw e } catch (e: Exception) { if (sections == null) error = e.message ?: "$e"; return@launch }
+            try { sections = YouTube.moods() } catch (e: CancellationException) { throw e } catch (e: Exception) { if (sections == null) error = said(e); return@launch }
             val gate = Semaphore(4)
             coroutineScope { for (mood in sections.orEmpty().flatMap { it.items }) if (mood.thumbnailUrl == null && key(mood) !in covers) async { gate.withPermit { runCatching { YouTube.moodCover(mood.browseId, mood.params) }.getOrNull()?.let { covers[key(mood)] = it } } } }
             Files.write("mood-covers.json", kind, covers.toMap())
@@ -93,7 +94,7 @@ object ExploreModel {
     fun load(force: Boolean = false) {
         if (!force && shelves != null && epoch == Auth.sessionEpoch || !force && job?.isActive == true) return
         epoch = Auth.sessionEpoch; job?.cancel(); error = null
-        job = Player.scope.launch { try { YouTube.front(false) { feed, _ -> shelves = feed.shelves } } catch (e: CancellationException) { throw e } catch (e: Exception) { if (shelves == null) error = e.message ?: "$e" } }
+        job = Player.scope.launch { try { YouTube.front(false) { feed, _ -> shelves = feed.shelves } } catch (e: CancellationException) { throw e } catch (e: Exception) { if (shelves == null) error = said(e) } }
     }
 }
 
@@ -134,7 +135,7 @@ fun MoodPage(mood: MoodGenre) {
     var shelves by remember { mutableStateOf<List<HomeShelf>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var again by remember { mutableStateOf(0) }
-    LaunchedEffect(again) { error = null; try { shelves = YouTube.mood(mood.browseId, mood.params).shelves } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message ?: "$e" } }
+    LaunchedEffect(again) { error = null; try { shelves = YouTube.mood(mood.browseId, mood.params).shelves } catch (e: CancellationException) { throw e } catch (e: Exception) { error = said(e) } }
     ListPage(tr(mood.title), spacing = 28.dp) {
         val all = shelves
         if (error != null) item { EmptyState("bch-music-note", tr("Couldn't load"), error!!, button = tr("Retry")) { again++ } }
@@ -154,7 +155,7 @@ object RadioModel {
         if (!Auth.signedIn || !force && epoch == Auth.sessionEpoch && (mixes != null || job?.isActive == true)) return
         if (epoch != Auth.sessionEpoch) mixes = null
         epoch = Auth.sessionEpoch; error = null; job?.cancel()
-        job = Player.scope.launch { try { mixes = group(YouTube.madeForYou().shelves.flatMap { it.items }) } catch (e: CancellationException) { throw e } catch (e: Exception) { Auth.reportIfExpired(e.message); if (mixes == null) error = e.message ?: "$e" } }
+        job = Player.scope.launch { try { mixes = group(YouTube.madeForYou().shelves.flatMap { it.items }) } catch (e: CancellationException) { throw e } catch (e: Exception) { Auth.reportIfExpired(e.message); if (mixes == null) error = said(e) } }
     }
 
     private val signature = listOf("my supermix", "discover mix", "new release mix", "replay mix", "archive mix", "liked music")

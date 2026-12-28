@@ -69,7 +69,7 @@ workflows:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$CM_ENV"
           manager="$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -name sdkmanager | head -1)"
           (yes || true) | "$manager" --licenses >/dev/null 2>&1 || true
-          "$manager" "platforms;android-37.0" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.0.12077973" >/dev/null
+          "$manager" "platforms;android-37.2" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.0.12077973" >/dev/null
           command -v rustup >/dev/null || curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
           export PATH="$HOME/.cargo/bin:$PATH"
           echo "PATH=$PATH" >> "$CM_ENV"
@@ -79,16 +79,15 @@ workflows:
       - name: Build the APK
         script: |
           set -eo pipefail
-          cd AndroidApp
-          ./gradlew :app:assembleProdRelease --console=plain > /tmp/apk.log 2>&1 || {
+          cd android
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$CM_KEYSTORE_PATH" "$CM_KEYSTORE_PASSWORD" "$CM_KEY_ALIAS" "$CM_KEY_PASSWORD" > keystore.properties
+          ./gradlew :app:assembleRelease --console=plain > /tmp/apk.log 2>&1 || {
             grep -E '^e: |error:|went wrong|^> ' -A2 /tmp/apk.log | head -80
             exit 1
           }
-          version="$(sed -n 's/^extra\["bitchordVersionName"\] = "\(.*\)"$/\1/p' build.gradle.kts)"
-          beta="$(sed -n 's/^extra\["bitchordBetaSuffix"\] = "\(.*\)"$/\1/p' build.gradle.kts)"
+          version="$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)"
           mkdir -p ../build/release
-          cp app/build/outputs/apk/prod/release/app-prod-arm64-v8a-release.apk \
-            "../build/release/BitChord-Enhanced-v$version${beta:+-$beta}_arm64-v8a.apk"
+          cp app/build/outputs/apk/release/app-release.apk "../build/release/BitChord-Enhanced-v${version}_arm64-v8a.apk"
     artifacts:
       - build/release/*.apk
       - /tmp/apk.log

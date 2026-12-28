@@ -54,6 +54,7 @@ fun Root() {
                 GlassStage(Modifier.fillMaxSize(), page = {
                     GlassStage(Modifier.fillMaxSize(), page = { CompositionLocalProvider(LocalFoot provides barsFoot()) { Tabs() } }) { BottomBars() }
                     com.bitchord.app.ui.settings.SettingsOver()
+                    com.bitchord.app.ui.pages.RecapStoryHost()
                     com.bitchord.app.ui.pages.SignInHost()
                     PlayerOverlay()
                     SheetHost()

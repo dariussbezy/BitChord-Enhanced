@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import android.os.PowerManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -37,7 +38,17 @@ import kotlinx.coroutines.launch
 /** The player as Android sees it: in the notifications, on the lock screen, in the car, on the headphones' buttons. */
 @OptIn(UnstableApi::class)
 private class Shown : SimpleBasePlayer(Looper.getMainLooper()) {
+    private var told = 0.0
+    private var toldAt = 0L
+
     fun changed() = invalidateState()
+
+    /** Android counts on by itself; it is told again only where a wait or a skip has put it out. */
+    fun follow() {
+        if (!Player.isPlaying) return
+        val counted = told + (SystemClock.elapsedRealtime() - toldAt) / 1000.0 * Player.speed
+        if (kotlin.math.abs(counted - Player.now()) > 1.5) invalidateState()
+    }
 
     private fun item(index: Int, entry: QueueEntry): MediaItemData {
         val meta = MediaMetadata.Builder().setTitle(entry.title).setArtist(entry.artist).setAlbumTitle(entry.albumName)
@@ -64,6 +75,7 @@ private class Shown : SimpleBasePlayer(Looper.getMainLooper()) {
         val rows = (from..minOf(queue.size - 1, index + 20)).map { item(it, queue[it]) }
         val at = (Player.now() * 1000).toLong()
         val playing = Player.isPlaying
+        told = at / 1000.0; toldAt = SystemClock.elapsedRealtime()
         return state.setPlaylist(rows).setCurrentMediaItemIndex(index - from)
             .setPlayWhenReady(playing || Player.isBuffering, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setPlaybackState(if (Player.isBuffering) STATE_BUFFERING else if (Player.state == PlaybackState.STOPPED) STATE_ENDED else STATE_READY)
@@ -106,6 +118,7 @@ class PlaybackService : MediaSessionService() {
     private var liked: Boolean? = null
     private lateinit var awake: PowerManager.WakeLock
     private val changed: () -> Unit = { update() }
+    private val second: () -> Unit = { shown.follow() }
 
     override fun onCreate() {
         super.onCreate()
@@ -129,6 +142,7 @@ class PlaybackService : MediaSessionService() {
                 return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(listOf(MediaItem.Builder().setMediaId(song.id).build()), 0, (Player.now() * 1000).toLong()))
             }
         }).build()
+        Player.hooks.second += second
         Player.hooks.changed += changed
     }
 
@@ -157,6 +171,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         Player.hooks.changed -= changed
+        Player.hooks.second -= second
         if (awake.isHeld) awake.release()
         session?.release()
         session = null

@@ -8,14 +8,15 @@ This inventory describes software and resources included in the Apple app or lin
 
 ## The Android app
 
-`AndroidApp` is a modified copy of [BitChord](https://github.com/TeamBitChord/BitChord) 1.12, revision `7709344e7a1210945693155a7d61649e04b7bb0e`, Copyright © 2026 Kushagra Singh and BitChord contributors, GPLv3 (`AndroidApp/LICENSE`), changed since December 2026. Its notices are kept in its source files. What was changed: the TV and watch apps are left out; Automix is planned by `native-core`; Customize, written lyrics, search languages, haptics settings, soft starts and the updates from this repository were added (`com.music.bitchord.enhanced`); Apple's SF Pro was replaced by Inter.
+`android` is the iPhone app of this repository written again in Kotlin and Compose. It uses the same `shared` and `native-core`, so everything below about them holds for it too. Its own additions:
 
-- **Inter** 4.1, Copyright © 2016 The Inter Project Authors, and **Vazirmatn**: SIL Open Font License 1.1 (`AndroidApp/licenses/`).
-- **librempeg**, for sound formats a phone cannot play itself (`libffmpegJNI.so`), built by `AndroidApp/native/ffmpeg/build.sh`: GPLv3.
-- **ONNX Runtime** 1.28.0, with only the operators Automix uses, built by `AndroidApp/native/onnxruntime/build.sh`: MIT.
-- Parts of `AndroidApp/native/analyzer` come from Orchard, AGPL-3.0-or-later, as described below.
-- **Beat This!** (`beat_this_final0_q8.onnx`) and **open-unmix** (`vocals_umxhq_int8.onnx`), MIT, are in `AndroidApp/models`, downloaded by the app when Automix is switched on.
-- Libraries are listed with their versions in `AndroidApp/app/build.gradle.kts`.
+- **Framework7 Icons**, © 2016 Vladimir Kharlampidi: MIT. Used in place of Apple's SF Symbols (`android/app/src/main/assets/symbols.tsv`).
+- **Inter** 4.1, © 2016 The Inter Project Authors: SIL Open Font License 1.1 (`LICENSES/third-party/Inter-OFL.txt`). Used in place of Apple's SF Pro.
+- **AndroidLiquidGlass** (`backdrop` 2.0.2, `shapes` 1.2.1), © Kyant: Apache-2.0.
+- **Coil** 3.7.0, **OkHttp**, **Ktor** 3.6.3, **Kotlin** with kotlinx.coroutines and kotlinx.serialization, **Jetpack Compose** and **Media3** 1.11.1: Apache-2.0.
+- **Java Native Access** 5.19.1, © Timothy Wall and others: Apache-2.0 or LGPL-2.1-or-later.
+
+`scripts/android-licences.py` writes the texts the app shows under Settings › About › Acknowledgements.
 
 ## Main project and derived code
 

@@ -127,10 +127,10 @@ fun Welcome(onFinish: (customize: Boolean) -> Unit) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.1f)))
             },
         ) {
-            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }) {
+            BoxWithConstraints(Modifier.fillMaxSize().imePadding().pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }) {
                 val tall = maxHeight
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = tall).padding(horizontal = 28.dp),
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = tall).safeDrawingPadding().padding(horizontal = 28.dp),
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(Modifier.fillMaxWidth().shade(top = true, reach = 130f).padding(top = 20.dp)) {
