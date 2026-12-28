@@ -2,7 +2,9 @@ package com.bitchord.app
 
 import android.app.Application
 import com.bitchord.app.data.Auth
+import com.bitchord.app.data.Downloads
 import com.bitchord.app.data.LikedSongs
+import com.bitchord.app.data.Likes
 import com.bitchord.app.data.Listening
 import com.bitchord.app.data.Look
 import com.bitchord.app.data.PlayerSwitch
@@ -31,10 +33,14 @@ open class App : Application() {
         AppFolders.temporary = File(cacheDir, "streams").apply { mkdirs() }
         Prefs.install(this)
         Secrets.install(this)
+        com.bitchord.app.ui.kit.Pictures.install()
         Strings.load(this, Prefs.string("app_language"))
         Symbols.load(this)
         Look.load()
+        com.bitchord.app.ui.root.Navigation.load()
         LikedSongs.load()
+        Likes.start()
+        Downloads.load()
         Listening.load()
         NetworkState.start(this)
         Route.start(this)

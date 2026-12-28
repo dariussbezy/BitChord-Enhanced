@@ -70,6 +70,7 @@ android {
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
                 it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
                 it.systemProperty("screens", System.getProperty("screens") ?: "")
+                it.systemProperty("covers", System.getProperty("covers") ?: "")
                 it.jvmArgs("--add-opens=java.base/jdk.internal.access=ALL-UNNAMED", "--add-opens=java.base/java.io=ALL-UNNAMED", "--add-opens=java.base/java.lang=ALL-UNNAMED")
                 it.maxHeapSize = "3g"
             }

@@ -5,12 +5,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.bitchord.app.player.QueueEntry
+import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.model.LikeStatus
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 
@@ -40,22 +42,20 @@ object LikedSongs {
 
 /** What the account thinks of the songs seen in this session. */
 object Likes {
-    private val known = HashMap<String, LikeStatus>()
     var epoch by mutableIntStateOf(0); private set
 
-    fun of(videoId: String): LikeStatus? { epoch; return known[videoId] }
-    fun note(videoId: String, status: LikeStatus?) {
-        if (known[videoId] == status) return
-        if (status == null) known.remove(videoId) else known[videoId] = status
-        epoch++
-    }
-    fun clear() { known.clear(); epoch++ }
+    /** The shared code notes what it reads on a page; the screens hear of it here. */
+    fun start() { com.bitchord.app.player.Player.scope.launch { LikeState.overrides.collect { epoch++ } } }
+
+    fun of(videoId: String): LikeStatus? { epoch; return LikeState.get(videoId) }
+    fun note(videoId: String, status: LikeStatus) = LikeState.set(videoId, status)
+    fun clear() = LikeState.clear()
 
     fun liked(entry: QueueEntry): Boolean = LikedSongs.holds(entry) || Auth.signedIn && entry.videoId?.let(::of) == LikeStatus.LIKE
 
     /** Says it to YouTube; what comes back is why it did not work, or null. */
     suspend fun rate(videoId: String, status: LikeStatus): String? {
-        val before = of(videoId)
+        val before = of(videoId) ?: LikeStatus.INDIFFERENT
         note(videoId, status)
         return try {
             Innertube.rate(videoId, status)

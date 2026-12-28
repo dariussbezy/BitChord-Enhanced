@@ -175,6 +175,9 @@ object Streams {
     /** Files whose song has been put away, or broke: gone once nobody reads them. */
     private val retired = ConcurrentHashMap<String, String>()
     @Volatile private var wanted: Set<String> = emptySet()
+    /** Songs being downloaded: they arrive to the end whoever listens to what. */
+    val pinned: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private fun held(id: String) = id.substringBefore('#').let { it in wanted || it in pinned }
 
     private suspend fun arrive(
         id: String, url: String, headers: Map<String, String>, codec: String, kbps: Int, loudnessDb: Double?, youtubeVideoId: String?,
@@ -228,10 +231,10 @@ object Streams {
         scope.launch {
             fun read(path: String) = runCatching { sourceHasPlaybackReaders(path) }.getOrDefault(false)
             for ((id, request) in requests) {
-                if (request.mediaId.substringBefore('#') !in wanted && request.path?.let(::read) != true) StreamDownloadBridge.cancel(id)
+                if (!held(request.mediaId) && request.path?.let(::read) != true) StreamDownloadBridge.cancel(id)
             }
             for ((path, id) in retired) {
-                if (id.substringBefore('#') in wanted || read(path)) continue
+                if (held(id) || read(path)) continue
                 for (end in listOf("", ".grow", ".len", ".complete", ".failed", ".rendition-changed", ".playback-cancelled")) File(path + end).delete()
                 retired.remove(path)
             }

@@ -174,6 +174,9 @@ object Lyrics {
 
     private val sung = HashMap<String, List<Double>>()
 
+    /** The words of a song, if somebody has looked them up lately. */
+    fun known(id: String): List<LyricLineDto>? = found[id]?.lines ?: WrittenLyrics.lines(id)
+
     /** Beginning and end of each line, by turns; null for a lyric nobody has or that has no times. */
     fun sungLines(id: String): List<Double>? = sung[id] ?: found[id]?.let { spans(it.lines) }?.also { sung[id] = it }
 
@@ -468,4 +471,5 @@ object LyricWriting {
 /** The line being sung, over other apps. */
 object FloatingLyrics {
     var on by mutableStateOf(false); private set
+    fun toggle() { on = !on }
 }
