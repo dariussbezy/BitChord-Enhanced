@@ -31,6 +31,7 @@ pub mod sound;
 pub mod spatial;
 pub mod time_stretch;
 pub mod transition_filter;
+pub mod writer;
 
 mod api;
 mod callback;
@@ -65,6 +66,7 @@ pub use records::{
     SourceErrorRec, TempoKeyRec, TrackEndReason, TrackInfoRec, TrackMetadata, TransitionPlanRec,
     TransitionStyleRec, VerifiedAudioSourceRec, VersionAlignmentRec,
 };
+pub use writer::{SongWriter, WrittenLineRec};
 pub use sound::{ClarityPreset, ClarityTuning, LoudnessMeasurement, LoudnessMode, SoundMode};
 
 /// The audio render thread's scheduling class.

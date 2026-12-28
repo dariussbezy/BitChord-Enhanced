@@ -103,6 +103,13 @@ struct LicenseAcknowledgementsView: View {
             url: "https://github.com/facebookresearch/omnilingual-asr"
         ),
         .init(
+            name: "Lyrics writer",
+            detail: "Whisper small and large-v3-turbo, Copyright 2022 OpenAI (MIT), quantized and exported by k2-fsa's sherpa-onnx (Apache-2.0) and rebuilt for this app. Downloaded on demand from the project's GitHub releases.",
+            license: "MIT and Apache-2.0",
+            file: "Apache-2.0.txt",
+            url: "https://github.com/openai/whisper"
+        ),
+        .init(
             name: "SoX Resampler (libsoxr)",
             detail: "Bundled native resampling library by Rob Sykes.",
             license: "LGPL-2.1-or-later",

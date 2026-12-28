@@ -325,6 +325,7 @@ struct LyricsPane: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    LyricWritingOffer()
                 }
             } else {
                 VStack(alignment: .leading, spacing: 10) {

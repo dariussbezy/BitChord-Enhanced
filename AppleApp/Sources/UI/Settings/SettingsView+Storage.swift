@@ -75,7 +75,7 @@ extension SettingsView {
             }
         }
 
-        rows.group("Models", footer: "What Automix and Word Timing listen with, on this device.")
+        rows.group("Models", footer: "What BitChord listens with, on this device.")
         rows.row("Automix Models", "vocal", "download models", "install") {
             SettingsLink("Automix Models", value: automixModelsValue) { AutomixModelsPage() }
         }
@@ -84,6 +84,9 @@ extension SettingsView {
             SettingsLink("Word Timing", value: WordTimingView.summary(isOn: lyricWordTiming)) {
                 WordTimingView(isOn: $lyricWordTiming, changed: controller.lyricsTimingChanged)
             }
+        }
+        rows.row("Write Missing Lyrics", "download models", "whisper", "install") {
+            SettingsLink("Write Missing Lyrics", value: LyricWritingView.summary) { LyricWritingView() }
         }
         #endif
 

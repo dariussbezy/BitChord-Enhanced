@@ -129,12 +129,17 @@ extension PlaybackController {
         lyricsAligning = false
         lyricsAlignedLocally = nil
         lyricsAlignmentState = .idle
+        if lines.isEmpty, let written = WrittenLyrics.shared.lines(for: entry.id), !written.isEmpty {
+            applyLyrics(written, label: WrittenLyrics.label, entry: entry, generation: generation)
+            return
+        }
         lyrics = lines
         lyricsSourceLabel = label.isEmpty ? nil : label
         lyricsLoading = false
         // The search finished either way, which is what the deck's
         // strip reads to tell "none" apart from "looking".
         attemptedLyrics = true
+        if lines.isEmpty { LyricWriting.shared.nothingFound(for: entry, controller: self) }
         alignFetchedLyricsIfNeeded(
             lines,
             for: entry,
@@ -147,7 +152,8 @@ extension PlaybackController {
     /// remembers the choice for this track across devices.
     func selectLyricsProvider(named source: String) {
         guard let entry = current,
-              let lines = lyricsProviderResults[source] ?? LyricsSetAside.lines(for: entry.id, source: source),
+              let lines = (source == WrittenLyrics.label ? WrittenLyrics.shared.lines(for: entry.id) : nil)
+                ?? lyricsProviderResults[source] ?? LyricsSetAside.lines(for: entry.id, source: source),
               !lines.isEmpty else { return }
         lyricsProviderChoice = source
         Self.storeProviderChoice(source, for: entry.id)

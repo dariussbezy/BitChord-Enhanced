@@ -55,6 +55,8 @@ final class AutomixModelStore {
         case stems
         /// Fits lyric words to the singing. Offered in Lyrics settings.
         case lyrics
+        /// The two halves of what writes lyrics, in two sizes.
+        case writerEarSmall, writerHandSmall, writerEar, writerHand
 
         var id: String { rawValue }
 
@@ -78,7 +80,7 @@ final class AutomixModelStore {
 
         /// Every model, including the on-demand stems graph. Used where the
         /// store reconciles or accounts for what is on disk.
-        static var everyCase: [ModelID] { [.beat, .beatCoreML, .vocals, .stems, .lyrics] }
+        static var everyCase: [ModelID] { [.beat, .beatCoreML, .vocals, .stems, .lyrics, .writerEarSmall, .writerHandSmall, .writerEar, .writerHand] }
     }
 
     /// One pinned graph: where it comes from, how big it is, and what it must hash to.
@@ -190,6 +192,38 @@ final class AutomixModelStore {
             fallback: URL(string: "https://github.com/bagumamartin/BitChord/releases/download/model-lyric-timing-v1/lyric_timing.aar")
         )
         static let lyricsCompiledName = "LyricTiming.mlmodelc"
+
+        // OpenAI Whisper (MIT), small and large-v3-turbo, 8-bit by k2-fsa
+        // (sherpa-onnx, Apache-2.0), with the decoder's graph rebuilt by
+        // scripts/lyrics-writer/rebuild.py. `.github/workflows/lyrics-writer.yml`
+        // makes them and puts them up. On songs with known words the small one
+        // gets about one word in four wrong, and the large one about one in six.
+        private static func writer(_ id: ModelID, _ name: String, _ bytes: Int64, _ sha256: String) -> ModelSpec {
+            ModelSpec(
+                id: id, fileName: name, displayName: String(localized: "Lyrics Writer"),
+                detail: String(localized: "Writes down what is sung."), byteCount: bytes, sha256: sha256,
+                url: URL(string: HomeRepository.page + "/releases/download/lyrics-writer-v1/" + name)!
+            )
+        }
+        static let writerEarSmall = writer(
+            .writerEarSmall, "writer-small-encoder.rten", 112_381_056,
+            "939db46c125d9f514f5a4cb612edc4b439fa0d66afa0cc40f4441f99f266d582"
+        )
+        static let writerHandSmall = writer(
+            .writerHandSmall, "writer-small-decoder.rten", 141_370_112,
+            "7e2107e2c49b0f80be1f6091fbc8e5b3e0a5040abdf57fdb5f3e68062aea427a"
+        )
+        static let writerEar = writer(
+            .writerEar, "writer-turbo-encoder.rten", 674_492_352,
+            "aa20b70daa42c9f338c1c11e87d1ed9caee91d8eaee8841b5395563bc2483c4b"
+        )
+        static let writerHand = writer(
+            .writerHand, "writer-turbo-decoder.rten", 161_104_512,
+            "5ac1c3341d3cae5d66a93b12325380fcdba88635f7cc6a9a0b234877c689e22f"
+        )
+        static let all: [ModelSpec] = [
+            .beat, .beatCoreML, .vocals, .stems, .lyrics, .writerEarSmall, .writerHandSmall, .writerEar, .writerHand,
+        ]
     }
 
     struct Record: Codable {
@@ -278,7 +312,7 @@ final class AutomixModelStore {
     ) {
         self.directory = directory ?? Self.defaultDirectory
         self.specs = Dictionary(
-            (specs ?? [ModelSpec.beat, .beatCoreML, .vocals, .stems, .lyrics]).map { ($0.id, $0) },
+            (specs ?? ModelSpec.all).map { ($0.id, $0) },
             uniquingKeysWith: { _, last in last }
         )
         self.compileCoreML = compileCoreML
@@ -320,13 +354,7 @@ final class AutomixModelStore {
 
     func spec(_ id: ModelID) -> ModelSpec {
         if let injected = specs[id] { return injected }
-        switch id {
-        case .beat: return .beat
-        case .beatCoreML: return .beatCoreML
-        case .vocals: return .vocals
-        case .stems: return .stems
-        case .lyrics: return .lyrics
-        }
+        return ModelSpec.all.first { $0.id == id }!
     }
 
     func status(of id: ModelID) -> Status { status[id] ?? .notInstalled }

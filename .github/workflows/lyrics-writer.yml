@@ -1,0 +1,44 @@
+# Makes the model that writes lyrics and puts it in a release of this repository.
+# Started by hand, once: the files only go up if they are exactly the ones the
+# app asks for.
+name: Lyrics writer
+on:
+  workflow_dispatch:
+concurrency:
+  group: lyrics-writer
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Make and check
+        run: |
+          pip install -r scripts/lyrics-writer/requirements.txt
+          scripts/lyrics-writer/make.sh out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=lyrics-writer-v1
+          draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
+          if [ "$draft" = "false" ]; then
+            echo "$tag is already published"
+            exit 0
+          fi
+          # A run that broke off leaves a draft behind.
+          if [ "$draft" = "true" ]; then gh release delete "$tag" --yes; fi
+          # A pre-release, so that it is never offered as a version of the app.
+          gh release create "$tag" --draft --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Lyrics writer v1" --notes "What BitChord Enhanced writes missing lyrics with: Whisper, by OpenAI (MIT). The app downloads it when it is asked to." out/*
+          gh release edit "$tag" --draft=false --prerelease

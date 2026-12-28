@@ -72,6 +72,7 @@ extension PlaybackController {
         fetchLyrics(for: entry)
         fetchCanvas(for: entry)
         bestPartItemDidChange()
+        LyricWriting.shared.songChanged(to: entry.id)
         #if os(iOS)
         AppRenewal.shared.songBegan()
         #endif

@@ -108,6 +108,7 @@ struct LyricsProviderSheet: View {
                         if showsMisses { ForEach(misses) { missRow($0) } }
                     }
                 }
+                LyricWritingSection()
             }
             .listStyle(.insetGrouped)
             .contentMargins(.top, 8, for: .scrollContent)
