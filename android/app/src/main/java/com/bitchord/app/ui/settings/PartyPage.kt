@@ -92,7 +92,7 @@ private fun Content() {
             if (state.isHost) { RowBase(tr("Party size"), tr("Only you can change capacity or remove listeners")) { Stepper(state.maxMembers, maxOf(2, state.members.size)..10) { party.setMaxMembers(it) } }; ToggleRow(tr("Only I control the music"), state.hostOnlyControl, tr("Everyone else listens along and can pause on their own device")) { party.setHostOnlyControl(it) } }
             for (member in state.members) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Avatar(member.avatarUrl, member.name, 36.dp); Column(Modifier.weight(1f)) { Text(member.name + if (state.isMe(member)) " · " + tr("You") else "", Type.body, lines = 1); if (!member.connected || member.isHost) Text(tr(if (!member.connected) "Away, their slot is held" else "Host"), Type.footnote, colors.secondary) }
-                if (state.isHost && !member.isHost) Pressable({ party.kick(member.memberId); Toast.show(tr("Removed %@", member.name), Toast.Kind.Info) }, Modifier.size(34.dp), label = tr("Remove")) { SymbolIcon("person.badge.minus", 17.dp, tint = colors.red) }
+                if (state.isHost && !member.isHost) Pressable({ party.kick(member.memberId); Toast.show(tr("Removed %@", member.name), Toast.Kind.Info) }, Modifier.size(34.dp), label = tr("Remove")) { SymbolIcon("person.crop.circle.badge.minus", 17.dp, tint = colors.red) }
             }
         }
         Section { RowBase(tr("Leave the party"), tr("The others carry on listening"), tint = colors.red, onTap = { Player.scope.launch { Party.leave(); Toast.show(tr("Left the party"), Toast.Kind.Info) } }) }

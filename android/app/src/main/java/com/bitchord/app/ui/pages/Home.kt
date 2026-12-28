@@ -35,6 +35,7 @@ import com.bitchord.app.player.Player
 import com.bitchord.app.ui.kit.CapsuleShape
 import com.bitchord.app.ui.kit.EmptyState
 import com.bitchord.app.ui.kit.Motion
+import com.bitchord.app.ui.kit.RoundButton
 import com.bitchord.app.ui.kit.Skeleton
 import com.bitchord.app.ui.kit.SkeletonRow
 import com.bitchord.app.ui.kit.Spinner
@@ -64,6 +65,7 @@ object HomeModel {
     var chip by mutableStateOf<HomeChip?>(null); private set
     var chipShelves by mutableStateOf<List<HomeShelf>?>(null); private set
     var chipError by mutableStateOf<String?>(null); private set
+    var recap by mutableStateOf<com.music.bitchord.data.model.RecapPage?>(null); private set
     var local by mutableStateOf<List<HomeShelf>>(emptyList()); private set
     private var next: String? = null
     private var chipNext: String? = null
@@ -77,7 +79,7 @@ object HomeModel {
     fun load(force: Boolean = false) {
         if (!force && epoch == Auth.sessionEpoch && shelves != null && System.currentTimeMillis() - loadedAt < 3 * 3_600_000) return
         if (job?.isActive == true && !force) return
-        if (epoch != Auth.sessionEpoch) { shelves = null; chips = emptyList() }
+        if (epoch != Auth.sessionEpoch) { shelves = null; chips = emptyList(); recap = null }
         epoch = Auth.sessionEpoch
         job?.cancel()
         // Yesterday's page is there at once; today's takes its place.
@@ -88,7 +90,7 @@ object HomeModel {
             try {
                 YouTube.front(true) { feed, whole ->
                     fresh.clear(); feed.shelves.forEach { if (!repeats(it, fresh)) fresh += it }
-                    chips = feed.chips; next = feed.continuation
+                    chips = feed.chips; next = feed.continuation; feed.recap?.let { recap = it }
                     if (whole || shelves == null || fresh.size >= (shelves?.size ?: 0)) shelves = fresh.toList()
                 }
                 loadedAt = System.currentTimeMillis(); seen.clear()
@@ -159,7 +161,7 @@ private fun greeting(): String {
 @Composable
 fun HomePage() {
     LaunchedEffect(Auth.sessionEpoch) { HomeModel.load(); com.bitchord.app.ui.settings.Updates.look() }
-    ListPage(greeting(), trailing = { AccountButton() }, spacing = 32.dp) {
+    ListPage(greeting(), trailing = { RoundButton("slider.horizontal.3", tr("Customize Home"), { HomeOrder.edit { HomeOrder.natural(HomeModel.shelves.orEmpty(), TopPicks.picks.isNotEmpty(), HomeModel.local) } }); AccountButton() }, spacing = 32.dp) {
         val model = HomeModel
         if (model.chips.isNotEmpty()) item("chips") { Chips(model.chips, model.chip) { model.choose(it) } }
         val chosen = model.chip
@@ -174,12 +176,18 @@ fun HomePage() {
             if (shelves == null) {
                 if (model.error != null) item("error") { EmptyState("bch-music-note", tr("Your feed couldn't load"), model.error!!, button = tr("Retry")) { model.load(true) } } else items(3) { SkeletonShelf() }
             } else {
-                if (TopPicks.picks.isNotEmpty()) item("picks") { TopPicksShelf() }
-                val local = model.local.filter { mine -> shelves.none { it.title.equals(mine.title, true) } }
-                val order = ArrayList<Pair<String, HomeShelf?>>()
-                shelves.forEachIndexed { i, shelf -> order += "s:${shelf.title}:$i" to shelf; if (i == 0) order += "moods" to null; local.getOrNull(i)?.let { order += "l:${it.title}" to it } }
-                items(order, key = { it.first }, contentType = { it.second?.layout ?: it.first }) { (key, shelf) ->
-                    if (shelf == null) MoodShelf() else Shelf(shelf, preferSong = true, hero = key == "s:${shelf.title}:${shelves.indexOfFirst { !it.layout.equals("LIST", true) }}")
+                val local = model.local; val byKey = shelves.associateBy { HomeOrder.key(it.title) }
+                val lead = shelves.firstOrNull { !it.layout.equals("LIST", true) }
+                val parts = HomeOrder.shown(HomeOrder.natural(shelves, TopPicks.picks.isNotEmpty(), local))
+                items(parts, key = { it.key }, contentType = { byKey[it.key]?.layout ?: it.key }) { part ->
+                    val shelf = byKey[part.key]
+                    when {
+                        part.key == HomeOrder.PICKS -> TopPicksShelf(); part.key == HomeOrder.MOODS -> MoodShelf()
+                        part.key.startsWith("local:") -> local.getOrNull(part.key.removePrefix("local:").toInt())?.let { Shelf(it, preferSong = true) }
+                        shelf == null -> Unit
+                        HomeOrder.speedDial && HomeOrder.isDial(shelf) -> SpeedDial(shelf)
+                        else -> Shelf(shelf, preferSong = true, hero = shelf === lead)
+                    }
                 }
                 if (model.hasMore) item("more:${shelves.size}") { LaunchedEffect(Unit) { model.more() }; SkeletonShelf() }
             }

@@ -47,6 +47,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.bitchord.app.ui.kit.GlassStage
@@ -152,13 +153,16 @@ fun ListPage(
     val room = systemTop()
     val stack = LocalStack.current
     val row = large && LocalBack.current == null
+    // As much as the buttons beside it need.
+    var buttons by remember { mutableStateOf(0) }
+    val titleRoom = with(androidx.compose.ui.platform.LocalDensity.current) { buttons.toDp() } + 28.dp
     LaunchedEffect(stack?.again) { if ((stack?.again ?: 0) > 0) list.animateScrollToItem(0) }
     val gone by remember(list, titleShown) { derivedStateOf { titleShown?.invoke() ?: (list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > if (row) 100 else if (large) 90 else 8) } }
     GlassStage(modifier.fillMaxSize().background(ground), page = {
         background?.invoke(this)
         LazyColumn(Modifier.fillMaxSize().nestedScroll(Bars.watch), list, PaddingValues(top = top ?: (room + if (row) 4.dp else if (bar) 56.dp else 8.dp), bottom = foot + 16.dp), verticalArrangement = Arrangement.spacedBy(spacing)) {
             // A tab's own title stands in the row of the buttons; a page's stands under it.
-            if (row) item("title") { Box(Modifier.padding(start = 20.dp, end = 76.dp).height(52.dp), contentAlignment = Alignment.CenterStart) { Text(title, Type.largeTitle.bold, lines = 1, shrink = 0.5f) } }
+            if (row) item("title") { Box(Modifier.padding(start = 20.dp, end = titleRoom).height(52.dp), contentAlignment = Alignment.CenterStart) { Text(title, Type.largeTitle.bold, lines = 1, shrink = 0.5f) } }
             else if (large) item("title") { Text(title, Type.largeTitle.bold, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp), lines = 1, shrink = 0.6f) }
             content()
         }
@@ -166,17 +170,17 @@ fun ListPage(
         val shade = ground
         val shown by androidx.compose.animation.core.animateFloatAsState(if (gone) 1f else 0f, Motion.easeInOut(0.2), label = "bar")
         Box(Modifier.fillMaxWidth().height(room + 72.dp).graphicsLayer { alpha = shown }.drawBehind { drawRect(Brush.verticalGradient(0f to shade.copy(alpha = 0.94f), 0.5f to shade.copy(alpha = 0.8f), 0.78f to shade.copy(alpha = 0.36f), 1f to shade.copy(alpha = 0f))) })
-        if (bar) TitleBar(title, { shown }, trailing)
+        if (bar) TitleBar(title, { shown }, trailing) { buttons = it }
         over?.invoke(this)
     }
 }
 
 @Composable
-fun BoxScope.TitleBar(title: String, shown: () -> Float, trailing: (@Composable RowScope.() -> Unit)?) {
+fun BoxScope.TitleBar(title: String, shown: () -> Float, trailing: (@Composable RowScope.() -> Unit)?, onWidth: (Int) -> Unit = {}) {
     val back = LocalBack.current
     Box(Modifier.fillMaxWidth().padding(top = systemTop() + 4.dp, start = 16.dp, end = 16.dp).height(44.dp)) {
         if (back != null) RoundButton("chevron.backward", tr("Back"), back, Modifier.align(Alignment.CenterStart))
         Text(title, Type.headline, modifier = Modifier.align(Alignment.Center).padding(horizontal = 64.dp).graphicsLayer { alpha = shown() }, align = TextAlign.Center, lines = 1)
-        if (trailing != null) Row(Modifier.align(Alignment.CenterEnd), Arrangement.spacedBy(10.dp), Alignment.CenterVertically, trailing)
+        if (trailing != null) Row(Modifier.align(Alignment.CenterEnd).onSizeChanged { onWidth(it.width) }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically, trailing)
     }
 }

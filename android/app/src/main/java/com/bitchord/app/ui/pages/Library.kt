@@ -66,6 +66,7 @@ import com.bitchord.app.ui.root.LocalStack
 import com.bitchord.app.ui.root.Pages
 import com.bitchord.app.ui.root.PlaylistSheets
 import com.music.bitchord.data.model.HomeShelf
+import com.music.bitchord.data.model.RecapPage
 import com.music.bitchord.data.model.ShelfItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -106,6 +107,7 @@ object LibraryModel {
 fun LibraryPage() {
     LaunchedEffect(Auth.sessionEpoch) { LibraryModel.load(); LocalMusic.scan() }
     ListPage(tr("Library"), trailing = { AddButton(); AccountButton() }, spacing = 26.dp) {
+        HomeModel.recap?.takeIf { Auth.signedIn && !it.isEmpty }?.let { item("recaps") { Recaps(it) } }
         item("liked") { Songs(tr("Liked Songs"), LikedSongs.songs, "liked:songs", empty = { stack -> Row(Modifier.padding(horizontal = 16.dp).tap { stack { LikedPage() } }, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { SymbolIcon("star", 15.dp, tint = colors.secondary); Text(tr("Tap the star beside a song to keep it here"), Type.subheadline, colors.secondary) } }) { LikedPage() } }
         val model = LibraryModel
         if (!Auth.signedIn) item("sign-in") { SignInPrompt() }
@@ -127,6 +129,27 @@ fun LibraryPage() {
         }
         item("playlists") { Playlists() }
     }
+}
+
+/** YouTube's looks back at a year, and the badges that came with them. */
+@Composable
+private fun Recaps(page: RecapPage) = Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(tr("Your Recaps"), Type.sectionTitle, modifier = Modifier.padding(horizontal = 16.dp))
+        Sideways(16.dp) { items(page.recaps) { one -> Column(Modifier.width(164.dp).held({ Actions.list(one.browseId, one.title, "", one.coverUrl, opens = true) }) { Pages.browse(one.browseId, one.title) }, Arrangement.spacedBy(8.dp)) {
+            Box { Cover(one.coverUrl, 164.dp, radius = 14.dp); Pressable({ Actions.play(one.browseId, one.title, true) }, Modifier.align(Alignment.BottomEnd).padding(8.dp).size(36.dp).background(Color.Black.copy(alpha = 0.42f), CapsuleShape), label = tr("Play")) { SymbolIcon("play.fill", 14.dp, tint = Color.White) } }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { Text(one.title, Type.itemTitle, lines = 2); one.songCount?.let { Text(songCount(it), Type.itemSubtitle, colors.secondary, lines = 1) } }
+        } } }
+    }
+    if (page.badges.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(tr("Badges"), Type.sectionTitle, modifier = Modifier.padding(horizontal = 16.dp))
+        Sideways(16.dp) { items(page.badges) { badge -> Column(Modifier.width(160.dp).tap(badge.artistBrowseId != null) { Pages.browse(badge.artistBrowseId.orEmpty(), badge.title) }, Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(60.dp)) { Cover(badge.imageUrl, 56.dp, circle = true); badge.badgeUrl?.let { Box(Modifier.align(Alignment.BottomEnd).size(26.dp).background(colors.background, CapsuleShape), contentAlignment = Alignment.Center) { Cover(it, 22.dp, circle = true) } } }
+            Text(badge.title, Type.caption.semibold, lines = 2); if (badge.detail.isNotEmpty()) Text(badge.detail, Type.caption2, colors.secondary, lines = 3)
+        } } }
+    }
+    val popular = page.popular; val stack = LocalStack.current
+    if (popular.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Heading(tr("YouTube Music playlists"), Modifier.padding(horizontal = 16.dp), onAll = if (popular.size > 6) ({ stack?.push { GridPage(tr("YouTube Music playlists"), popular) } }) else null); Sideways(16.dp) { items(popular.take(6)) { Card(it, 164.dp) } } }
 }
 
 private fun LazyListScope.section(name: String, round: Boolean) { val all = LibraryModel.shelf(name); if (all.isNotEmpty()) item(name) { Cards(tr(name), all, round) } }
