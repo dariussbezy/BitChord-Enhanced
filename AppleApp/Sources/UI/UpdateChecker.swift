@@ -14,6 +14,8 @@ import UIKit
     private(set) var latest: AppReleaseUpdate?
     private(set) var checking = false
     private(set) var lastCheckedAt: Date?
+    /// When GitHub last answered, also before this launch.
+    private(set) var lastAnswered = UserDefaults.standard.object(forKey: "bitchord.updateLastAnswered") as? Date
     /// GitHub answered that nothing has been published yet.
     private(set) var nothingPublished = false
     var problem: String?
@@ -88,28 +90,45 @@ import UIKit
         if let lastCheckedAt, Date().timeIntervalSince(lastCheckedAt) < 6 * 3600 { return }
         _ = await refresh(notify: true)
     }
+    /// Asked for by hand, where the answer is shown: no question comes up over it.
     @discardableResult func check() async -> AppReleaseUpdate? { await refresh(notify: false) }
+    /// In a few words, for the button.
+    var summary: String {
+        if checking { return String(localized: "Checking…") }
+        if let problem { return problem }
+        if nothingPublished { return String(localized: "No release has been published yet.") }
+        if comparison == .newer, let latest { return String(localized: "BitChord \(latest.identity.version) is ready to install.") }
+        guard let lastAnswered else { return String(localized: "Not checked yet") }
+        let ago = lastAnswered.formatted(.relative(presentation: .named))
+        return latest == nil ? String(localized: "Last checked \(ago)") : String(localized: "Up to date · checked \(ago)")
+    }
+    private func answered() {
+        lastCheckedAt = Date()
+        lastAnswered = lastCheckedAt
+        UserDefaults.standard.set(lastAnswered, forKey: "bitchord.updateLastAnswered")
+    }
     private func refresh(notify: Bool) async -> AppReleaseUpdate? {
-        guard !checking else { return available }
+        guard !checking else { return nil }
         checking = true
         problem = nil
         defer { checking = false }
         nothingPublished = false
         guard let release = await fetchLatest() else {
             if nothingPublished {
-                (latest, available, lastCheckedAt) = (nil, nil, Date())
+                (latest, available) = (nil, nil)
+                answered()
                 return nil
             }
             problem = String(localized: "Couldn’t check GitHub. The last known release may be out of date; try again.")
             return nil
         }
         latest = release
-        lastCheckedAt = Date()
+        answered()
         guard release.identity.compared(to: currentIdentity) == .newer else {
             available = nil
             return nil
         }
-        if !notify || !UpdateAcknowledgementStore.contains(release.id) { available = release }
+        if notify, !UpdateAcknowledgementStore.contains(release.id) { available = release }
         return release
     }
     func dismiss() {

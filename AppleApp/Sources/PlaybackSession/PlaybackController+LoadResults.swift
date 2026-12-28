@@ -72,6 +72,9 @@ extension PlaybackController {
         fetchLyrics(for: entry)
         fetchCanvas(for: entry)
         bestPartItemDidChange()
+        #if os(iOS)
+        AppRenewal.shared.songBegan()
+        #endif
         applySpatialPreference()
         try? engine.setLoudnessMode(mode: routeAwareLoudnessMode)
         nerd = dolbyRenderer?.nerd ?? engine.nerdStats()

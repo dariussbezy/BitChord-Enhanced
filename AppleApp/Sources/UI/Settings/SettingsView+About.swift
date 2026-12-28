@@ -48,6 +48,10 @@ extension SettingsView {
             SettingsLink("Software Update", value: update.currentIdentity.version) { UpdatesSettingsPage() }
         }
 
+        #if os(iOS)
+        rows.row("Check for Updates", "new version", "update now") { UpdateCheckRow() }
+        #endif
+
         rows.group()
         rows.row("GitHub", "source code", "website") {
             webRow("GitHub", HomeRepository.page)

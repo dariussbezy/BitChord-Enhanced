@@ -225,8 +225,8 @@ struct RootView: View {
         }
         #if os(iOS)
         .alert("A BitChord update is available", isPresented: Binding(
-            get: { updateChecker.available != nil },
-            set: { if !$0 { updateChecker.dismiss() } }
+            get: { updateChecker.available != nil && !AppRenewal.shared.showingUpdates },
+            set: { if !$0, !AppRenewal.shared.showingUpdates { updateChecker.dismiss() } }
         ), presenting: updateChecker.available) { release in
             if let url = SignerApp(rawValue: updateSigner)?.install(release.download?.url) {
                 Button("Update with \(updateSigner)") {

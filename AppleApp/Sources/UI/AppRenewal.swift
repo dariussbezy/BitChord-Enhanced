@@ -22,8 +22,10 @@ import UserNotifications
     private(set) var profile: SigningProfile?
     private(set) var ends: Date?
     private(set) var notificationsDenied = false
+    /// Let through without having been asked: seen in Notification Center only.
+    private(set) var notificationsQuiet = false
     private(set) var remindersOn = UserDefaults.standard.bool(forKey: Keys.reminders)
-    private(set) var updateNoticesOn = UserDefaults.standard.bool(forKey: Keys.updates)
+    private(set) var updateNoticesOn = UserDefaults.standard.object(forKey: Keys.updates) as? Bool ?? true
     /// The question the shell shows over whatever is on screen.
     var prompt: Prompt?
     /// Software Update, opened from a notification or when a signer won't open.
@@ -58,10 +60,23 @@ import UserNotifications
         profile = SigningProfile.installed()
         ends = profile?.end(confirmedRenewal: UserDefaults.standard.object(forKey: Keys.confirmed) as? Date)
         guessSigner()
-        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-        notificationsDenied = status == .denied
+        await readPermission()
+        if updateNoticesOn, !notificationsAsked {
+            // Without a question at the first launch: iOS lets these through
+            // quietly, and asks by the first one whether to keep them.
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .provisional])
+            await readPermission()
+        }
         await schedule()
         scheduleBackgroundCheck()
+    }
+
+    @ObservationIgnored private var notificationsAsked = false
+    private func readPermission() async {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        notificationsAsked = status != .notDetermined
+        notificationsDenied = status == .denied
+        notificationsQuiet = status == .provisional
     }
 
     /// Asks at most one thing, and never while something else is up.
@@ -140,7 +155,7 @@ import UserNotifications
 
     private func allowed() async -> Bool {
         let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
-        notificationsDenied = !granted
+        await readPermission()
         return granted
     }
 
@@ -195,13 +210,28 @@ import UserNotifications
         try? BGTaskScheduler.shared.submit(request)
     }
 
+    /// Called as a song begins. Music that plays with the app away keeps it
+    /// awake as it is, which makes this the surest time to look: iOS wakes an
+    /// app for its own check when it likes, and one swiped away never.
+    func songBegan() {
+        guard updateNoticesOn, !AppInFront.shared.now, Date().timeIntervalSince(songLook) > 3_600,
+              UpdateChecker.shared.lastAnswered.map({ Date().timeIntervalSince($0) > 12 * 3_600 }) ?? true else { return }
+        songLook = Date()
+        Task {
+            // Out of the way of the song being found and begun.
+            try? await Task.sleep(for: .seconds(15))
+            await noticeUpdate()
+        }
+    }
+    @ObservationIgnored private var songLook = Date.distantPast
+
     /// Once per release, and only from the background: in the app the usual
     /// alert says it.
     private func noticeUpdate() async {
         guard updateNoticesOn else { return }
         // Not `check`, which brings back an update the listener put off.
         await UpdateChecker.shared.pollOnce()
-        guard let release = UpdateChecker.shared.available, !Task.isCancelled,
+        guard let release = UpdateChecker.shared.available, !Task.isCancelled, !AppInFront.shared.now,
               UserDefaults.standard.string(forKey: Keys.noticedUpdate) != release.id else { return }
         let content = UNMutableNotificationContent()
         content.title = String(localized: "BitChord \(release.version) Is Available")
@@ -243,7 +273,6 @@ struct RenewalSection: View {
     @State private var renewal = AppRenewal.shared
     @AppStorage(SignerApp.key) private var signerName = SignerApp.esignReborn.rawValue
     @State private var opening = false
-    @Environment(\.openURL) private var openURL
 
     private var signer: SignerApp { SignerApp(rawValue: signerName) ?? .other }
 
@@ -289,18 +318,6 @@ struct RenewalSection: View {
                 }
             }
         }
-        Section {
-            Toggle("Notify Me About Updates", isOn: Binding(
-                get: { renewal.updateNoticesOn },
-                set: { on in Task { await renewal.setUpdateNotices(on) } }
-            ))
-            if renewal.notificationsDenied {
-                Button("Allow Notifications in Settings") {
-                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
-                }
-            }
-        }
-        .task { await renewal.refresh() }
     }
 }
 
@@ -347,7 +364,9 @@ struct RenewalPrompts: ViewModifier {
                     Text("\(renewal.signer.rawValue) doesn’t tell BitChord when it refreshes, so your next reminder starts from your answer.")
                 }
             }
-            .sheet(isPresented: $renewal.showingUpdates) {
+            // The page has said it all: the question about the same update does
+            // not come up after it.
+            .sheet(isPresented: $renewal.showingUpdates, onDismiss: { UpdateChecker.shared.dismiss() }) {
                 NavigationStack {
                     UpdatesSettingsPage()
                         .navigationBarTitleDisplayMode(.inline)

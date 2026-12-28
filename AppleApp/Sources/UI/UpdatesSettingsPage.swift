@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// Settings ▸ About ▸ Software Update.
 struct UpdatesSettingsPage: View {
@@ -26,6 +29,10 @@ struct UpdatesSettingsPage: View {
                     } else {
                         Text("BitChord \(checker.currentIdentity.version)").font(.headline)
                         Text(checker.status).font(.footnote).foregroundStyle(.secondary)
+                        if let last = checker.lastAnswered {
+                            Text("Last checked \(last.formatted(.relative(presentation: .named)))")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .padding(.vertical, 4)
@@ -42,9 +49,12 @@ struct UpdatesSettingsPage: View {
                     }
                 }
                 .disabled(checker.checking)
+                #if os(iOS)
+                UpdateNoticeRows()
+                #endif
                 Button("Show a Test Update") { checker.showSample() }
             } footer: {
-                Text("BitChord looks for an update when it opens, asks, and leaves a card on Home. Installing it is up to you, with your signing app. The test shows all of that for an update that does not exist.")
+                Text("BitChord looks for an update each time it opens, and about twice a day in the background: when a song begins, and when iOS lets it. It asks once, and leaves a card on Home. Installing it is up to you, with your signing app. The test shows all of that for an update that does not exist.")
             }
             #if os(iOS)
             RenewalSection()
@@ -94,3 +104,75 @@ struct UpdatesSettingsPage: View {
         }
     }
 }
+
+#if os(iOS)
+/// Checks at a touch and says what came of it, at the head of Settings.
+struct UpdateCheckRow: View {
+    @State private var checker = UpdateChecker.shared
+    @State private var shown: AppReleaseUpdate?
+
+    private var newer: AppReleaseUpdate? { checker.comparison == .newer ? checker.latest : nil }
+
+    var body: some View {
+        Button {
+            Haptics.play(.tap)
+            if let newer { return shown = newer }
+            Task { shown = await checker.check() }
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: newer == nil ? "arrow.triangle.2.circlepath" : "arrow.down.app.fill")
+                    .scaledFont(size: 18, weight: .medium)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 26)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(newer == nil ? "Check for Updates" : "Update Available").foregroundStyle(Color.primary)
+                    Text(checker.summary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                if checker.checking { ProgressView().controlSize(.small) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(checker.checking)
+        .sheet(item: $shown) { UpdateSheet(release: $0) }
+    }
+}
+
+/// Whether an update found in the background is told of, and how loudly.
+private struct UpdateNoticeRows: View {
+    @State private var renewal = AppRenewal.shared
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Toggle("Notify Me About Updates", isOn: Binding(
+            get: { renewal.updateNoticesOn },
+            set: { on in Task { await renewal.setUpdateNotices(on) } }
+        ))
+        .task { await renewal.refresh() }
+        if renewal.notificationsDenied {
+            settingsButton("Allow Notifications in Settings", UIApplication.openNotificationSettingsURLString)
+        } else if renewal.updateNoticesOn, renewal.notificationsQuiet {
+            Button {
+                Task { await renewal.setUpdateNotices(true) }
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Show Them on the Lock Screen")
+                    Text("For now they arrive silently in Notification Center.").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+        if renewal.updateNoticesOn, UIApplication.shared.backgroundRefreshStatus != .available {
+            settingsButton("Turn On Background App Refresh", UIApplication.openSettingsURLString)
+        }
+    }
+
+    private func settingsButton(_ title: LocalizedStringKey, _ address: String) -> some View {
+        Button(title) { if let url = URL(string: address) { openURL(url) } }
+    }
+}
+#endif

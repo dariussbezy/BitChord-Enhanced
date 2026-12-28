@@ -117,6 +117,9 @@ extension PlaybackController {
                 refreshArtwork(entry, source: info.source)
                 fetchCanvas(for: entry)
                 bestPartItemDidChange()
+                #if os(iOS)
+                AppRenewal.shared.songBegan()
+                #endif
             }
             nerd = dolbyRenderer?.nerd ?? engine.nerdStats()
             racingLossless = QualityUpgrade.isRacing(entry.id)

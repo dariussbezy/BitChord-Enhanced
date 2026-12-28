@@ -491,6 +491,9 @@ struct SettingsView: View {
                                     .listRowBackground(section == .customize ? EnhancedBackdrop() : nil)
                             }
                         }
+                        #if os(iOS)
+                        if sections.contains(.customize) { Section { UpdateCheckRow() } }
+                        #endif
                     }
                 }
                 #if os(iOS)
