@@ -525,12 +525,16 @@ extension PlaybackController {
                     outgoingDuration > 0 ? outgoingDuration / 3 : 8.0,
                     incomingDuration > 0 ? incomingDuration / 3 : 8.0
                 )
-                // Queue a real overlap as soon as the source is resolved. Beat
-                // and vocal analysis can take seconds and must not be on the
-                // critical path to hearing the next record under this one.
+                // Queue a crossing as soon as the source is resolved. Beat and
+                // vocal analysis can take seconds and must not be on the
+                // critical path to hearing the next record after this one. It is
+                // a short one: nobody has listened yet for who sings where, and
+                // eight seconds of this put two voices together whenever the
+                // analysis came too late.
+                let unheardFade = min(1.0, safetyFade)
                 let initialSafetyPlan: TransitionPlanRec? = automix ? TransitionPlanRec(
                     style: .equalPower, bassSwap: false, bassSwapFraction: 0.7,
-                    filterSweep: 0, vocalOverlap: 0, fadeSeconds: safetyFade,
+                    filterSweep: 0, vocalOverlap: 0, fadeSeconds: unheardFade,
                     outgoingHoldSeconds: 0,
                     transitionEndSeconds: 0, cueSeconds: 0, playbackRate: 1,
                     bedFraction: 0, bedGainDb: 0, dipDepth: 0, dipWidth: 0,

@@ -80,12 +80,17 @@ impl Analysis {
         self.voice_from_lyric || self.voice_windows.iter().any(|&(a, b)| a <= t && t <= b)
     }
 
-    /// The first piece of a stretch that no voice was listened for in, no longer
-    /// than one listen covers.
+    /// [`Self::unlistened`], for what the record's own lyric answers as well.
     pub(super) fn not_listened_to(&self, from: f64, until: f64) -> Option<(f64, f64)> {
+        if self.voice_from_lyric { None } else { self.unlistened(from, until) }
+    }
+
+    /// The first piece of a stretch that no voice was listened for in, no longer
+    /// than one listen covers. A lyric is no substitute: it may be a little out,
+    /// and has not everything that is sung.
+    pub(super) fn unlistened(&self, from: f64, until: f64) -> Option<(f64, f64)> {
         let end = if self.content_end > 0.0 { self.content_end } else { self.duration };
         let (mut at, until) = (from.max(0.0), until.min(end));
-        if self.voice_from_lyric { return None }
         while let Some(&(_, b)) = self.voice_windows.iter().find(|&&(a, b)| a <= at + 0.5 && b > at + 0.5) { at = b }
         let next = self.voice_windows.iter().map(|w| w.0).filter(|a| *a > at).fold(until, f64::min);
         (next - at > 1.0).then(|| (at, next.min(at + vocal::MAX_WINDOW_SECONDS - 0.5)))

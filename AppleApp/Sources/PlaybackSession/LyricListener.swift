@@ -67,6 +67,9 @@ actor LyricListener {
     /// its answers have been held against the processor's.
     private var engine: (model: MLModel, checked: Bool)?
     private var engineTask: Task<Void, Never>?
+    /// How often the app had been opened when the engine was last known good.
+    private var engineOpenings = 0
+    private var checkTask: Task<Void, Never>?
     /// Found right since the app began.
     private var trusted = false
     private var releaseTask: Task<Void, Never>?
@@ -102,6 +105,7 @@ actor LyricListener {
         guard seconds > 0 else { return }
         // On a hot phone only for a listener who is looking.
         if Self.hot, await !Self.playerShown() { return }
+        await doubtEngine()
         guard load() != nil else { return }
         scheduleRelease()
         let ear = Ear.quick
@@ -160,7 +164,7 @@ actor LyricListener {
         silent: @Sendable (Range<Int>) -> Bool = { _ in false },
         decode: @escaping LyricsAudioAligner.Decode,
         playhead: LyricsAudioAligner.Playhead? = nil,
-        soFar: @Sendable (Hearing, _ seconds: Range<Int>) async -> Void = { _, _ in }
+        soFar: @Sendable (Hearing, _ seconds: Range<Int>) async -> Bool = { _, _ in true }
     ) async -> Hearing? {
         let seconds = Int(durationSeconds.rounded(.up))
         let step = ear.step
@@ -173,8 +177,21 @@ actor LyricListener {
         if ear == .quick, let opening, opening.song == song, opening.window == first - 1 { first -= 1 }
         var queue = Array(first..<count) + Array(0..<first)
         var parts = [Data?](repeating: nil, count: count)
-        // The seconds of the song that `soFar` was given.
+        // The seconds of the song that `soFar` had words for, and the ones it
+        // could make nothing of by themselves: those do not count, and more of
+        // the song is heard at once. They used to pass for done, and the words
+        // came with the next half minute.
         var given = 0..<0
+        var refused = 0..<0
+        var refusals = 0
+        func give(_ heard: Hearing, _ seconds: Range<Int>) async {
+            if await soFar(heard, seconds) {
+                given = seconds
+            } else {
+                (refused, given) = (seconds, 0..<0)
+                refusals += 1
+            }
+        }
         // Whether the listener has words where they are, or will by the time
         // they are there.
         func served(_ now: Double) -> Bool {
@@ -203,15 +220,15 @@ actor LyricListener {
                 while low > 0, parts[low - 1] != nil { low -= 1 }
                 while high + 1 < count, parts[high + 1] != nil { high += 1 }
                 let known = low * step..<min(seconds, (high + 1) * step)
-                if known != given {
-                    given = known
+                if known != given, known != refused {
                     first = low
                     let heard = parts[low...high].reduce(into: Data()) { $0.append($1 ?? Data()) }
-                    await soFar(Hearing(values: heard, columns: columns.count, frameMs: ear.frameMs), known)
+                    await give(Hearing(values: heard, columns: columns.count, frameMs: ear.frameMs), known)
                     continue
                 }
             }
-            if !whole, playhead != nil, !served(now), Int(now) - here * step >= 6, failures == 0,
+            let opened = await AppInFront.shared.openings
+            if !whole, playhead != nil, !served(now), Int(now) - here * step >= 6, failures == 0, !refused.contains(Int(now)),
                seconds - Int(now) > 8, !silent(max(0, Int(now) - 3)..<min(seconds, Int(now) - 3 + step)), needsAudio(here, columns: columns, song: song, seconds: seconds, ear: ear) {
                 let from = Int(now) - 3
                 let frames = min(step, seconds - from) * ear.framesPerSecond
@@ -219,11 +236,11 @@ actor LyricListener {
                       let part = await listened(audio, columns: columns, frames: frames, ear: ear, soon: true, gently: false)
                 else {
                     if Task.isCancelled { return nil }
-                    failures += 1
+                    // Been away meanwhile: from where the song is by now.
+                    if await AppInFront.shared.openings == opened { failures += 1 }
                     continue
                 }
-                given = from..<min(seconds, from + step)
-                await soFar(Hearing(values: part, columns: columns.count, frameMs: ear.frameMs), given)
+                await give(Hearing(values: part, columns: columns.count, frameMs: ear.frameMs), from..<min(seconds, from + step))
                 continue
             }
             // A warm phone stays one window ahead of the song and no more: the
@@ -261,11 +278,18 @@ actor LyricListener {
             } else {
                 made = await part(
                     window, columns: columns, song: song, durationSeconds: durationSeconds, ear: ear, soon: soon,
-                    // Not in the slow lane with the words about to run out.
-                    gently: playhead == nil || served(now) && left > 12, decode: decode, reading: current
+                    // Not in the slow lane with the words about to run out. A lyric
+                    // that needs the whole song to be placed is in no hurry.
+                    gently: playhead == nil || served(now) && left > 12 || refusals > 2, decode: decode, reading: current
                 )
             }
             guard let part = made else {
+                // Away while it was heard. What the listener has come back to
+                // goes before what they had left.
+                if !Task.isCancelled, await AppInFront.shared.openings != opened {
+                    queue.insert(window, at: 0)
+                    continue
+                }
                 failures += 1
                 guard !Task.isCancelled, failures <= 6 else { return nil }
                 PlaybackDebugLog.shared.record("lyrics: a part of the song was not heard, trying again")
@@ -281,11 +305,10 @@ actor LyricListener {
             // Not less than was given already, nor what ends before the listener.
             if reached > given.upperBound || !served(position), Double(reached) > position,
                given.isEmpty || position + Double(step) > Double(given.upperBound) {
-                given = first * step..<reached
-                await soFar(
+                await give(
                     Hearing(values: parts[first...window].reduce(into: Data()) { $0.append($1 ?? Data()) },
                             columns: columns.count, frameMs: ear.frameMs),
-                    given
+                    first * step..<reached
                 )
             }
         }
@@ -465,7 +488,9 @@ actor LyricListener {
     }
 
     private func listened(_ audio: [Float], columns: [[Int]], frames: Int, ear: Ear, soon: Bool, gently: Bool) async -> Data? {
-        guard await Self.inFront() else { return nil }
+        let opened = await AppInFront.shared.openings
+        // Back from away it is another part of the song that is wanted.
+        guard await Self.inFront(), await AppInFront.shared.openings == opened else { return nil }
         // A second's work for a lyric being read now: it does not queue behind
         // the minute a transition can take to plan.
         let turn = UUID()
@@ -515,6 +540,7 @@ actor LyricListener {
     /// background priority a warm phone put it off for up to half a minute, and
     /// the words ran out in the meantime.
     private func predict(_ audio: [Float], columns: [[Int]], frames: Int, ear: Ear, gently: Bool) async -> Data? {
+        await doubtEngine()
         if let engine, engine.checked {
             defer { scheduleRelease() }
             if let part = autoreleasepool(invoking: {
@@ -530,6 +556,7 @@ actor LyricListener {
             // Its first answer beside the processor's, for the same piece.
             guard let known = autoreleasepool(invoking: { Self.logits(audio, model) }) else { return nil }
             if await AppInFront.shared.now { check(engine.model, on: audio, against: known) }
+            // The words do not wait for that.
             return Self.pick(columns, from: known, frames: frames, ear: ear)
         }
         guard gently else {
@@ -547,8 +574,19 @@ actor LyricListener {
         }
     }
 
+    /// With the app away iOS may take back what it made for the Neural Engine,
+    /// and the first answer after that takes as long as making it did. The
+    /// processor answers until it has been tried again.
+    private func doubtEngine() async {
+        let openings = await AppInFront.shared.openings
+        guard engineOpenings != openings else { return }
+        engineOpenings = openings
+        engine?.checked = false
+    }
+
     /// A model answers from any thread.
     private struct Loaded: @unchecked Sendable { let model: MLModel }
+    private struct Answer: @unchecked Sendable { let values: MLMultiArray }
 
     /// How likely every letter is in every frame.
     private func logits(_ audio: [Float]) -> MLMultiArray? {
@@ -696,13 +734,14 @@ actor LyricListener {
         }
     }
 
-    private func engineCame(_ made: Loaded?, in seconds: Double) {
+    private func engineCame(_ made: Loaded?, in seconds: Double) async {
         guard LyricModelFile.onNeuralEngine else { return }
         engineTask = nil
         guard let made else { return giveUpEngine(String(localized: "iOS could not prepare the model for it.")) }
         ModelWork.loaded(in: seconds)
         PlaybackDebugLog.shared.record(String(format: "lyrics: neural engine ready in %.1f s", seconds))
         engine = (made.model, trusted)
+        engineOpenings = await AppInFront.shared.openings
         LyricModelFile.engineNote = trusted ? String(localized: "In use") : String(localized: "Ready. It is tried out on the next song.")
         if trusted { model = nil }
     }
@@ -711,15 +750,25 @@ actor LyricListener {
     /// precision a model can go wrong there without a word: words then light
     /// nowhere, or anywhere.
     private func check(_ model: MLModel, on audio: [Float], against known: MLMultiArray) {
-        let began = ProcessInfo.processInfo.systemUptime
-        guard let made = autoreleasepool(invoking: { Self.logits(audio, model) }) else {
-            return giveUpEngine(String(localized: "It gave no answer."))
+        guard checkTask == nil else { return }
+        let loaded = Loaded(model: model), answer = Answer(values: known)
+        let opened = engineOpenings
+        checkTask = Task.detached(priority: .utility) { [weak self] in
+            let began = ProcessInfo.processInfo.systemUptime
+            let same = autoreleasepool { Self.logits(audio, loaded.model, gently: true).map { Self.agreement($0, answer.values) } }
+            await self?.checked(loaded, agrees: same, in: ProcessInfo.processInfo.systemUptime - began, opened: opened)
         }
-        let took = ProcessInfo.processInfo.systemUptime - began
-        let same = Self.agreement(made, known)
+    }
+
+    private func checked(_ loaded: Loaded, agrees same: Double?, in took: Double, opened: Int) async {
+        checkTask = nil
+        let model = loaded.model
+        // Away meanwhile, where it answers to nobody: the next song's turn.
+        guard let engine, engine.model === model, await AppInFront.shared.now, engineOpenings == opened else { return }
+        guard let same else { return giveUpEngine(String(localized: "It gave no answer.")) }
         PlaybackDebugLog.shared.record(String(format: "lyrics: neural engine agrees on %.1f%%, in %.1f s", same * 100, took))
         guard same >= 0.95 else { return giveUpEngine(String(localized: "Its answers were wrong on this phone.")) }
-        engine = (model, true)
+        self.engine = (model, true)
         trusted = true
         self.model = nil
         LyricModelFile.engineNote = String(localized: "In use")
@@ -769,6 +818,8 @@ final class AppInFront {
     static let shared = AppInFront()
 
     private(set) var now = true
+    /// How many times it was opened again after having been away.
+    private(set) var openings = 0
     private var waiting: [UUID: CheckedContinuation<Void, Never>] = [:]
 
     private init() {
@@ -788,6 +839,7 @@ final class AppInFront {
     }
 
     private func opened() {
+        if !now { openings += 1 }
         now = true
         let all = waiting.values
         waiting = [:]

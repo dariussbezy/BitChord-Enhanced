@@ -137,6 +137,10 @@ pub struct TransitionPlan {
     /// unity and only its decay is faded through; the incoming entered a
     /// phrase earlier and is rising underneath it.
     pub outgoing_hold_seconds: f64,
+    /// Seconds from the blend start by which the incoming is at full level,
+    /// because its voice begins there. The outgoing's music goes on under it
+    /// for the rest of the blend. 0 = when the blend is over.
+    pub incoming_up_seconds: f64,
     /// F's loop bridge: where on the outgoing's timeline the measured unit
     /// starts, how long it is (the measured downbeat span), and how many times
     /// it is replayed. 0 = no bridge.
@@ -232,6 +236,16 @@ impl TransitionPlan {
         self.loopmix_total_bars > 0 && self.loopmix_out_loop_end > self.loopmix_out_loop_start
     }
 
+    /// How much of the blend the outgoing record plays over again. Its own
+    /// clock stands still for as long, so the blend ends that much later than
+    /// the record gets to.
+    pub fn repeated_seconds(&self) -> f64 {
+        if self.is_loopmix() {
+            return (self.transition_end_seconds - self.loopmix_out_loop_end).max(0.0);
+        }
+        (self.bridge_seconds * f64::from(self.bridge_repeats)).max(0.0)
+    }
+
     /// Reconstruct the LoopMix beat clock from the plan fields, or `None`
     /// when this is not a LoopMix plan.
     pub fn loopmix_clock(&self) -> Option<LoopMixClock> {
@@ -280,6 +294,7 @@ impl Default for TransitionPlan {
             vocal_overlap: 0.0,
             fade_seconds: 0.0,
             outgoing_hold_seconds: 0.0,
+            incoming_up_seconds: 0.0,
             bridge_start_seconds: 0.0,
             bridge_seconds: 0.0,
             bridge_repeats: 0,

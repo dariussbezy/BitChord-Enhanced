@@ -192,6 +192,7 @@ pub(super) fn plan_wsola_transition(
         vocal_overlap,
         fade_seconds,
         outgoing_hold_seconds: 0.0,
+        incoming_up_seconds: 0.0,
         bridge_start_seconds: 0.0,
         bridge_seconds: 0.0,
         bridge_repeats: 0,

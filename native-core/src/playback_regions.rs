@@ -253,6 +253,26 @@ pub fn constrain(
     let out = out.normalized(out_duration);
     let incoming = incoming.normalized(in_duration);
     let end = out.effective_end(out_duration);
+    if plan.loopmix_total_bars > 0 {
+        // Its two loops are as they are or not at all, and neither goes on past
+        // what the outgoing has: it goes round.
+        let (first, last) = (plan.loopmix_out_loop_start, plan.loopmix_out_loop_end);
+        let into = plan.cue_seconds;
+        let whole = (end <= 0.0 || last <= end + 0.05)
+            && out.excluded.iter().all(|s| s.start_seconds >= last || s.end_seconds <= first)
+            && (incoming.next_allowed(into) - into).abs() <= 0.05
+            && incoming.excluded.iter().all(|s| s.start_seconds >= into + plan.fade_seconds || s.end_seconds <= into);
+        if whole { return plan }
+        plan.loopmix_total_bars = 0;
+        plan.style = crate::TransitionStyleRec::EqualPower;
+        plan.bass_swap = false;
+        plan.transition_end_seconds = last;
+        plan.fade_seconds = plan.fade_seconds.min(last - first);
+    }
+    // What a bridge plays again does not take the record any further.
+    let again = (plan.bridge_seconds * f64::from(plan.bridge_repeats)).max(0.0);
+    let end = if end > 0.0 { end + again } else { end };
+    let planned_start = plan.transition_end_seconds - plan.fade_seconds;
     let mut anchor = if plan.transition_end_seconds > 0.0 {
         if end > 0.0 {
             plan.transition_end_seconds.min(end)
@@ -272,6 +292,18 @@ pub fn constrain(
         1.0
     };
     let cue = incoming.next_allowed(plan.cue_seconds);
+    // The two records keep their places against each other: a blend whose end
+    // has to come earlier is shorter, and does not begin earlier, and one that
+    // enters the incoming later begins as much later. Moved against each other,
+    // the beats part and the voices meet.
+    let kept = anchor - planned_start - (cue - plan.cue_seconds).max(0.0) / plan.playback_rate.max(0.5);
+    let in_place = plan.transition_end_seconds > 0.0 && plan.fade_seconds > 0.0 && kept >= 0.5;
+    if in_place {
+        fade = fade.min(kept);
+    } else if plan.transition_end_seconds > 0.0 && (anchor_moved || cue - plan.cue_seconds > 0.05) {
+        // Nothing is left of what was planned. Short, and past any words.
+        fade = fade.min(1.0);
+    }
     for segment in out.excluded.iter().rev() {
         if segment.start_seconds < anchor && segment.end_seconds > anchor - fade {
             if anchor - segment.end_seconds >= 0.05 {
@@ -295,7 +327,12 @@ pub fn constrain(
     if gapless {
         fade = 0.001;
     }
-    if (fade - plan.fade_seconds).abs() > 0.05 || (cue - plan.cue_seconds).abs() > 0.05 {
+    if in_place && fade >= 0.5 && anchor - fade >= planned_start - 0.05 {
+        // The same blend with its beginning or its end taken off.
+        let share = |at: f64| (at * plan.fade_seconds - (anchor - fade - planned_start)) / fade;
+        plan.bass_swap_fraction = share(plan.bass_swap_fraction).clamp(0.05, 0.85);
+        if plan.bed_fraction > 0.0 { plan.bed_fraction = share(plan.bed_fraction).clamp(0.05, 0.8) }
+    } else if (fade - plan.fade_seconds).abs() > 0.05 || (cue - plan.cue_seconds).abs() > 0.05 {
         plan.style = crate::TransitionStyleRec::EqualPower;
         plan.bass_swap = false;
         plan.filter_sweep = 0.0;
@@ -336,12 +373,21 @@ pub fn constrain(
     // by the same amount — the chord itself has not moved. A moved anchor
     // abandons the hold instead: the chord it protected is no longer the end.
     if plan.outgoing_hold_seconds > 0.0 {
+        let held = plan.outgoing_hold_seconds;
         let moved = ((plan.fade_seconds - reverted_bridge) - fade).max(0.0);
         plan.outgoing_hold_seconds =
             (plan.outgoing_hold_seconds - moved).clamp(0.0, (fade - 0.05).max(0.0));
-        if anchor_moved {
+        if anchor_moved && in_place {
+            // The same words, with a little less after them.
+            plan.outgoing_hold_seconds = (held - (anchor - fade - planned_start).max(0.0)).clamp(0.0, (fade - 0.5).max(0.0));
+        } else if anchor_moved {
             plan.outgoing_hold_seconds = 0.0;
         }
+    }
+    if plan.incoming_up_seconds > 0.0 {
+        plan.incoming_up_seconds = if in_place {
+            (plan.incoming_up_seconds - (anchor - fade - planned_start).max(0.0)).max(0.1)
+        } else { 0.0 };
     }
     plan.cue_seconds = cue;
     plan.transition_end_seconds = anchor;
@@ -615,6 +661,33 @@ mod tests {
         assert_eq!(safe.cue_seconds, 6.0);
         assert_eq!(safe.transition_end_seconds, 110.0);
         assert_eq!(safe.fade_seconds, 2.0);
+    }
+    #[test]
+    fn a_guard_does_not_move_the_two_records_against_each_other() {
+        let plan: crate::TransitionPlanRec = crate::mixer::TransitionPlan {
+            style: crate::mixer::TransitionStyle::DjBlend, playback_rate: 0.99, bass_swap: true, bass_swap_fraction: 0.5,
+            fade_seconds: 8.0, transition_end_seconds: 200.0, cue_seconds: 0.0, outgoing_hold_seconds: 5.0,
+            ..Default::default()
+        }.into();
+        // A little silence at the end of one and at the start of the other.
+        let out = PlaybackRegions { audible_end_seconds: Some(199.0), ..Default::default() };
+        let inc = PlaybackRegions { audible_start_seconds: 0.5, ..Default::default() };
+        let safe = constrain(plan, out, inc, 201.0, 180.0);
+        let start = safe.transition_end_seconds - safe.fade_seconds;
+        assert_eq!(safe.transition_end_seconds, 199.0);
+        assert!(((start - 192.0) * 0.99 - (safe.cue_seconds - 0.0)).abs() < 0.01, "{safe:?}");
+        assert!(matches!(safe.style, crate::TransitionStyleRec::DjBlend) && safe.playback_rate == 0.99, "{safe:?}");
+        // The words end, and the bass is handed over, when they did.
+        assert!((start + safe.outgoing_hold_seconds - 197.0).abs() < 0.01, "{safe:?}");
+        assert!((start + safe.bass_swap_fraction * safe.fade_seconds - 196.0).abs() < 0.01, "{safe:?}");
+        // What a bridge plays again takes the record no further.
+        let bridged: crate::TransitionPlanRec = crate::mixer::TransitionPlan {
+            fade_seconds: 12.0, transition_end_seconds: 204.0, bridge_start_seconds: 194.0, bridge_seconds: 4.0,
+            bridge_repeats: 1, ..Default::default()
+        }.into();
+        let out = PlaybackRegions { audible_end_seconds: Some(200.0), ..Default::default() };
+        let safe = constrain(bridged, out, Default::default(), 201.0, 180.0);
+        assert_eq!((safe.transition_end_seconds, safe.fade_seconds, safe.bridge_repeats), (204.0, 12.0, 1));
     }
     #[test]
     fn a_guard_moves_or_clears_the_cold_ending_hold() {

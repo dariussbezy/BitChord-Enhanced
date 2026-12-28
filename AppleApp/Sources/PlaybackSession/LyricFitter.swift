@@ -84,13 +84,18 @@ enum LyricFitter {
             whole: soon && !letters.saysWhen, soon: soon, ear: closely ? .close : .quick,
             silent: { seconds in silent(seconds, starts: starts) }, decode: decode,
             playhead: playhead, soFar: { hearing, seconds in
-                guard soon, let (some, fit) = await trusted(letters, in: hearing, of: seconds), !Task.isCancelled else { return }
+                guard soon else { return true }
+                guard let (some, fit) = await trusted(letters, in: hearing, of: seconds), !Task.isCancelled else {
+                    PlaybackDebugLog.shared.record("lyrics: \(seconds.lowerBound)-\(seconds.upperBound) s do not say enough by themselves")
+                    return false
+                }
                 let outcome = timed(input.value, letters: some, by: fit, within: seconds, closely: closely)
                 PlaybackDebugLog.shared.record(String(
                     format: "lyrics: words for %d-%d s ready in %.1f s",
                     seconds.lowerBound, seconds.upperBound, Date().timeIntervalSince(began)
                 ))
                 await early(outcome.lines)
+                return true
             }
         ), !Task.isCancelled else { return nil }
         var fit = await place(letters, in: hearing, from: 0)

@@ -1376,3 +1376,50 @@ fn a_song_loaded_half_way_is_there_at_once() {
     let at = state.position_ms.load(std::sync::atomic::Ordering::Relaxed);
     assert!((4_900..=5_100).contains(&at), "at {at} ms");
 }
+
+/// A blend is as long as it was planned: a short one is short because both
+/// songs sing to their edges. And one that plays a part of the outgoing again
+/// begins where it was planned to, not that much earlier.
+#[test]
+fn a_blend_is_played_as_it_was_planned() {
+    let dir = std::env::temp_dir().join("bitchord-as-planned");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (a, b) = (dir.join("a.wav"), dir.join("b.wav"));
+    test_wav(&a, 30.0, 220.0);
+    test_wav(&b, 30.0, 330.0);
+    let state = armed_test_state(&a, &b, Phase::Idle);
+    for (asked, played) in [(0.5, 0.5), (0.8, 0.8), (2.0, 2.0), (3.9, 3.9), (12.0, 12.0), (0.01, 0.5), (0.0, 0.0)] {
+        let plan = TransitionPlan { fade_seconds: asked, transition_end_seconds: 29.0, ..Default::default() };
+        assert_eq!(state.plan_seconds(&plan), played);
+    }
+    let bridged = TransitionPlan {
+        fade_seconds: 12.0, transition_end_seconds: 34.0, bridge_start_seconds: 23.0, bridge_seconds: 4.0, bridge_repeats: 1,
+        ..Default::default()
+    };
+    let end = state.outgoing_end_s(&bridged, state.current.as_ref().unwrap());
+    assert!((end - 34.0).abs() < 0.05, "{end}");
+    let past = TransitionPlan { transition_end_seconds: 34.0, ..Default::default() };
+    assert!(state.outgoing_end_s(&past, state.current.as_ref().unwrap()) <= 30.05);
+}
+
+/// The outgoing's last words are as loud and as clear as they ever were, with
+/// the next song's music under them.
+#[test]
+fn the_last_words_are_not_faded() {
+    for style in [TransitionStyle::DjBlend, TransitionStyle::DjFilter, TransitionStyle::EqualPower] {
+        let plan = TransitionPlan {
+            style, bass_swap: true, bass_swap_fraction: 0.7, filter_sweep: 1.0, fade_seconds: 10.0,
+            outgoing_hold_seconds: 6.0, bed_gain_db: -8.0, ..Default::default()
+        };
+        let (mut out, mut inc) = (TransitionFilter::new(2, 48_000), TransitionFilter::new(2, 48_000));
+        for step in 0..=60 {
+            let p = step as f64 / 100.0;
+            let (rise, fall) = crate::mixer::blend_gains(&plan, p, 10.0);
+            assert!(fall > 0.999 && rise < 0.41, "{style:?} at {p}: {rise} {fall}");
+            ride_filters(p, &plan, &mut out, &mut inc);
+            assert_eq!(out.targets().0, TransitionFilter::open_hz(), "{style:?} dulls them at {p}");
+        }
+        let (rise, fall) = crate::mixer::blend_gains(&plan, 1.0, 10.0);
+        assert!(rise > 0.999 && fall < 0.001);
+    }
+}

@@ -31,6 +31,7 @@ mod voice;
 mod tests;
 
 pub(crate) use curves::MAX_DUCK_DEPTH;
+pub use mixview::blend_gains;
 pub use deck::{
     loudness_gain, DeckLoudness, MAX_LOUDNESS_GAIN_DB, MAX_LOUDNESS_GAIN_DB_DYNAMIC,
     MAX_TRANSITION_BOOST_DB, MAX_TRANSITION_MATCH_DB, MIN_LOUDNESS_GAIN_DB,

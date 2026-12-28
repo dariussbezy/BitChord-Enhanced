@@ -342,6 +342,7 @@ final class EnergyMeter {
             + (ModelWork.lyricRuns.isEmpty ? "-" : ModelWork.lyricRuns.joined(separator: ", ")))
         out.append(contentsOf: Self.systemCount)
         out.append(contentsOf: PlaybackFailures.report)
+        out.append(contentsOf: MixNotes.report)
         out.append("")
         out.append(contentsOf: WorkRecorder.shared.report)
         out.append("")

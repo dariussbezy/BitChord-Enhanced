@@ -213,7 +213,10 @@ extension PlaybackController {
                 song: entry.id,
                 durationSeconds: trackDuration,
                 decode: decode,
-                playhead: { [weak self] in self?.position ?? 0 },
+                // Not `position`: with the app away that is brought up to date
+                // now and then only, and the words were looked for where the
+                // song had been.
+                playhead: { [weak self] in self?.playbackPosition ?? 0 },
                 closely: closely,
                 allowPermissionRequest: allowPermissionRequest,
                 onState: { [weak self] state in

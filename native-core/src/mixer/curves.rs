@@ -132,12 +132,48 @@ pub(super) const COLD_END_UNDERLAY_DB: f64 = -12.0;
 /// carries the incoming up. The summed power stays within about 0.5 dB of unity
 /// across the hold and the crossing.
 pub(super) fn cold_end_gains(progress: f64, hold: f64) -> (f32, f32) {
+    held_gains(progress, hold, COLD_END_UNDERLAY_DB)
+}
+
+/// [`cold_end_gains`] for a plan: one that holds the outgoing for its last words
+/// says how loud the next record's music is under them.
+pub(super) fn hold_gains(progress: f64, hold: f64, plan: &TransitionPlan) -> (f32, f32) {
+    let up = if plan.fade_seconds > 0.0 { plan.incoming_up_seconds / plan.fade_seconds } else { 0.0 };
+    if up > hold && up < 0.95 {
+        return voice_gains(progress, hold, up, plan.bed_gain_db);
+    }
+    held_gains(progress, hold, if plan.bed_gain_db < 0.0 { plan.bed_gain_db } else { COLD_END_UNDERLAY_DB })
+}
+
+/// How loud the outgoing's music still is as the incoming's voice begins.
+pub(super) const UNDER_VOICE_DB: f64 = -5.0;
+
+/// A blend with a voice on either side of it: the outgoing whole until its last
+/// word at `hold`, the incoming whole from its first at `up`, and the music of
+/// each under the other's words.
+fn voice_gains(progress: f64, hold: f64, up: f64, underlay_db: f64) -> (f32, f32) {
+    let p = progress.clamp(0.0, 1.0);
+    let quarter = core::f64::consts::FRAC_PI_2;
+    let under = if hold > 0.0 { db_to_gain(underlay_db.min(0.0)) } else { 0.0 };
+    let left = db_to_gain(UNDER_VOICE_DB);
+    let (rise, fall) = if p <= hold {
+        (under * smoothstep(p / hold.max(1e-6)), 1.0)
+    } else if p <= up {
+        let x = (p - hold) / (up - hold);
+        (under + (1.0 - under) * (x * quarter).sin(), (x * left.acos()).cos())
+    } else {
+        (1.0, left * (((p - up) / (1.0 - up)) * quarter).cos())
+    };
+    (rise as f32, fall as f32)
+}
+
+fn held_gains(progress: f64, hold: f64, underlay_db: f64) -> (f32, f32) {
     let p = progress.clamp(0.0, 1.0);
     let h = hold.clamp(0.0, 0.95);
     if h <= 0.0 {
         return fade_gains(p, false);
     }
-    let underlay = db_to_gain(COLD_END_UNDERLAY_DB);
+    let underlay = db_to_gain(underlay_db);
     if p <= h {
         // The chord is still ahead: the outgoing is at unity and the next
         // record is only establishing itself underneath it.
@@ -371,6 +407,28 @@ pub(super) fn ride_bass_swap(
 }
 
 pub(super) fn ride_filters(
+    progress: f64,
+    plan: &TransitionPlan,
+    out: &mut TransitionFilter,
+    inc: &mut TransitionFilter,
+) {
+    let hold = hold_fraction(plan, plan.fade_seconds);
+    if hold > 0.0 && plan.bed_fraction <= 0.0 && !plan.style.is_effect() {
+        // The outgoing is held whole for its last chord or its last words, and
+        // a filter is let at it only once they are over.
+        ride_style(progress, plan, out, inc);
+        let ((_, bass), (top, low)) = (out.targets(), inc.targets());
+        let after = ((progress - hold) / (1.0 - hold)).clamp(0.0, 1.0);
+        ride_style(after, plan, out, inc);
+        let dulled = if after > 0.0 { out.targets().0 } else { TransitionFilter::open_hz() };
+        out.set_cutoffs(dulled, bass);
+        inc.set_cutoffs(top, low);
+        return;
+    }
+    ride_style(progress, plan, out, inc);
+}
+
+fn ride_style(
     progress: f64,
     plan: &TransitionPlan,
     out: &mut TransitionFilter,

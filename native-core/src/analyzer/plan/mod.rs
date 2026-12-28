@@ -11,6 +11,7 @@ mod mix_out;
 mod seam;
 mod technique;
 mod vocal_overlap;
+mod voices;
 mod wsola;
 
 #[cfg(test)]
@@ -248,7 +249,8 @@ pub fn plan_pair_with_phrase_bars(
     // is still anchored on the outgoing content end, so it does not wait out
     // the trailing silence and then cut.
     if blocked_text(outgoing_text) || blocked_text(incoming_text) {
-        return plain_fallback(fade, &out);
+        return one_voice(&out, outgoing_path, incoming_path, plain_fallback(fade, &out), skip_vocals,
+                         hinted_duration(incoming_duration_hint, incoming_path), &decode);
     }
 
     // Upstream gapless path (TransitionPlanner.kt:893-905): an album played
@@ -264,7 +266,7 @@ pub fn plan_pair_with_phrase_bars(
         };
         let has_interior_mix_out = anchor > 0.0 && anchor < end - 1.0;
         if !has_interior_mix_out {
-            return TransitionPlan {
+            let plan = TransitionPlan {
                 style: TransitionStyle::Gapless,
                 bass_swap: false,
                 bass_swap_fraction: DEFAULT_BASS_SWAP_FRACTION,
@@ -272,6 +274,7 @@ pub fn plan_pair_with_phrase_bars(
                 vocal_overlap: 0.0,
                 fade_seconds: GAPLESS_FADE_SECONDS,
                 outgoing_hold_seconds: 0.0,
+                incoming_up_seconds: 0.0,
                 bridge_start_seconds: 0.0,
                 bridge_seconds: 0.0,
                 bridge_repeats: 0,
@@ -301,6 +304,8 @@ pub fn plan_pair_with_phrase_bars(
                 beat_seconds: 0.0,
                 reason: String::new(),
             };
+            return one_voice(&out, outgoing_path, incoming_path, plan, skip_vocals,
+                             hinted_duration(incoming_duration_hint, incoming_path), &decode);
         }
     }
 
@@ -375,22 +380,63 @@ pub fn plan_pair_with_phrase_bars(
             plan = finished(&leaving, &inc, shaped(&leaving, &inc));
         }
     }
-    // And no voice comes in over another, whatever was planned above.
-    if !album_sequential && !comparing() {
-        if !skip_vocals {
-            let (start, end) = (plan.transition_end_seconds - plan.fade_seconds, plan.transition_end_seconds);
-            let cue = plan.cue_seconds;
-            out = listen_for_voices(&out, outgoing_path, (start, end), &decode);
-            inc = listen_for_voices(&inc, incoming_path, (cue, cue + plan.fade_seconds * plan.playback_rate), &decode);
-        }
-        if !seam::allowed(&out, &inc, &plan) {
+    // And no voice comes in before the other is done, whatever was planned
+    // above. Every new join brings stretches nobody has listened to yet.
+    if !comparing() {
+        for _ in 0..MAX_VOICE_CHECKS {
+            (out, inc) = listened_to(out, outgoing_path, inc, incoming_path, &plan, &decode);
+            if seam::allowed(&out, &inc, &plan) { break }
             plan = kept_apart(&out, &inc, &plan, heard_until(), &finished);
         }
+        voices::lead(&out, &inc, &mut plan, heard_until());
     }
     // An album is mastered to run on as it is.
     if !album_sequential { plan.ride_db = edges::level_ride(&out, &inc, &plan) }
     record_transition_edges(&out, &inc, &plan);
     log_plan(&out, &inc, &plan, tier_label);
+    plan
+}
+
+/// Both records listened to for voices all through the plan's blend.
+fn listened_to(
+    mut out: std::sync::Arc<Analysis>, outgoing_path: &str, mut inc: std::sync::Arc<Analysis>, incoming_path: &str,
+    plan: &TransitionPlan, decode: &impl Fn(&str, f64, f64, bool) -> Option<(Vec<f32>, u32, f64)>,
+) -> (std::sync::Arc<Analysis>, std::sync::Arc<Analysis>) {
+    let (start, end) = seam::blend_of(&out, plan);
+    let long = (end - start) * plan.playback_rate.max(0.5);
+    out = listen_all_through(out, outgoing_path, (start, end), decode);
+    inc = listen_all_through(inc, incoming_path, (plan.cue_seconds, plan.cue_seconds + long), decode);
+    (out, inc)
+}
+
+/// The analysis with the ear's answer for all of `window` in it.
+fn listen_all_through(
+    mut analysis: std::sync::Arc<Analysis>, path: &str, window: (f64, f64),
+    decode: &impl Fn(&str, f64, f64, bool) -> Option<(Vec<f32>, u32, f64)>,
+) -> std::sync::Arc<Analysis> {
+    for _ in 0..3 {
+        let Some(gap) = analysis.unlistened(window.0, window.1) else { break };
+        let known = analysis.voice_windows.len();
+        analysis = listen_for_voices(&analysis, path, gap, decode);
+        if analysis.voice_windows.len() == known { break }
+    }
+    analysis
+}
+
+/// A join that is no mix, an album's or a podcast's, kept as short as the two
+/// voices ask for.
+fn one_voice(
+    out: &std::sync::Arc<Analysis>, outgoing_path: &str, incoming_path: &str, mut plan: TransitionPlan, skip_vocals: bool,
+    incoming_duration: f64, decode: &impl Fn(&str, f64, f64, bool) -> Option<(Vec<f32>, u32, f64)>,
+) -> TransitionPlan {
+    if comparing() { return plan }
+    let inc = analyze_cached(incoming_path, skip_vocals, decode, incoming_duration);
+    let (out, inc) = (with_lyric(outgoing_path, out.clone()), with_lyric(incoming_path, inc));
+    let (out, inc) = listened_to(out, outgoing_path, inc, incoming_path, &plan, decode);
+    while plan.fade_seconds > voices::SHORTEST_CROSSING_SECONDS && voices::crossed(&out, &inc, &plan) > voices::MAX_CROSSED_SECONDS {
+        plan.fade_seconds = (plan.fade_seconds - 0.25).max(voices::SHORTEST_CROSSING_SECONDS);
+    }
+    voices::lead(&out, &inc, &mut plan, 0.0);
     plan
 }
 
@@ -484,7 +530,7 @@ fn listen_for_voices(
     window: (f64, f64),
     decode: &impl Fn(&str, f64, f64, bool) -> Option<(Vec<f32>, u32, f64)>,
 ) -> std::sync::Arc<Analysis> {
-    if analysis.hears_voices(window) {
+    if analysis.unlistened(window.0, window.1).is_none() {
         return analysis.clone();
     }
     let length = vocal::MAX_WINDOW_SECONDS;
@@ -612,6 +658,7 @@ fn plain_fallback(fade: f64, outgoing: &Analysis) -> TransitionPlan {
         vocal_overlap: 0.0,
         fade_seconds: fade,
         outgoing_hold_seconds: 0.0,
+        incoming_up_seconds: 0.0,
         bridge_start_seconds: 0.0,
         bridge_seconds: 0.0,
         bridge_repeats: 0,
@@ -643,17 +690,12 @@ fn plain_fallback(fade: f64, outgoing: &Analysis) -> TransitionPlan {
     }
 }
 
-/// Upstream `BLOCKED_TEXT` regex — `\b(podcast|episode|audiobook|live|concert|performance)\b`
-/// case-insensitive — checked with word boundaries, no regex dependency.
+/// Upstream `BLOCKED_TEXT` regex, `\b(podcast|episode|audiobook)\b`
+/// case-insensitive, checked with word boundaries, no regex dependency.
+/// Upstream blocks live, concert and performance too. That took the mix from
+/// every song with one of these words in its name, or its album's.
 fn blocked_text(text: &str) -> bool {
-    const BLOCKED: [&str; 6] = [
-        "podcast",
-        "episode",
-        "audiobook",
-        "live",
-        "concert",
-        "performance",
-    ];
+    const BLOCKED: [&str; 3] = ["podcast", "episode", "audiobook"];
     let lower = text.to_lowercase();
     let bytes = lower.as_bytes();
     for word in BLOCKED {

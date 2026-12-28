@@ -2,7 +2,7 @@
 //! and finish or upgrade it.
 
 use super::curves::{
-    automix_gains, cold_end_gains, effect_intro_db, effect_intro_gains, effect_landing,
+    automix_gains, hold_gains, effect_intro_db, effect_intro_gains, effect_landing,
     fade_gains, hold_fraction, ride_effect_intro, ride_filters,
 };
 use super::state::{MixerState, Phase, TransitionState};
@@ -21,6 +21,9 @@ use std::time::{Duration, Instant};
 
 /// The furthest a start is moved when the plan carries no beat to count in.
 const MAX_START_CORRECTION_S: f64 = 0.1;
+
+/// The shortest blend that is still one song giving way to the next.
+pub(super) const SHORTEST_BLEND_SECONDS: f64 = 0.5;
 
 /// How far off the plan a blend was about to start, and what was done.
 struct StartAlignment {
@@ -47,12 +50,7 @@ impl MixerState {
             return;
         }
         let cue = request.start_seconds.max(0.0);
-        let track = self
-            .current
-            .as_ref()
-            .and_then(|voice| voice.known_duration)
-            .unwrap_or(0.0);
-        let fade_s = self.plan_seconds(&request.plan, track);
+        let fade_s = self.plan_seconds(&request.plan);
         let rate = if request.plan.playback_rate > 0.05 {
             request.plan.playback_rate
         } else {
@@ -163,12 +161,7 @@ impl MixerState {
                 voice.normalization_mode = self.loudness_mode;
                 voice.dynamic = self.sound_mode == SoundMode::Dynamic;
                 voice.arm_transition_match(self.current.as_ref(), self.loudness_enabled, self.transition.as_ref().map_or(0.0, |t| t.plan.ride_db));
-                let track = self
-                    .current
-                    .as_ref()
-                    .and_then(|current| current.known_duration)
-                    .unwrap_or(0.0);
-                let fade_s = self.plan_seconds(&request.plan, track);
+                let fade_s = self.plan_seconds(&request.plan);
                 let rate = if request.plan.playback_rate > 0.05 {
                     request.plan.playback_rate
                 } else {
@@ -231,7 +224,7 @@ impl MixerState {
             .unwrap_or_default();
         let window_s = self.effective_fade_seconds(current.known_duration.unwrap_or(0.0));
         let fade_s = if plan.fade_seconds > 0.0 {
-            self.plan_seconds(&plan, current.known_duration.unwrap_or(0.0))
+            self.plan_seconds(&plan)
         } else {
             window_s
         };
@@ -322,16 +315,14 @@ impl MixerState {
         window
     }
 
-    /// A planned fade, kept off a half-second floor.
+    /// A planned fade, kept off the length of a click and otherwise as it is.
     ///
-    /// Analysis of a partial file, or a grid snap onto the mix-out, can hand
-    /// the mixer a fade of a few hundred milliseconds. On a track with room
-    /// for four seconds, that figure is a cut and the floor replaces it. A
-    /// plan that already asked for a real blend is left alone, including one
-    /// that spends most of a short record — the planner chose that length.
+    /// It used to be drawn out to four seconds, as if a short one could only be
+    /// a mistake. The planner asks for short ones where both records sing to
+    /// their edges, and drawing them out put the two voices together again.
     /// The window a plan needs: a technique's own length, in beats, or the
     /// floored blend length for a crossfade.
-    pub(super) fn plan_seconds(&self, plan: &TransitionPlan, track_seconds: f64) -> f64 {
+    pub(super) fn plan_seconds(&self, plan: &TransitionPlan) -> f64 {
         if plan.style.is_effect() {
             // The effect rides a real crossfade: its length is the planner's
             // blend, and the technique only fills the last sub-window.
@@ -339,12 +330,12 @@ impl MixerState {
                 return plan.fade_seconds;
             }
             return fx::window_seconds(plan.style, plan.beat_seconds)
-                .unwrap_or_else(|| self.blend_seconds(plan.fade_seconds, track_seconds));
+                .unwrap_or_else(|| self.blend_seconds(plan.fade_seconds));
         }
-        self.blend_seconds(plan.fade_seconds, track_seconds)
+        self.blend_seconds(plan.fade_seconds)
     }
 
-    pub(super) fn blend_seconds(&self, plan_fade: f64, track_seconds: f64) -> f64 {
+    pub(super) fn blend_seconds(&self, plan_fade: f64) -> f64 {
         let planned = plan_fade.max(0.0);
         // A region-limited handoff must never be expanded across a skipped interval.
         let active = self.current.iter().chain(self.incoming.iter()).any(|v| {
@@ -364,13 +355,7 @@ impl MixerState {
         {
             return planned;
         }
-        if planned == 0.0 || planned >= 4.0 {
-            return planned;
-        }
-        if track_seconds > 0.0 && track_seconds < 12.0 {
-            return planned;
-        }
-        4.0
+        if planned == 0.0 { planned } else { planned.max(SHORTEST_BLEND_SECONDS) }
     }
 
     /// Starts the fade the moment the audible tail has shrunk to it — or, for
@@ -814,8 +799,8 @@ impl MixerState {
             fade_gains(p, true)
         } else if dj {
             automix_gains(p, &plan.as_ref().unwrap().0, hold)
-        } else if hold > 0.0 {
-            cold_end_gains(p, hold)
+        } else if hold > 0.0 || plan.as_ref().is_some_and(|(plan, _)| plan.incoming_up_seconds > 0.0) {
+            hold_gains(p, hold, &plan.as_ref().unwrap().0)
         } else {
             fade_gains(p, false)
         };

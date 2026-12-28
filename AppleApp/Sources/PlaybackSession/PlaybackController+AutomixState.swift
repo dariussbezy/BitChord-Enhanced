@@ -31,6 +31,7 @@ extension PlaybackController {
         automixCueSeconds = plan.cueSeconds
         publishSmartWindow()
         noteMixViewPlan(plan)
+        if let current, let next = nextEntry { MixNotes.note(plan, from: current.title, to: next.title) }
     }
 
     nonisolated static func displayAutomixReason(_ reason: String) -> String {

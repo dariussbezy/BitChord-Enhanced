@@ -143,7 +143,8 @@ fn what_nobody_listened_to_is_found() {
 /// neither loses more than 25 seconds or a word.
 #[test]
 fn one_voice_at_a_time() {
-    use super::super::seam::{allowed, apart, singing_together, sung_seconds};
+    use super::super::seam::{allowed, apart, sung_seconds};
+    use super::super::voices::{crossed, lead};
     let sings_out = record(&[(16.0, 0.6, false), (184.0, 1.0, true)]);
     let ending = record(&[(16.0, 0.6, false), (160.0, 1.0, true), (40.0, 0.5, false)]);
     let sings_in = record(&[(160.0, 1.0, true), (40.0, 0.6, false)]);
@@ -154,9 +155,15 @@ fn one_voice_at_a_time() {
             let plan = at_the_edges(out, cue, fade);
             if allowed(out, inc, &plan) { continue }
             let seam = apart(out, inc, &plan, 0.0);
-            let both = singing_together(out, inc, (seam.start, seam.end), seam.entry, 1.0);
-            assert!(both <= 0.85, "{both} s together: {seam:?}");
-            assert!(seam.fade() >= 0.75 && seam.fade() <= 12.05, "{seam:?}");
+            let mut plan = TransitionPlan {
+                fade_seconds: seam.fade(), transition_end_seconds: seam.end, cue_seconds: seam.entry, ..plan
+            };
+            let both = crossed(out, inc, &plan);
+            assert!(both <= 0.55, "{both} s crossed: {seam:?}");
+            assert!(seam.fade() >= 0.45 && seam.fade() <= 12.05, "{seam:?}");
+            // The words are at full level, and the next ones come in to one.
+            lead(out, inc, &mut plan, 0.0);
+            assert!(crossed(out, inc, &plan) <= both + 0.01 , "{plan:?}");
             assert!(out.duration - seam.end <= 25.1 && seam.entry <= 25.1, "{seam:?}");
             assert!(sung_seconds(out, seam.end, out.duration) <= 0.5, "{seam:?}");
             assert!(sung_seconds(inc, 0.0, seam.entry) <= 0.5, "{seam:?}");
@@ -173,4 +180,44 @@ fn no_more_than_25_seconds_are_left_out() {
     let inc = record(&[(60.0, 0.2, false), (64.0, 1.0, true), (64.0, 0.8, true), (32.0, 1.0, true)]);
     let seam = better_seam(&out, &inc, &at_the_edges(&out, 0.0, 8.0), 0.0).expect("a better join");
     assert!(out.duration - seam.end <= 25.05 && seam.entry <= 25.05, "{seam:?}");
+}
+
+/// What nobody has listened to counts as sung, a lyric is no reason not to
+/// listen, and voices that take turns are together too.
+#[test]
+fn a_voice_waits_for_the_last_word_of_the_other() {
+    use super::super::seam::allowed;
+    let out = record(&[(16.0, 0.6, false), (160.0, 1.0, true), (24.0, 0.8, false)]);
+    let inc = record(&[(16.0, 0.6, false), (160.0, 1.0, true)]);
+    let fits = at_the_edges(&out, 0.0, 14.0);
+    assert!(allowed(&out, &inc, &fits));
+    let unheard = |known: &Analysis| Analysis { voice_from_lyric: false, ..known.clone() };
+    assert!(allowed(&unheard(&out), &inc, &fits), "the incoming is known to have no voice there");
+    assert!(!allowed(&unheard(&out), &unheard(&inc), &fits));
+    // The outgoing has one more shout after the incoming has begun to sing.
+    let mut shout = out.clone();
+    let late = at_the_edges(&out, 8.0, 14.0);
+    let start = late.transition_end_seconds - late.fade_seconds;
+    assert!(allowed(&shout, &inc, &late));
+    for (point, value) in shout.energy_curve.iter().zip(&mut shout.vocal_activity_mask) {
+        if (start + 11.0..start + 12.0).contains(&point.time) { *value = 0.9 }
+    }
+    assert!(!allowed(&shout, &inc, &late));
+    shout.voice_from_lyric = true;
+    shout.voice_windows.clear();
+    assert!(shout.unlistened(start, late.transition_end_seconds).is_some());
+}
+
+/// No effect lies over the incoming's first words.
+#[test]
+fn an_effect_is_over_before_the_next_voice() {
+    use super::super::seam::allowed;
+    let out = record(&[(16.0, 0.6, false), (160.0, 1.0, true), (24.0, 0.8, false)]);
+    let inc = record(&[(6.0, 0.6, false), (160.0, 1.0, true)]);
+    let effect = |fade: f64| TransitionPlan {
+        style: TransitionStyle::EchoOut, effect_seconds: 3.0, effect_start_seconds: out.duration - 3.0,
+        outgoing_hold_seconds: fade - 3.0, beat_seconds: 0.5, ..at_the_edges(&out, 0.0, fade)
+    };
+    assert!(allowed(&out, &inc, &effect(6.0)));
+    assert!(!allowed(&out, &inc, &effect(9.0)));
 }

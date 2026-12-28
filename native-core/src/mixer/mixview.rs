@@ -15,9 +15,10 @@
 //! the cache lookups are read-only and the waveform decodes only its region.
 
 use super::curves::{
-    automix_gains, cold_end_gains, effect_intro_db, effect_intro_gains, fade_gains, hold_fraction,
+    automix_gains, hold_gains, effect_intro_db, effect_intro_gains, fade_gains, hold_fraction,
 };
 use super::state::MixStateSnapshot;
+use super::transition::SHORTEST_BLEND_SECONDS;
 use super::types::{TransitionPlan, TransitionStyle, LOOPMIX_HANDOVER_SEC};
 use super::{fx, MIX_VIEW_CONTEXT, MIX_PREFETCH_PAD_SECONDS, MIX_VIEW_FADER_POINTS};
 use crate::analyzer::CachedAnalysisInfo;
@@ -91,7 +92,7 @@ pub(super) fn planned_out_end(plan: &TransitionPlan, duration: f64, source: &str
         .then_some(plan.transition_end_seconds);
     let decoded = (duration.is_finite() && duration > 0.0).then_some(duration);
     if let Some(end) = analyzed {
-        return decoded.map_or(end, |d| end.min(regions.effective_end(d)));
+        return decoded.map_or(end, |d| end.min(regions.effective_end(d) + plan.repeated_seconds()));
     }
     if let Some(d) = decoded {
         return regions.effective_end(d);
@@ -103,11 +104,10 @@ pub(super) fn planned_out_end(plan: &TransitionPlan, duration: f64, source: &str
 }
 
 /// The plain-blend length the mixer would arm, mirroring `blend_seconds`:
-/// region-limited sources keep the plan's figure, a real plan keeps its
-/// length, and a sub-four-second fade on a long track is floored at four.
+/// region-limited sources keep the plan's figure, and so does any plan that is
+/// not too short to be heard as a crossing.
 fn blend_seconds_for(
     planned: f64,
-    track_seconds: f64,
     outgoing_source: &str,
     incoming_source: &str,
 ) -> f64 {
@@ -124,13 +124,7 @@ fn blend_seconds_for(
     if regions_active {
         return planned;
     }
-    if planned == 0.0 || planned >= 4.0 {
-        return planned;
-    }
-    if track_seconds > 0.0 && track_seconds < 12.0 {
-        return planned;
-    }
-    4.0
+    if planned == 0.0 { planned } else { planned.max(SHORTEST_BLEND_SECONDS) }
 }
 
 /// The fade length the mixer would arm for this plan, mirroring
@@ -149,7 +143,7 @@ pub(super) fn planned_fade_seconds(
         if plan.style.is_effect() {
             return plan.fade_seconds;
         }
-        return blend_seconds_for(plan.fade_seconds, track_seconds, outgoing_source, incoming_source);
+        return blend_seconds_for(plan.fade_seconds, outgoing_source, incoming_source);
     }
     let window = crossfade_seconds.max(0.0);
     if track_seconds > 0.0 {
@@ -338,27 +332,32 @@ pub(super) fn fader_curves(plan: &TransitionPlan, span_seconds: f64) -> (Vec<f32
             return (fade_out, fade_in);
         }
     }
+    for i in 0..samples {
+        let (rise, fall) = blend_gains(plan, i as f64 / (samples - 1) as f64, span_seconds);
+        fade_out.push(fall.clamp(0.0, 1.0));
+        fade_in.push(rise.clamp(0.0, 1.0));
+    }
+    (fade_out, fade_in)
+}
+
+/// The incoming's and the outgoing's gain at `p` of a blend `span_seconds`
+/// long, for every plan but a LoopMix.
+pub fn blend_gains(plan: &TransitionPlan, p: f64, span_seconds: f64) -> (f32, f32) {
     let hold = hold_fraction(plan, span_seconds);
     let dj = plan.bed_fraction > 0.0
         && matches!(plan.style, TransitionStyle::DjBlend | TransitionStyle::DjFilter);
     // The effect branch of `drive_fade` is taken whenever the fade started
     // with a technique — an effect style, or a skip-mix echo.
     let has_fx = plan.style.is_effect() || plan.reason.starts_with("skip-mix:");
-    for i in 0..samples {
-        let p = i as f64 / (samples - 1) as f64;
-        let (rise, fall) = if has_fx {
-            effect_intro_gains(p, hold, effect_intro_db(plan))
-        } else if dj {
-            automix_gains(p, plan, hold)
-        } else if hold > 0.0 {
-            cold_end_gains(p, hold)
-        } else {
-            fade_gains(p, false)
-        };
-        fade_out.push(fall.clamp(0.0, 1.0));
-        fade_in.push(rise.clamp(0.0, 1.0));
+    if has_fx {
+        effect_intro_gains(p, hold, effect_intro_db(plan))
+    } else if dj {
+        automix_gains(p, plan, hold)
+    } else if hold > 0.0 || plan.incoming_up_seconds > 0.0 {
+        hold_gains(p, hold, plan)
+    } else {
+        fade_gains(p, false)
     }
-    (fade_out, fade_in)
 }
 
 /// Where in the blend (0..1) the low end changes hands, when it does. A

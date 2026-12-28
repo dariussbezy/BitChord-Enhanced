@@ -16,12 +16,11 @@ fn bass_swap_fraction_defaults_and_stays_bounded() {
 #[test]
 fn blocked_text_matches_word_boundaries_only() {
     assert!(blocked_text("The Daily Podcast Episode 12"));
-    assert!(blocked_text("Live at the Apollo (Concert)"));
     assert!(blocked_text("an audiobook performance"));
-    // "alive" and "lively" are not "live"; "concerted" is not "concert".
-    assert!(!blocked_text("Stay Alive"));
-    assert!(!blocked_text("Lively Discussion"));
-    assert!(!blocked_text("A Concerted Effort"));
+    // A word that a song may well have in its name, or its album's.
+    assert!(!blocked_text("Live Forever"));
+    assert!(!blocked_text("Live at the Apollo (Concert)"));
+    assert!(!blocked_text("Episodes"));
     assert!(!blocked_text("Ordinary Song Title"));
 }
 

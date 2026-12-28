@@ -551,7 +551,7 @@ impl MixerState {
                     .as_ref()
                     .map(|request| request.plan.clone())
                     .unwrap_or_default();
-                let fade_s = self.plan_seconds(&plan, current.known_duration.unwrap_or(0.0));
+                let fade_s = self.plan_seconds(&plan);
                 let tail = self.audible_tail_s(&plan, current);
                 let horizon = fade_s + ARM_LEAD_MS as f64 / 1000.0;
                 if tail.is_finite() && tail <= horizon {
@@ -663,12 +663,12 @@ impl MixerState {
             .filter(|duration| duration.is_finite() && *duration > 0.0);
         // Somebody who skipped past the place the plan leaves the record at is
         // listening to what comes after it: the record then plays to its end.
-        let missed = |end: f64| current.position_seconds() > end + 1.0;
+        let missed = |end: f64| current.position_seconds() > end - plan.repeated_seconds() + 1.0;
         if let Some(end) = analyzed_end.filter(|end| !missed(*end) || self.transition.as_ref().is_some_and(|t| t.handed_off)) {
             // A stale or inaccurate analysis anchor must never schedule the
             // blend past the audio the decoder can actually produce.
             return decoded_end.map_or(end, |duration| {
-                end.min(current.regions.effective_end(duration))
+                end.min(current.regions.effective_end(duration) + plan.repeated_seconds())
             });
         }
         if let Some(duration) = decoded_end {

@@ -7,7 +7,8 @@
 //!
 //! The folder holds one folder a song, with `audio.*` and an UltraStar `*.txt`
 //! (github.com/UltraStar-Deluxe/songs). `SEAM_LYRICS=1` also tells the planner
-//! when the lines are sung, as the player does for a song with timed lyrics.
+//! when the lines are sung, as the player does for a song with timed lyrics, and
+//! `SEAM_EFFECTS=1` lets it use effects.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -70,7 +71,7 @@ fn song(folder: &Path) -> Option<Song> {
 }
 
 /// What a listener hears of a join, from the written notes.
-struct Heard { both: f64, cut: bool, into: bool, lost_sung: f64, sung_after: f64, left: f64, skipped: f64 }
+struct Heard { crossed: f64, dimmed: f64, both: f64, cut: bool, into: bool, lost_sung: f64, sung_after: f64, left: f64, skipped: f64 }
 
 fn heard(a: &Song, b: &Song, plan: &TransitionPlan) -> Heard {
     let end = if plan.transition_end_seconds > 0.0 { plan.transition_end_seconds } else { a.seconds };
@@ -83,11 +84,29 @@ fn heard(a: &Song, b: &Song, plan: &TransitionPlan) -> Heard {
     }).count() as f64 / steps as f64;
     let inside = |lines: &[(f64, f64)], t: f64| lines.iter().any(|l| l.0 + 0.3 < t && t < l.1 - 0.3);
     let sung = |lines: &[(f64, f64)], from: f64, until: f64| lines.iter().map(|l| (l.1.min(until) - l.0.max(from)).max(0.0)).sum::<f64>();
+    // How long the incoming sings before the outgoing has done, and how much of
+    // what is sung in the blend is more than 4 dB down.
+    let times = || (0..(plan.fade_seconds * 20.0) as usize).map(|i| i as f64 / 20.0);
+    let last = times().filter(|t| on(&a.notes, start + t)).last();
+    let first = times().find(|t| on(&b.notes, plan.cue_seconds + t * plan.playback_rate));
+    let crossed = last.zip(first).map_or(0.0, |(l, f)| (l - f).max(0.0));
+    let dimmed = if plan.is_loopmix() || plan.bridge_repeats > 0 { 0.0 } else { times().map(|t| {
+        let (rise, fall) = native_core::mixer::blend_gains(plan, t / plan.fade_seconds, plan.fade_seconds);
+        f64::from(u8::from(on(&a.notes, start + t) && fall < 0.63) + u8::from(on(&b.notes, plan.cue_seconds + t * plan.playback_rate) && rise < 0.63)) / 20.0
+    }).sum() };
     Heard {
-        both, cut: inside(&a.lines, end - 0.15 * plan.fade_seconds), into: inside(&b.lines, plan.cue_seconds + 0.25 * plan.fade_seconds),
+        crossed, dimmed, both, cut: inside(&a.lines, end - 0.15 * plan.fade_seconds), into: inside(&b.lines, plan.cue_seconds + 0.25 * plan.fade_seconds),
         sung_after: sung(&a.notes, end, a.seconds),
         lost_sung: sung(&a.notes, end, a.seconds) + sung(&b.notes, 0.0, plan.cue_seconds), left: a.seconds - end, skipped: plan.cue_seconds,
     }
+}
+
+/// The lines as the planner is told them: `SEAM_LYRICS_OUT=2.5` has them that
+/// many seconds late and without the last two, as a lyric of another edition.
+fn known_lines(song: &Song) -> Vec<f64> {
+    let out = std::env::var("SEAM_LYRICS_OUT").ok().and_then(|v| v.parse::<f64>().ok());
+    let told = song.lines.len() - if out.is_some() { 2.min(song.lines.len()) } else { 0 };
+    song.lines[..told].iter().flat_map(|l| [l.0 + out.unwrap_or(0.0), l.1 + out.unwrap_or(0.0)]).collect()
 }
 
 fn main() {
@@ -100,7 +119,7 @@ fn main() {
     let step = songs.len() / 3 + 1;
     let pairs: Vec<(usize, usize)> = (0..songs.len()).map(|i| (i, (i + step) % songs.len())).filter(|(a, b)| a != b).collect();
     if std::env::var("SEAM_LYRICS").is_ok() {
-        for song in &songs { native_core::analyzer::seed_sung_lines(&song.path, song.lines.iter().flat_map(|l| [l.0, l.1]).collect()) }
+        for song in &songs { native_core::analyzer::seed_sung_lines(&song.path, known_lines(song)) }
     }
     let next = Mutex::new(pairs.iter());
     let done = Mutex::new(Vec::new());
@@ -110,10 +129,10 @@ fn main() {
                 let Some(&(a, b)) = next.lock().unwrap().next() else { break };
                 let (a, b) = (&songs[a], &songs[b]);
                 if std::env::var("SEAM_LYRICS").is_ok() {
-                    for song in [a, b] { native_core::analyzer::seed_sung_lines(&song.path, song.lines.iter().flat_map(|l| [l.0, l.1]).collect()) }
+                    for song in [a, b] { native_core::analyzer::seed_sung_lines(&song.path, known_lines(song)) }
                 }
                 let plan = |until: f64| native_core::analyzer::plan_pair_with_phrase_bars(
-                    &a.path, &b.path, "", "", false, 0.0, a.seconds, b.seconds, false, "BALANCED", false, 0, true,
+                    &a.path, &b.path, "", "", false, 0.0, a.seconds, b.seconds, false, "BALANCED", std::env::var("SEAM_EFFECTS").is_ok(), 0, true,
                     move || until, decode, |_| 0.0,
                 );
                 let (before, after) = (plan(f64::INFINITY), plan(0.0));
@@ -126,14 +145,16 @@ fn main() {
     let short = |s: &str| s.chars().take(26).collect::<String>();
     for (a, b, was, is, old, new) in &done {
         let side = |h: &Heard, p: &TransitionPlan| format!(
-            "-{:>4.1}s +{:>4.1}s fade {:>4.1} both {:>3.0}%{}{} lost {:>4.1} after {:>4.1}", h.left, h.skipped, p.fade_seconds, h.both * 100.0,
-            if h.cut { " CUT" } else { "    " }, if h.into { " INTO" } else { "     " }, h.lost_sung, h.sung_after);
+            "-{:>4.1}s +{:>4.1}s fade {:>4.1} hold {:>4.1} crossed {:>4.1} dim {:>4.1} both {:>3.0}%{}{} lost {:>4.1} after {:>4.1} {:?}", h.left, h.skipped, p.fade_seconds, p.outgoing_hold_seconds, h.crossed, h.dimmed, h.both * 100.0,
+            if h.cut { " CUT" } else { "    " }, if h.into { " INTO" } else { "     " }, h.lost_sung, h.sung_after, p.style);
         println!("{:<26} > {:<26} | {} | {}{}", short(a), short(b), side(was, old), side(is, new), if (old.transition_end_seconds - new.transition_end_seconds).abs() + (old.cue_seconds - new.cue_seconds).abs() > 0.5 { " *" } else { "" });
     }
     let n = done.len() as f64;
     for (label, pick) in [("before", 0), ("after", 1)] {
         let all = || done.iter().map(|d| if pick == 0 { &d.2 } else { &d.3 });
-        println!("{label}: voices together {:.1}% of the blend, lines cut {}, entered mid-line {}, sung seconds lost {:.1}, left with voices to come {}, left {:.1}s, skipped {:.1}s, of {n} pairs",
+        println!("{label}: crossed {:.2}s in {} pairs, dimmed {:.2}s, blend {:.1}s, voices together {:.1}% of the blend, lines cut {}, entered mid-line {}, sung seconds lost {:.1}, left with voices to come {}, left {:.1}s, skipped {:.1}s, of {n} pairs",
+            all().map(|h| h.crossed).sum::<f64>() / n, all().filter(|h| h.crossed > 0.5).count(), all().map(|h| h.dimmed).sum::<f64>() / n,
+            done.iter().map(|d| if pick == 0 { d.4.fade_seconds } else { d.5.fade_seconds }).sum::<f64>() / n,
             all().map(|h| h.both).sum::<f64>() / n * 100.0, all().filter(|h| h.cut).count(), all().filter(|h| h.into).count(),
             all().map(|h| h.lost_sung).sum::<f64>() / n, all().filter(|h| h.sung_after > 0.7).count(), all().map(|h| h.left).sum::<f64>() / n, all().map(|h| h.skipped).sum::<f64>() / n);
     }
