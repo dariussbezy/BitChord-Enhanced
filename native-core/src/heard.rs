@@ -42,6 +42,9 @@ pub struct HeardClock {
     /// headset, and the words then ran two seconds behind the song.
     longest_delay: AtomicU64,
     usual_delay: AtomicU64,
+    /// What the device last said of its delay, and what was made of it.
+    said_delay: AtomicU64,
+    used_delay: AtomicU64,
 }
 
 fn origin() -> Instant {
@@ -62,6 +65,8 @@ impl HeardClock {
             heard_until: AtomicU64::new(0),
             longest_delay: AtomicU64::new(u64::MAX),
             usual_delay: AtomicU64::new(0),
+            said_delay: AtomicU64::new(0),
+            used_delay: AtomicU64::new(0),
         }
     }
 
@@ -109,7 +114,9 @@ impl HeardClock {
     /// The device callback: it took `frames` of music, the first of which
     /// sounds after `delay`.
     pub fn took(&self, now: Instant, delay: Duration, frames: usize, sample_rate: u32) {
+        self.said_delay.store(delay.as_micros() as u64, Ordering::Relaxed);
         let delay = self.believable(delay);
+        self.used_delay.store(delay.as_micros() as u64, Ordering::Relaxed);
         let length = Duration::from_secs_f64(frames as f64 / sample_rate.max(1) as f64);
         self.heard_until.store(micros(now + delay + length), Ordering::Release);
     }
@@ -128,6 +135,13 @@ impl HeardClock {
             return delay;
         }
         Duration::from_micros(self.usual_delay.load(Ordering::Acquire))
+    }
+
+    /// How long the device holds sound before it is heard, in seconds: by its
+    /// own word, and as it is counted.
+    pub fn delays(&self) -> (f64, f64) {
+        let seconds = |cell: &AtomicU64| cell.load(Ordering::Relaxed) as f64 / 1_000_000.0;
+        (seconds(&self.said_delay), seconds(&self.used_delay))
     }
 
     pub fn read(&self, buffered_frames: u64) -> f64 {
@@ -198,6 +212,7 @@ mod tests {
         clock.set_route_delay(0.18, 0.6);
         clock.took(now, long, 480, RATE);
         near(clock.read_at(12_000, now), 9.56);
+        assert_eq!(clock.delays(), (2.02, 0.18));
         // What it says is used while it is possible.
         clock.took(now, Duration::from_millis(160), 480, RATE);
         near(clock.read_at(12_000, now), 9.58);

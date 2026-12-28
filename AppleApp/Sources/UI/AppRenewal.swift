@@ -170,8 +170,8 @@ import UserNotifications
             UNNotificationCategory(identifier: Self.categoryInPlace, actions: [renew, done], intentIdentifiers: []),
         ])
         let content = UNMutableNotificationContent()
-        content.title = String(localized: "Renew BitChord")
-        content.body = String(localized: "BitChord stops opening on \(Self.format(ends)). Renew over this copy to keep your library and downloads.")
+        content.title = String(localized: "Renew BitChord Enhanced")
+        content.body = String(localized: "BitChord Enhanced stops opening on \(Self.format(ends)). Renew over this copy to keep your library and downloads.")
         content.sound = .default
         content.categoryIdentifier = signer.refreshesInPlace ? Self.categoryInPlace : Self.category
         for (id, date) in zip(Self.reminderIDs, profile.reminders(end: ends, now: Date())) {
@@ -234,7 +234,7 @@ import UserNotifications
         guard let release = UpdateChecker.shared.available, !Task.isCancelled, !AppInFront.shared.now,
               UserDefaults.standard.string(forKey: Keys.noticedUpdate) != release.id else { return }
         let content = UNMutableNotificationContent()
-        content.title = String(localized: "BitChord \(release.version) Is Available")
+        content.title = String(localized: "BitChord Enhanced \(release.version) Is Available")
         content.body = String(localized: "Tap to see what’s new and install it.")
         content.sound = .default
         do {
@@ -311,7 +311,7 @@ struct RenewalSection: View {
                 Text("Renewal")
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("After this date iOS won’t open BitChord until you renew it. Renew over this copy to keep your library and downloads.")
+                    Text("After this date iOS won’t open BitChord Enhanced until you renew it. Renew over this copy to keep your library and downloads.")
                     if signer.refreshesInPlace {
                         Text("To renew automatically, add \(signer.rawValue)’s Refresh All Apps action to a daily automation in Shortcuts.")
                     }
@@ -355,13 +355,13 @@ struct RenewalPrompts: ViewModifier {
             } message: { prompt in
                 switch prompt {
                 case .offerReminders:
-                    Text("Free Apple accounts sign apps for 7 days. BitChord can remind you before this copy stops opening.")
+                    Text("Free Apple accounts sign apps for 7 days. BitChord Enhanced can remind you before this copy stops opening.")
                 case .expiring:
                     if let ends = renewal.ends {
-                        Text("BitChord stops opening on \(AppRenewal.format(ends)). Renew over this copy to keep your library and downloads.")
+                        Text("BitChord Enhanced stops opening on \(AppRenewal.format(ends)). Renew over this copy to keep your library and downloads.")
                     }
                 case .confirmRenewal:
-                    Text("\(renewal.signer.rawValue) doesn’t tell BitChord when it refreshes, so your next reminder starts from your answer.")
+                    Text("\(renewal.signer.rawValue) doesn’t tell BitChord Enhanced when it refreshes, so your next reminder starts from your answer.")
                 }
             }
             // The page has said it all: the question about the same update does
@@ -381,9 +381,9 @@ struct RenewalPrompts: ViewModifier {
 
     private var title: LocalizedStringKey {
         switch renewal.prompt {
-        case .offerReminders: "Get a Reminder to Renew BitChord?"
-        case .confirmRenewal: "Did You Renew BitChord?"
-        case .expiring, nil: "Renew BitChord"
+        case .offerReminders: "Get a Reminder to Renew BitChord Enhanced?"
+        case .confirmRenewal: "Did You Renew BitChord Enhanced?"
+        case .expiring, nil: "Renew BitChord Enhanced"
         }
     }
 }

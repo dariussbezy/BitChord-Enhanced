@@ -49,6 +49,12 @@ const MAX_CELLS: usize = 240_000_000;
 const OUTSIDE: f32 = -60.0;
 /// What singing that the lyric does not have costs, for each frame of it.
 const OTHER_WORDS: f32 = 0.8;
+/// What a frame without a letter costs in the middle of a line. Lyrics leave out
+/// lines that are sung, and when one of those begins like the next one that is
+/// written down, its first word is as good a place as the right one: the written
+/// line then stood lit all through the other. On 39 songs with lines taken out,
+/// one following line in four began too early, and with this one in twelve.
+const LINGERING: f32 = 0.05;
 /// What leaving out a line costs, for each of its letters and for the line.
 const SKIP_LETTER: f32 = 3.2;
 const SKIP_LINE: f32 = 6.0;
@@ -350,7 +356,7 @@ fn best_path(
         let to = 2 * high;
         let row = &scores[frame * columns..(frame + 1) * columns];
         let other = row[2..].iter().copied().fold(f32::NEG_INFINITY, f32::max) - OTHER_WORDS;
-        let quiet = |step: usize| if between[step] { row[0].max(other) } else { row[0] };
+        let quiet = |step: usize| if between[step] { row[0].max(other) } else { row[0] - LINGERING };
         if frame == 0 {
             for step in 0..steps.len() {
                 let first = step == 0 || steps[step].line != steps[step - 1].line;

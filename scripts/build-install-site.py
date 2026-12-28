@@ -1,7 +1,7 @@
-"""Generate the public install pages: Stable at the root, Nightly under nightly/.
+"""Generate the public install pages: Stable at the root, Beta under beta/.
 
 Each has its own source for signing apps, so adding one never offers the other's
-builds. Nightly offers whichever is newer, the last nightly or the last stable
+builds. Beta offers whichever is newer, the last beta or the last stable
 release, so its listeners are never sent back to an older build.
 """
 import hashlib
@@ -62,10 +62,10 @@ def verified(release, tag_prefix):
     return dict(release=release, version=version, build=build, ipa=ipa, info=info)
 
 
-def latest_nightly():
+def latest_beta():
     found = [(tuple(map(int, m.groups())), r) for r in api("releases?per_page=100")
              if r["prerelease"] and not r["draft"]
-             and (m := re.fullmatch(r"nightly-v(\d+)\.(\d+)\.(\d+)", r["tag_name"]))]
+             and (m := re.fullmatch(r"beta-v(\d+)\.(\d+)\.(\d+)", r["tag_name"]))]
     return max(found, key=lambda item: item[0])[1] if found else None
 
 
@@ -77,7 +77,7 @@ def write(out, home, name, identifier, offer, channel, about):
     entry = dict(version=version, buildVersion=build, date=release["published_at"],
                  localizedDescription=notes, downloadURL=ipa["browser_download_url"],
                  size=ipa["size"], minOSVersion=info["MinimumOSVersion"])
-    app = dict(name="BitChord", bundleIdentifier=info["CFBundleIdentifier"], developerName="BitChord",
+    app = dict(name="BitChord Enhanced", bundleIdentifier=info["CFBundleIdentifier"], developerName="BitChord",
                localizedDescription="Play YouTube Music and your local library on iPhone and iPad.",
                iconURL=icon, versions=[entry],
                # AltStore and SideStore refuse an IPA asking for anything not named
@@ -94,7 +94,7 @@ def write(out, home, name, identifier, offer, channel, about):
                            ipa=entry["downloadURL"], encoded=quote(entry["downloadURL"], safe=""),
                            source=source["sourceURL"], base=base, about=about,
                            onstable="page" if channel == "stable" else "false",
-                           onnightly="page" if channel == "nightly" else "false",
+                           onbeta="page" if channel == "beta" else "false",
                            size=f'{ipa["size"]/1e6:.1f}', release=release["html_url"]).items():
         page = page.replace("@"+key+"@", html.escape(value))
     (out / "index.html").write_text(page)
@@ -102,19 +102,19 @@ def write(out, home, name, identifier, offer, channel, about):
 
 
 stable = verified(api("releases/latest"), "v")
-nightly = stable
+beta = stable
 try:
-    if (newest := latest_nightly()) is not None:
-        candidate = verified(newest, "nightly-v")
+    if (newest := latest_beta()) is not None:
+        candidate = verified(newest, "beta-v")
         if int(candidate["build"]) > int(stable["build"]):
-            nightly = candidate
-except Exception as error:  # a bad nightly must not hold back the stable page
-    print(f"::warning::The Nightly page offers the stable release instead: {error!r}")
+            beta = candidate
+except Exception as error:  # a bad beta must not hold back the stable page
+    print(f"::warning::The Beta page offers the stable release instead: {error!r}")
 
 out = Path(sys.argv[1])
-write(out, base, "BitChord", "app.bitchord.source", stable, "stable",
+write(out, base, "BitChord Enhanced", "app.bitchord.source", stable, "stable",
       "The current release, for everyday use.")
-write(out / "nightly", base + "nightly/", "BitChord Nightly", "app.bitchord.source.nightly", nightly, "nightly",
+write(out / "beta", base + "beta/", "BitChord Enhanced Beta", "app.bitchord.source.beta", beta, "beta",
       "Early access: new features first, with less testing."
-      if nightly is not stable else "There is no newer nightly right now, so this is the current release.")
+      if beta is not stable else "There is no newer beta right now, so this is the current release.")
 shutil.copy("artwork/readme/icon.png", out)

@@ -211,11 +211,15 @@ struct LyricsPane: View {
         if row.isGap && !document.synced {
             Spacer().frame(height: 14)
         } else if row.isGap {
+            // Its room goes as the list moves on to the line after it, a little
+            // before that is sung. Given up as the singing began, with the list
+            // already there, it threw that one line down and let it climb back.
+            let ahead = row.id > focus.lead
             LyricGapRow(
                 row: row,
-                open: focus.gap == row.id
-                    || PlayerLook.shared.on(.dotsAhead) && row.id > (focus.active.last ?? focus.lead - 1),
-                playing: focus.gap == row.id,
+                open: ahead && (focus.gap == row.id
+                    || PlayerLook.shared.on(.dotsAhead) && row.id > (focus.active.last ?? focus.lead - 1)),
+                playing: ahead && focus.gap == row.id,
                 look: look(for: row, document: document, focus: focus, active: focus.gap == row.id),
                 offsetMs: offsetMs,
                 clock: clock,

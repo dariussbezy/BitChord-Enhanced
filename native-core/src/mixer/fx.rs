@@ -245,11 +245,11 @@ impl DeckFx {
         })
     }
 
-    /// A manual skip is too short for the normal five-beat EchoOut phrase.
-    /// Keep the throw and ring inside a two-beat window, landing the incoming
-    /// after the first beat and crossing over the second.
-    pub(crate) fn new_skip_echo(device_rate: u32, beat_seconds: f64) -> Option<Self> {
-        let mut fx = Self::new(TransitionStyle::EchoOut, device_rate, beat_seconds)?;
+    /// A manual skip: the song thins out over one beat and crosses over to the
+    /// next one in the second. It used to throw an echo, which said its last
+    /// beat three more times.
+    pub(crate) fn new_skip(device_rate: u32, beat_seconds: f64) -> Option<Self> {
+        let mut fx = Self::new(TransitionStyle::DropCut, device_rate, beat_seconds)?;
         fx.window_frames = (fx.beat_frames as u64 * 2).max(1);
         fx.land_frame = fx.beat_frames as u64;
         fx.overlap_frames = fx.beat_frames as u64;
@@ -1055,9 +1055,9 @@ mod tests {
     }
 
     #[test]
-    fn skip_echo_crosses_smoothly_inside_two_beats() {
+    fn skip_crosses_smoothly_inside_two_beats() {
         let rate = 48_000u32;
-        let mut fx = DeckFx::new_skip_echo(rate, 0.5).unwrap();
+        let mut fx = DeckFx::new_skip(rate, 0.5).unwrap();
         assert_eq!(fx.window_frames, rate as u64);
         assert_eq!(fx.land_frame, rate as u64 / 2);
         assert_eq!(fx.overlap_frames, rate as u64 / 2);

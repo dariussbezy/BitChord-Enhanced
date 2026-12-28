@@ -347,6 +347,18 @@ extension PlaybackController {
     /// so gapless/crossfade arming works (spec §3.1). Repeat-one without Automix
     /// arms a gapless loop of the current file.
     /// Repeat-one *with* Automix arms a self-mix into the same track.
+    /// The file a mix was planned from has given way to another copy of the
+    /// song. The pair is prepared again from the new one, where there is time:
+    /// it was left with nothing, and the next song came as a cut.
+    func studyPairAgain(_ pair: TransitionPair, revision: UInt64) {
+        guard automixEnabled, queueNextRevision == revision, pairStudiedAgain != pair,
+              current?.id == pair.outgoing, nextEntry?.id == pair.incoming,
+              duration - livePosition(at: Date()) > 25,
+              pendingAutomixPlan?.reason.hasPrefix("safety:") ?? true else { return }
+        pairStudiedAgain = pair
+        syncEngineQueueNext()
+    }
+
     func syncEngineQueueNext() {
         nextPreparationTask?.cancel()
         nextPreparationTask = nil
@@ -628,7 +640,10 @@ extension PlaybackController {
                             && self.current?.id == outgoingId && self.queueNextRevision == revision
                             && self.loadedSourcePath ?? "" == currentSource
                     }
-                    guard unchanged else { return }
+                    guard unchanged else {
+                        await self.studyPairAgain(transitionPair, revision: revision)
+                        return
+                    }
                     // C's instrumentation: a transition is being armed against
                     // an outgoing track whose analysed tail is unknown. One line
                     // per transition says how often that happens and whether the
@@ -760,7 +775,11 @@ extension PlaybackController {
                             durationSeconds: declaredDuration
                         ), expectedSource: expectedSource)
                     }) != nil
-                    guard queued else { return }
+                    guard queued else {
+                        PlaybackDebugLog.shared.record("automix: the plan came for a file that had been replaced", about: nextId)
+                        await self.studyPairAgain(transitionPair, revision: revision)
+                        return
+                    }
                     // This synchronous query is ordered after QueueNext on the
                     // mixer command channel, so it confirms the analyzed plan
                     // reached the engine before this race is considered won.

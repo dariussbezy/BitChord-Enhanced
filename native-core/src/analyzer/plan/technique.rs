@@ -352,18 +352,13 @@ pub(super) fn technique_plan(
 
     // Eligible techniques, each with why.
     let mut eligible: Vec<(TransitionStyle, &str)> = Vec::new();
-    // Neither the echo nor the loop roll is among them: both say the same
-    // moment three or four times over, which listeners took for a fault.
+    // Neither the echo, the loop roll nor the brake is among them: all three
+    // say the same moment three or four times over (the brake its last beat,
+    // slower each time), which listeners took for a fault.
     if grid && outgoing.beat_confidence >= 0.4 && out_vocal < 0.8 {
         eligible.push((
             TransitionStyle::Texture,
             "texture send: a reliable grid gives the outro a light flanger ride",
-        ));
-    }
-    if grid && outgoing.beat_confidence >= 0.35 && (slow || out_vocal >= 0.2) {
-        eligible.push((
-            TransitionStyle::Brake,
-            "varispeed brake: the outgoing phrase slows into the handoff",
         ));
     }
     // A cut needs a record still going: on a tail that is already falling

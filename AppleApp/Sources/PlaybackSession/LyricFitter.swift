@@ -507,11 +507,14 @@ enum LyricFitter {
         // A lyric without times has nothing to go by.
         guard paces.count >= 3 else { return lines }
         paces.sort()
-        // Most lines run into the next one. A long rest after one says nothing.
-        let pace = min(max(paces[paces.count / 3], 45), 140)
+        // Most lines are over well before the next one begins, and a word that
+        // lights late is noticed more than one that lights early: over 39 songs
+        // whose word times are known, one in five came a third of a second late
+        // at the pace of the middling lines, and at this one in fourteen.
+        let pace = min(max(paces[paces.count * 3 / 20], 45), 140)
         return lines.enumerated().map { index, line in
             guard let part = parts[index] else { return line }
-            let length = min(part.total * pace, room[index].map { $0 * 19 / 20 } ?? .max)
+            let length = min(part.total * pace, room[index].map { $0 * 17 / 20 } ?? .max)
             guard length >= part.total * 25 else { return line }
             var said: Int64 = 0
             let made = zip(part.words, part.weights).map { word, weight in

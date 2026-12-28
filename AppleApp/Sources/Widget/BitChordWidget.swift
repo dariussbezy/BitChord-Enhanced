@@ -369,7 +369,7 @@ struct BitChordMediaWidget: Widget {
         StaticConfiguration(kind: WidgetSnapshot.kind, provider: MediaWidgetProvider()) { entry in
             MediaWidgetView(entry: entry)
         }
-        .configurationDisplayName("BitChord")
+        .configurationDisplayName("BitChord Enhanced")
         .description("Now-playing state, transport controls, and a tap back into the player.")
         // systemSmall ~= upstream square, systemMedium ~= upstream wide (spec §9).
         .supportedFamilies(Self.families)

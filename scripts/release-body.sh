@@ -10,7 +10,7 @@ fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 [[ $# -eq 3 ]] || { sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 tag="$1"; notes="$2"; folder="$3"
 [[ -f "$notes" ]] || fail "no release notes at $notes"
-version="${tag#nightly-}"; version="${version#v}"
+version="${tag#beta-}"; version="${version#v}"
 base="https://github.com/${GITHUB_REPOSITORY:-dariussbezy/BitChord-Enhanced}/releases/download/$tag"
 
 link() {
@@ -21,7 +21,7 @@ link() {
 }
 arm="$(link mac-arm64.dmg)"; intel="$(link mac-intel.dmg)"; ios="$(link ios-unsigned.ipa)"
 page=https://dariussbezy.github.io/BitChord-Enhanced/
-[[ "$tag" != nightly-* ]] || page+=nightly/
+[[ "$tag" != beta-* ]] || page+=beta/
 
 guide="## Which file do I need?
 

@@ -210,6 +210,8 @@ final class PlaybackController {
     @ObservationIgnored var streamRecovery = PlaybackRecoveryPolicy()
     @ObservationIgnored var pendingPlaybackLatency: PlaybackLatencySample?
     @ObservationIgnored var nextPreparationTask: Task<Void, Never>?
+    /// The pair that was prepared a second time already.
+    @ObservationIgnored var pairStudiedAgain: TransitionPair?
     @ObservationIgnored var urlPrefetchTask: Task<Void, Never>?
     @ObservationIgnored var urlPrefetchFingerprint: String?
     /// A′3's session pacing: at most one transition in four may use an effect
@@ -594,7 +596,7 @@ final class PlaybackController {
     /// Whether the Automix planner may choose a LoopMix transition (beat-matched
     /// instrumental loop mix). On by default, matching the engine's own default,
     /// so existing sessions keep their behaviour until the listener says otherwise.
-    var automixLoopMixEnabled = PlatformSettings.shared.getBoolean(key: "automix_loopmix", default: false)
+    var automixLoopMixEnabled = PlaybackController.keptLoopMix()
     var hideVolumeBar = PlatformSettings.shared.getBoolean(key: "hide_volume_bar", default: false)
     /// Hides the "Playing from" / "Played by" caption on the main player.
     /// Read by the player UI; persisted here so the choice survives restarts.
@@ -676,7 +678,7 @@ final class PlaybackController {
 
     /// Last resolve/upgrade/source decisions, for a UI "Debug log" action.
     var debugLogText: String { debugLog.dump() }
-    var diagnosticSnapshot: String { "engine=\(String(describing: engine.nerdStats()))\nroute=\(String(describing: engine.outputDevice()))\ntrim_edges=\(PlatformSettings.shared.getBoolean(key: "trim_edge_silence", default: false)) skip_non_music=\(PlatformSettings.shared.getBoolean(key: "skip_non_music", default: false))\noutput=\(String(describing: engine.outputHealth()))\nstate=\(state) automix=\(automixEnabled) volume=\(volume)" }
+    var diagnosticSnapshot: String { "engine=\(String(describing: engine.nerdStats()))\nroute=\(String(describing: engine.outputDevice()))\ntrim_edges=\(PlatformSettings.shared.getBoolean(key: "trim_edge_silence", default: false)) skip_non_music=\(PlatformSettings.shared.getBoolean(key: "skip_non_music", default: false))\noutput=\(String(describing: engine.outputHealth()))\ndelay said=\(Int(engine.statedOutputDelaySeconds() * 1000))ms used=\(Int(engine.outputDelaySeconds() * 1000))ms own=\(LyricsOffsetBridge.offsetMs())ms\nstate=\(state) automix=\(automixEnabled) volume=\(volume)" }
 
     let debugLog = PlaybackDebugLog.shared
     var pendingAutomixPlan: TransitionPlanRec?
@@ -993,7 +995,7 @@ final class PlaybackController {
                 let phraseBars = storedPhraseBars == 8 || storedPhraseBars == 16 ? storedPhraseBars : 0
                 eng.setAutomixPhraseBars(bars: UInt32(phraseBars))
                 eng.setAutomixLoopmixEnabled(
-                    enabled: PlatformSettings.shared.getBoolean(key: "automix_loopmix", default: false)
+                    enabled: Self.keptLoopMix()
                 )
                 try eng.start(
                     rate: format?.rate,

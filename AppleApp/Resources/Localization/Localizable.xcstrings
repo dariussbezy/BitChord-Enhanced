@@ -11632,6 +11632,130 @@
         }
       }
     },
+    "A BitChord Enhanced update is available": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein BitChord Enhanced-Update ist verfügbar"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay una actualización de BitChord Enhanced"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une mise à jour de BitChord Enhanced est disponible"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יש עדכון ל-BitChord Enhanced"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced का अपडेट उपलब्ध है"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pembaruan BitChord Enhanced tersedia"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "È disponibile un aggiornamento di BitChord Enhanced"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhancedのアップデートがあります"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dostępne jest uaktualnienie BitChord Enhanced"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Há uma atualização do BitChord Enhanced disponível"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доступно обновление BitChord Enhanced"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "มีอัปเดต BitChord Enhanced"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir BitChord Enhanced güncellemesi var"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Có bản cập nhật BitChord Enhanced"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced 有可用更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced 有可用更新"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced 有可用更新"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced 업데이트가 있습니다"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En uppdatering av BitChord Enhanced finns tillgänglig"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "به‌روزرسانی BitChord Enhanced موجود است"
+          }
+        }
+      }
+    },
     "A button on the artwork that skips to the part of the song people replay most": {
       "localizations": {
         "de": {
@@ -38509,7 +38633,18 @@
         }
       }
     },
+    "BitChord Enhanced": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بیت‌کورد"
+          }
+        }
+      }
+    },
     "BitChord %@": {},
+    "BitChord Enhanced %@": {},
     "BitChord %@ is available. Update using the same method you used to install BitChord. The release page has the change notes.": {},
     "BitChord %@ is available. Use the same signing team and bundle ID to keep your data.": {
       "localizations": {
@@ -38635,8 +38770,135 @@
         }
       }
     },
+    "BitChord Enhanced %@ is available. Use the same signing team and bundle ID to keep your data.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ ist verfügbar. Verwende dasselbe Signierteam und dieselbe Bundle-ID, um deine Daten zu behalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ está disponible. Usa el mismo equipo de firma y el mismo ID de paquete para conservar tus datos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ est disponible. Utilisez la même équipe de signature et le même identifiant de bundle pour conserver vos données."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‏BitChord Enhanced %@ זמין. כדי לשמור על הנתונים יש להשתמש באותו צוות חתימה ובאותו מזהה חבילה."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ उपलब्ध है। अपना डेटा बनाए रखने के लिए वही साइनिंग टीम और बंडल आइडेंटिफ़ायर इस्तेमाल करें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ tersedia. Gunakan tim penandatanganan dan pengenal bundel yang sama agar data Anda tetap ada."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ è disponibile. Usa lo stesso team di firma e lo stesso ID bundle per conservare i tuoi dati."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@が利用できます。データを残すには、同じ署名チームとバンドルIDを使ってください。"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ jest już dostępny. Użyj tego samego zespołu podpisującego i identyfikatora pakietu, aby zachować dane."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O BitChord Enhanced %@ está disponível. Use a mesma equipe de assinatura e o mesmo ID do pacote para manter seus dados."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доступен BitChord Enhanced %@. Используйте ту же команду подписи и тот же Bundle ID, чтобы сохранить данные."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ พร้อมใช้งานแล้ว ใช้ทีมลงนามและตัวระบุบันเดิลเดิมเพื่อเก็บข้อมูลของคุณไว้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ kullanılabilir. Verilerinizi korumak için aynı imzalama ekibini ve paket kimliğini kullanın."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã có BitChord Enhanced %@. Hãy dùng cùng nhóm ký và mã định danh gói để giữ lại dữ liệu của bạn."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ 已可用。请使用相同的签名团队和套装标识符，以保留你的数据。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ 已可用。請使用相同的簽名團隊和套件識別碼，以保留你的資料。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ 已可用。請使用相同的簽名團隊和套件識別碼，以保留你的資料。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@을(를) 사용할 수 있습니다. 데이터를 유지하려면 동일한 서명 팀과 번들 ID를 사용하세요."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ finns tillgänglig. Använd samma signeringsteam och bundle-ID för att behålla din data."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ موجود است. برای حفظ داده‌های خود از همان تیم امضا و شناسهٔ بسته استفاده کنید."
+          }
+        }
+      }
+    },
     "BitChord %@ is out": {},
     "BitChord %@ · %@": {
+      "shouldTranslate": false
+    },
+    "BitChord Enhanced %@ · %@": {
       "shouldTranslate": false
     },
     "BitChord Button": {
@@ -50691,6 +50953,130 @@
         }
       }
     },
+    "Choose your profile using the avatar, then tap Use This Profile to finish signing in to BitChord Enhanced.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle dein Profil über den Avatar und tippe dann auf „Dieses Profil verwenden“, um die Anmeldung bei BitChord Enhanced abzuschließen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige tu perfil con el avatar y toca Usar este perfil para terminar de iniciar sesión en BitChord Enhanced."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez votre profil à l’aide de l’avatar, puis touchez Utiliser ce profil pour terminer la connexion à BitChord Enhanced."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יש לבחור פרופיל באמצעות תמונת הפרופיל ואז להקיש על ”שימוש בפרופיל הזה“ כדי להשלים את ההתחברות ל-BitChord Enhanced."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अवतार से अपनी प्रोफ़ाइल चुनें, फिर BitChord Enhanced में साइन इन पूरा करने के लिए “यह प्रोफ़ाइल इस्तेमाल करें” पर टैप करें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pilih profil Anda melalui avatar, lalu ketuk Gunakan Profil Ini untuk menyelesaikan proses masuk ke BitChord Enhanced."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli il tuo profilo dall’avatar, poi tocca Usa questo profilo per completare l’accesso a BitChord Enhanced."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アバターからプロフィールを選び、「このプロフィールを使う」をタップしてBitChord Enhancedへのログインを完了してください。"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wybierz profil, używając awatara, a potem stuknij Użyj tego profilu, aby dokończyć logowanie do BitChord Enhanced."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha seu perfil pelo avatar e toque em Usar este perfil para concluir a entrada no BitChord Enhanced."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите профиль через аватар, затем коснитесь «Использовать этот профиль», чтобы завершить вход в BitChord Enhanced."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เลือกโปรไฟล์ของคุณจากรูปประจำตัว แล้วแตะใช้โปรไฟล์นี้เพื่อลงชื่อเข้าใช้ BitChord Enhanced ให้เสร็จ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avatarı kullanarak profilinizi seçin, ardından BitChord Enhanced’a girişi tamamlamak için Bu Profili Kullan’a dokunun."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chọn hồ sơ của bạn qua ảnh đại diện, rồi chạm Dùng hồ sơ này để hoàn tất đăng nhập vào BitChord Enhanced."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请通过头像选择个人资料，然后轻点“使用此个人资料”以完成 BitChord Enhanced 登录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請透過頭像選擇個人資料，然後點一下「使用此個人資料」以完成 BitChord Enhanced 登入。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請透過頭像選擇個人資料，然後點一下「使用此個人資料」以完成 BitChord Enhanced 登入。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아바타로 프로필을 선택한 다음 ‘이 프로필 사용’을 눌러 BitChord Enhanced 로그인을 마치세요."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Välj din profil med avataren och tryck sedan på Använd den här profilen för att slutföra inloggningen till BitChord Enhanced."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "با استفاده از تصویر نمایه، نمایهٔ خود را انتخاب کنید، سپس برای تکمیل ورود به BitChord Enhanced روی «استفاده از این نمایه» ضربه بزنید."
+          }
+        }
+      }
+    },
     "Chooses album versions over fan uploads": {
       "localizations": {
         "de": {
@@ -58013,6 +58399,130 @@
           "stringUnit": {
             "state": "translated",
             "value": "نمایهٔ YouTube Music خود را به BitChord متصل کنید."
+          }
+        }
+      }
+    },
+    "Connect your YouTube Music profile to BitChord Enhanced.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinde dein YouTube Music-Profil mit BitChord Enhanced."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecta tu perfil de YouTube Music con BitChord Enhanced."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connectez votre profil YouTube Music à BitChord Enhanced."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "חברו את פרופיל YouTube Music שלכם ל-BitChord Enhanced."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अपनी YouTube Music प्रोफ़ाइल को BitChord Enhanced से कनेक्ट करें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hubungkan profil YouTube Music Anda ke BitChord Enhanced."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connetti il tuo profilo YouTube Music a BitChord Enhanced."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube MusicのプロフィールをBitChord Enhancedに接続します。"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Połącz swój profil YouTube Music z BitChord Enhanced."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecte seu perfil do YouTube Music ao BitChord Enhanced."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключите профиль YouTube Music к BitChord Enhanced."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เชื่อมต่อโปรไฟล์ YouTube Music ของคุณกับ BitChord Enhanced"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube Music profilinizi BitChord Enhanced’a bağlayın."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kết nối hồ sơ YouTube Music của bạn với BitChord Enhanced."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将你的 YouTube Music 个人资料连接到 BitChord Enhanced。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將你的 YouTube Music 個人資料連接到 BitChord Enhanced。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將你的 YouTube Music 個人資料連接到 BitChord Enhanced。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube Music 프로필을 BitChord Enhanced에 연결하세요."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anslut din YouTube Music-profil till BitChord Enhanced."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نمایهٔ YouTube Music خود را به BitChord Enhanced متصل کنید."
           }
         }
       }
@@ -91242,6 +91752,130 @@
         }
       }
     },
+    "Finishing sign-in to BitChord Enhanced.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anmeldung bei BitChord Enhanced wird abgeschlossen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminando el inicio de sesión en BitChord Enhanced."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finalisation de la connexion à BitChord Enhanced."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הכניסה ל-BitChord Enhanced בתהליכי סיום."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced में साइन इन पूरा हो रहा है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menyelesaikan proses masuk ke BitChord Enhanced."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completamento dell’accesso a BitChord Enhanced."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhancedへのログインを完了しています。"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kończenie logowania do BitChord Enhanced."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concluindo o login no BitChord Enhanced."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершение входа в BitChord Enhanced."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กำลังเข้าสู่ระบบ BitChord Enhanced ให้เสร็จสมบูรณ์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced girişi tamamlanıyor."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang hoàn tất đăng nhập BitChord Enhanced."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在完成 BitChord Enhanced 登录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在完成 BitChord Enhanced 登入。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在完成 BitChord Enhanced 登入。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced 로그인을 마치는 중입니다."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slutför inloggning till BitChord Enhanced."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حال تکمیل ورود به BitChord Enhanced."
+          }
+        }
+      }
+    },
     "First button": {
       "localizations": {
         "de": {
@@ -116821,6 +117455,130 @@
           "stringUnit": {
             "state": "translated",
             "value": "با من در BitChord گوش بده، کد دورهمی %@"
+          }
+        }
+      }
+    },
+    "Listen with me on BitChord Enhanced, party code %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hör mit mir auf BitChord Enhanced, Partycode %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escucha conmigo en BitChord Enhanced, código %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Écoute avec moi sur BitChord Enhanced, code %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בואו להאזין איתי ב‑BitChord Enhanced, קוד המסיבה: %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced पर मेरे साथ सुनें, पार्टी कोड %@"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dengarkan bersama saya di BitChord Enhanced, kode pesta %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ascolta con me su BitChord Enhanced, codice %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhancedで一緒に聴こう。パーティーコード: %@"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Słuchaj ze mną w BitChord Enhanced, kod imprezy: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouça comigo no BitChord Enhanced, código %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Послушай со мной в BitChord Enhanced, код вечеринки: %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "มาฟังด้วยกันบน BitChord Enhanced รหัสปาร์ตี้ %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced’da benimle dinle, parti kodu: %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nghe cùng tôi trên BitChord Enhanced, mã tiệc %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来 BitChord Enhanced 和我一起听，派对代码 %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "來 BitChord Enhanced 和我一起聽，派對代碼 %@"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "來 BitChord Enhanced 和我一起聽，派對代碼 %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced에서 나와 함께 들어요 — 파티 코드 %@"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lyssna med mig på BitChord Enhanced, partykod %@"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "با من در BitChord Enhanced گوش بده، کد دورهمی %@"
           }
         }
       }
@@ -235777,6 +236535,130 @@
         }
       }
     },
+    "That file is not a BitChord Enhanced backup.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Datei ist kein BitChord Enhanced-Backup."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ese archivo no es una copia de seguridad de BitChord Enhanced."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce fichier n’est pas une sauvegarde BitChord Enhanced."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקובץ הזה אינו גיבוי של BitChord Enhanced."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह फ़ाइल BitChord Enhanced का बैकअप नहीं है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File ini bukan cadangan BitChord Enhanced."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo file non è un backup di BitChord Enhanced."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このファイルはBitChord Enhancedのバックアップではありません。"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ten plik nie jest kopią zapasową BitChord Enhanced."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esse arquivo não é um backup do BitChord Enhanced."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот файл не является резервной копией BitChord Enhanced."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไฟล์นี้ไม่ใช่ข้อมูลสำรองของ BitChord Enhanced"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu dosya bir BitChord Enhanced yedeği değil."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp này không phải là bản sao lưu của BitChord Enhanced."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该文件不是 BitChord Enhanced 备份。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "該檔案不是 BitChord Enhanced 備份。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "該檔案不是 BitChord Enhanced 備份。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "해당 파일은 BitChord Enhanced 백업이 아닙니다."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Den filen är inte en BitChord Enhanced-säkerhetskopia."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آن فایل پشتیبان BitChord Enhanced نیست."
+          }
+        }
+      }
+    },
     "That file wasn’t found on the share.": {
       "localizations": {
         "de": {
@@ -236889,6 +237771,130 @@
           "stringUnit": {
             "state": "translated",
             "value": "آن نسخهٔ پشتیبان توسط نسخهٔ جدیدتری از BitChord نوشته شده است."
+          }
+        }
+      }
+    },
+    "That snapshot was written by a newer version of BitChord Enhanced.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Backup wurde von einer neueren Version von BitChord Enhanced erstellt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esa copia la creó una versión más reciente de BitChord Enhanced."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette sauvegarde a été créée par une version plus récente de BitChord Enhanced."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הגיבוי הזה נוצר בגרסה חדשה יותר של BitChord Enhanced."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह बैकअप BitChord Enhanced के नए संस्करण ने बनाया है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cadangan ini dibuat oleh versi BitChord Enhanced yang lebih baru."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo backup è stato creato da una versione più recente di BitChord Enhanced."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このバックアップは新しいバージョンのBitChord Enhancedで作成されています。"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tę kopię utworzyła nowsza wersja BitChord Enhanced."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esse backup foi criado por uma versão mais nova do BitChord Enhanced."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта копия создана более новой версией BitChord Enhanced."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ข้อมูลสำรองนี้สร้างโดย BitChord Enhanced เวอร์ชันใหม่กว่า"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu yedek, BitChord Enhanced’un daha yeni bir sürümüyle oluşturulmuş."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bản sao lưu này được tạo bằng phiên bản BitChord Enhanced mới hơn."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该备份由更高版本的 BitChord Enhanced 创建。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "該備份由更高版本的 BitChord Enhanced 建立。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "該備份由更高版本的 BitChord Enhanced 建立。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "해당 스냅샷은 더 새로운 버전의 BitChord Enhanced가 작성한 것입니다."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Den ögonblicksbilden skrevs av en nyare version av BitChord Enhanced."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آن نسخهٔ پشتیبان توسط نسخهٔ جدیدتری از BitChord Enhanced نوشته شده است."
           }
         }
       }
@@ -249668,6 +250674,130 @@
         }
       }
     },
+    "This file has no BitChord Enhanced envelope; only settings can be restored from it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Datei fehlen die BitChord Enhanced-Angaben; nur Einstellungen können daraus wiederhergestellt werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este archivo no lleva los datos de BitChord Enhanced; solo se pueden restaurar los ajustes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce fichier ne contient pas les informations BitChord Enhanced ; seuls les réglages peuvent être restaurés."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בקובץ הזה חסרים הנתונים של BitChord Enhanced; אפשר לשחזר ממנו רק הגדרות."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस फ़ाइल में BitChord Enhanced की जानकारी नहीं है; इससे केवल सेटिंग्स बहाल की जा सकती हैं।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File ini tidak memuat informasi BitChord Enhanced; hanya pengaturan yang dapat dipulihkan."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In questo file mancano i dati di BitChord Enhanced; si possono ripristinare solo le impostazioni."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このファイルにはBitChord Enhancedの情報がないため、設定だけを復元できます。"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "W tym pliku brakuje danych BitChord Enhanced; można z niego przywrócić tylko ustawienia."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este arquivo não tem os dados do BitChord Enhanced; só os ajustes podem ser restaurados."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В этом файле нет сведений BitChord Enhanced; из него можно восстановить только настройки."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไฟล์นี้ไม่มีข้อมูลของ BitChord Enhanced จึงกู้คืนได้เฉพาะการตั้งค่า"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu dosyada BitChord Enhanced bilgisi yok; yalnızca ayarlar geri yüklenebilir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp này thiếu thông tin của BitChord Enhanced; chỉ có thể khôi phục cài đặt."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件缺少 BitChord Enhanced 信息，只能从中恢复设置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此檔案缺少 BitChord Enhanced 資訊，只能從中回復設定。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此檔案缺少 BitChord Enhanced 資訊，只能從中回復設定。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 파일은 BitChord Enhanced 백업 형식이 아니어서 설정만 복원할 수 있습니다."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Den här filen saknar BitChord Enhanceds säkerhetskopieformat; endast inställningar kan återställas från den."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "این فایل قالب پشتیبان BitChord Enhanced را ندارد؛ فقط تنظیمات را می‌توان از آن بازیابی کرد."
+          }
+        }
+      }
+    },
     "This file is not marked as a device snapshot.": {
       "localizations": {
         "de": {
@@ -251526,6 +252656,130 @@
           "stringUnit": {
             "state": "translated",
             "value": "این انتشار از BitChordی که دارید قدیمی‌تر است."
+          }
+        }
+      }
+    },
+    "This release is older than the BitChord Enhanced you have.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Version ist älter als dein BitChord Enhanced."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta versión es anterior a la de tu BitChord Enhanced."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette version est plus ancienne que votre BitChord Enhanced."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הגרסה הזאת ישנה יותר מה‑BitChord Enhanced שלך."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह रिलीज़ आपके BitChord Enhanced से पुरानी है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rilis ini lebih lama dari BitChord Enhanced Anda."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa versione è precedente al tuo BitChord Enhanced."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このリリースはお使いのBitChord Enhancedより古いものです。"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To wydanie jest starsze niż Twój BitChord Enhanced."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta versão é mais antiga que o seu BitChord Enhanced."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот выпуск старше вашего BitChord Enhanced."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รุ่นนี้เก่ากว่า BitChord Enhanced ที่คุณมี"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sürüm, sizdeki BitChord Enhanced’dan daha eski."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bản phát hành này cũ hơn BitChord Enhanced của bạn."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本比你的 BitChord Enhanced 更旧。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本比你的 BitChord Enhanced 更舊。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本比你的 BitChord Enhanced 更舊。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 릴리스는 설치된 BitChord Enhanced보다 오래되었습니다."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Den här utgåvan är äldre än den BitChord Enhanced du har."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "این انتشار از BitChord Enhancedی که دارید قدیمی‌تر است."
           }
         }
       }
@@ -287631,6 +288885,130 @@
         }
       }
     },
+    "After this date iOS won’t open BitChord Enhanced until you renew it. Renew over this copy to keep your library and downloads.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach diesem Datum öffnet iOS BitChord Enhanced erst wieder, wenn du es erneuerst. Erneuere über diese Kopie, damit Mediathek und Downloads erhalten bleiben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Después de esta fecha, iOS no abrirá BitChord Enhanced hasta que lo renueves. Renueva sobre esta copia para conservar tu biblioteca y tus descargas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Après cette date, iOS n’ouvrira plus BitChord Enhanced tant que vous ne l’aurez pas renouvelé. Renouvelez par-dessus cette copie pour conserver votre bibliothèque et vos téléchargements."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dopo questa data iOS non aprirà BitChord Enhanced finché non lo rinnovi. Rinnova sopra questa copia per mantenere libreria e download."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Após esta data, o iOS não abrirá o BitChord Enhanced até você renová-lo. Renove sobre esta cópia para manter sua biblioteca e seus downloads."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Po tej dacie iOS nie otworzy BitChord Enhanced, dopóki go nie odnowisz. Odnów na tej kopii, aby zachować bibliotekę i pobrane utwory."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "После этой даты iOS не откроет BitChord Enhanced, пока вы его не обновите. Устанавливайте поверх этой копии, чтобы сохранить медиатеку и загрузки."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu tarihten sonra yenileyene kadar iOS BitChord Enhanced’u açmaz. Arşivini ve indirilenlerini korumak için bu kopyanın üzerine yenile."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Efter det här datumet öppnar iOS inte BitChord Enhanced förrän du förnyar det. Förnya över den här kopian för att behålla ditt bibliotek och dina hämtningar."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setelah tanggal ini iOS tidak akan membuka BitChord Enhanced sampai Anda memperbaruinya. Perbarui di atas salinan ini agar perpustakaan dan unduhan tetap ada."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sau ngày này iOS sẽ không mở BitChord Enhanced cho đến khi bạn gia hạn. Gia hạn đè lên bản này để giữ thư viện và nội dung tải về."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หลังจากวันนี้ iOS จะไม่เปิด BitChord Enhanced จนกว่าคุณจะต่ออายุ ต่ออายุทับสำเนานี้เพื่อเก็บคลังและรายการดาวน์โหลดไว้"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस तारीख के बाद नवीनीकरण करने तक iOS BitChord Enhanced नहीं खोलेगा। अपनी लाइब्रेरी और डाउनलोड रखने के लिए इसी कॉपी पर नवीनीकरण करें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この日を過ぎると、更新するまでiOSでBitChord Enhancedを開けなくなります。ライブラリとダウンロードを残すには、このコピーに上書きして更新してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 날짜가 지나면 갱신할 때까지 iOS에서 BitChord Enhanced를 열 수 없습니다. 보관함과 다운로드를 유지하려면 이 앱 위에 덮어서 갱신하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此日期之后，续签前 iOS 将无法打开 BitChord Enhanced。请覆盖安装当前版本，以保留资料库和下载内容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此日期之後，續簽前 iOS 將無法打開 BitChord Enhanced。請覆蓋安裝目前的版本，以保留資料庫和下載內容。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在此日期之後，續簽前 iOS 將無法開啟 BitChord Enhanced。請覆蓋安裝目前的版本，以保留資料庫和下載內容。"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אחרי תאריך זה iOS לא תפתח את BitChord Enhanced עד לחידוש. יש לחדש על גבי העותק הזה כדי לשמור על הספרייה וההורדות."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پس از این تاریخ، iOS تا زمان تمدید BitChord Enhanced را باز نمی‌کند. برای حفظ کتابخانه و بارگیری‌ها، روی همین نسخه تمدید کنید."
+          }
+        }
+      }
+    },
     "Allow Notifications in Settings": {
       "localizations": {
         "de": {
@@ -288003,6 +289381,130 @@
         }
       }
     },
+    "BitChord Enhanced %@ Is Available": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ ist verfügbar"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ está disponible"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ est disponible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ è disponibile"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O BitChord Enhanced %@ está disponível"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dostępny jest BitChord Enhanced %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доступна версия BitChord Enhanced %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ Çıktı"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ är tillgängligt"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ Tersedia"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã có BitChord Enhanced %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ พร้อมให้ใช้งานแล้ว"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ उपलब्ध है"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@を利用できます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ 사용 가능"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ 已推出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ 已推出"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ 已推出"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ זמין"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ در دسترس است"
+          }
+        }
+      }
+    },
     "BitChord stops opening on %@. Renew over this copy to keep your library and downloads.": {
       "localizations": {
         "de": {
@@ -288123,6 +289625,130 @@
           "stringUnit": {
             "state": "translated",
             "value": "BitChord از %@ دیگر باز نمی‌شود. برای حفظ کتابخانه و بارگیری‌ها، روی همین نسخه تمدید کنید."
+          }
+        }
+      }
+    },
+    "BitChord Enhanced stops opening on %@. Renew over this copy to keep your library and downloads.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced lässt sich ab %@ nicht mehr öffnen. Erneuere über diese Kopie, damit Mediathek und Downloads erhalten bleiben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced dejará de abrirse el %@. Renueva sobre esta copia para conservar tu biblioteca y tus descargas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced ne s’ouvrira plus à partir du %@. Renouvelez par-dessus cette copie pour conserver votre bibliothèque et vos téléchargements."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced non si aprirà più da %@. Rinnova sopra questa copia per mantenere libreria e download."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O BitChord Enhanced deixará de abrir em %@. Renove sobre esta cópia para manter sua biblioteca e seus downloads."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced przestanie się otwierać: %@. Odnów na tej kopii, aby zachować bibliotekę i pobrane utwory."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced перестанет открываться: %@. Устанавливайте поверх этой копии, чтобы сохранить медиатеку и загрузки."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced’un açılmayacağı tarih: %@. Arşivini ve indirilenlerini korumak için bu kopyanın üzerine yenile."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced slutar öppnas %@. Förnya över den här kopian för att behålla ditt bibliotek och dina hämtningar."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced tidak dapat dibuka lagi mulai %@. Perbarui di atas salinan ini agar perpustakaan dan unduhan tetap ada."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced sẽ không mở được từ %@. Gia hạn đè lên bản này để giữ thư viện và nội dung tải về."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced จะเปิดไม่ได้ตั้งแต่ %@ ต่ออายุทับสำเนานี้เพื่อเก็บคลังและรายการดาวน์โหลดไว้"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced %@ से नहीं खुलेगा। अपनी लाइब्रेरी और डाउनलोड रखने के लिए इसी कॉपी पर नवीनीकरण करें।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhancedは%@に開けなくなります。ライブラリとダウンロードを残すには、このコピーに上書きして更新してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@부터 BitChord Enhanced를 열 수 없습니다. 보관함과 다운로드를 유지하려면 이 앱 위에 덮어서 갱신하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced 将于%@起无法打开。请覆盖安装当前版本，以保留资料库和下载内容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced 將於%@起無法打開。請覆蓋安裝目前的版本，以保留資料庫和下載內容。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced 將於%@起無法開啟。請覆蓋安裝目前的版本，以保留資料庫和下載內容。"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced יפסיק להיפתח ב־%@. יש לחדש על גבי העותק הזה כדי לשמור על הספרייה וההורדות."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced از %@ دیگر باز نمی‌شود. برای حفظ کتابخانه و بارگیری‌ها، روی همین نسخه تمدید کنید."
           }
         }
       }
@@ -288251,6 +289877,130 @@
         }
       }
     },
+    "Did You Renew BitChord Enhanced?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hast du BitChord Enhanced erneuert?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Has renovado BitChord Enhanced?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avez-vous renouvelé BitChord Enhanced ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hai rinnovato BitChord Enhanced?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você renovou o BitChord Enhanced?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Czy BitChord Enhanced został odnowiony?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы обновили BitChord Enhanced?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced’u Yeniledin mi?"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Förnyade du BitChord Enhanced?"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sudah Memperbarui BitChord Enhanced?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn đã gia hạn BitChord Enhanced chưa?"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "คุณต่ออายุ BitChord Enhanced แล้วหรือยัง"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "क्या आपने BitChord Enhanced का नवीनीकरण किया?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhancedを更新しましたか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced를 갱신했나요?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你续签 BitChord Enhanced 了吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你續簽 BitChord Enhanced 了嗎？"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你續簽 BitChord Enhanced 了嗎？"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "חידשת את BitChord Enhanced?"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced را تمدید کردید؟"
+          }
+        }
+      }
+    },
     "Free Apple accounts sign apps for 7 days. BitChord can remind you before this copy stops opening.": {
       "localizations": {
         "de": {
@@ -288375,6 +290125,130 @@
         }
       }
     },
+    "Free Apple accounts sign apps for 7 days. BitChord Enhanced can remind you before this copy stops opening.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kostenlose Apple Accounts signieren Apps für 7 Tage. BitChord Enhanced kann dich erinnern, bevor sich diese Kopie nicht mehr öffnen lässt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las cuentas gratuitas de Apple firman apps por 7 días. BitChord Enhanced puede avisarte antes de que esta copia deje de abrirse."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les comptes Apple gratuits signent les apps pour 7 jours. BitChord Enhanced peut vous prévenir avant que cette copie ne s’ouvre plus."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gli account Apple gratuiti firmano le app per 7 giorni. BitChord Enhanced può avvisarti prima che questa copia smetta di aprirsi."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contas gratuitas da Apple assinam apps por 7 dias. O BitChord Enhanced pode lembrar você antes que esta cópia pare de abrir."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Darmowe konta Apple podpisują aplikacje na 7 dni. BitChord Enhanced może przypomnieć, zanim ta kopia przestanie się otwierać."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Бесплатные аккаунты Apple подписывают приложения на 7 дней. BitChord Enhanced может напомнить до того, как эта копия перестанет открываться."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ücretsiz Apple hesapları uygulamaları 7 günlüğüne imzalar. BitChord Enhanced bu kopya açılmaz olmadan önce sana anımsatabilir."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kostnadsfria Apple-konton signerar appar i 7 dagar. BitChord Enhanced kan påminna dig innan den här kopian slutar öppnas."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Akun Apple gratis menandatangani app selama 7 hari. BitChord Enhanced dapat mengingatkan Anda sebelum salinan ini tidak bisa dibuka."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tài khoản Apple miễn phí ký ứng dụng trong 7 ngày. BitChord Enhanced có thể nhắc bạn trước khi bản này không mở được nữa."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "บัญชี Apple แบบฟรีเซ็นชื่อแอปได้ 7 วัน BitChord Enhanced เตือนคุณได้ก่อนที่สำเนานี้จะเปิดไม่ได้"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "मुफ़्त Apple खाते ऐप्स को 7 दिनों के लिए साइन करते हैं। यह कॉपी खुलना बंद होने से पहले BitChord Enhanced आपको याद दिला सकता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無料のApple Accountによるアプリの署名は7日間有効です。このコピーが開けなくなる前にBitChord Enhancedがお知らせできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "무료 Apple 계정의 앱 서명은 7일 동안 유효합니다. 이 앱이 열리지 않게 되기 전에 BitChord Enhanced가 미리 알려 줄 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "免费 Apple 账户签名的 App 有效期为 7 天。BitChord Enhanced 可以在此版本无法打开之前提醒你。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "免費 Apple 帳號簽署的 App 有效期為 7 天。BitChord Enhanced 可以在此版本無法打開之前提醒你。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "免費 Apple 帳戶簽署的 App 有效期為 7 天。BitChord Enhanced 可以在此版本無法開啟之前提醒你。"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "חשבונות Apple חינמיים חותמים על אפליקציות ל־7 ימים. BitChord Enhanced יכול להזכיר לך לפני שהעותק הזה יפסיק להיפתח."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حساب‌های رایگان Apple برنامه‌ها را برای ۷ روز امضا می‌کنند. BitChord Enhanced می‌تواند پیش از آنکه این نسخه باز نشود به شما یادآوری کند."
+          }
+        }
+      }
+    },
     "Get a Reminder to Renew BitChord?": {
       "localizations": {
         "de": {
@@ -288495,6 +290369,130 @@
           "stringUnit": {
             "state": "translated",
             "value": "یادآوری تمدید BitChord را دریافت می‌کنید؟"
+          }
+        }
+      }
+    },
+    "Get a Reminder to Renew BitChord Enhanced?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An das Erneuern von BitChord Enhanced erinnern?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Quieres un recordatorio para renovar BitChord Enhanced?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recevoir un rappel pour renouveler BitChord Enhanced ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuoi un promemoria per rinnovare BitChord Enhanced?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receber um lembrete para renovar o BitChord Enhanced?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przypomnieć o odnowieniu BitChord Enhanced?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Напоминать об обновлении BitChord Enhanced?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced’u Yenilemen Anımsatılsın mı?"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vill du få en påminnelse om att förnya BitChord Enhanced?"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dapatkan Pengingat untuk Memperbarui BitChord Enhanced?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhận lời nhắc gia hạn BitChord Enhanced?"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รับการเตือนให้ต่ออายุ BitChord Enhanced หรือไม่"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced के नवीनीकरण का रिमाइंडर पाएँ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhancedの更新をお知らせしますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced 갱신 알림을 받을까요?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要提醒你续签 BitChord Enhanced 吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要提醒你續簽 BitChord Enhanced 嗎？"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要提醒你續簽 BitChord Enhanced 嗎？"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לקבל תזכורת לחידוש BitChord Enhanced?"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یادآوری تمدید BitChord Enhanced را دریافت می‌کنید؟"
           }
         }
       }
@@ -289115,6 +291113,130 @@
           "stringUnit": {
             "state": "translated",
             "value": "تمدید BitChord"
+          }
+        }
+      }
+    },
+    "Renew BitChord Enhanced": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced erneuern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renueva BitChord Enhanced"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renouveler BitChord Enhanced"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rinnova BitChord Enhanced"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renove o BitChord Enhanced"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odnów BitChord Enhanced"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновите BitChord Enhanced"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced’u Yenile"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Förnya BitChord Enhanced"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perbarui BitChord Enhanced"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gia hạn BitChord Enhanced"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ต่ออายุ BitChord Enhanced"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced का नवीनीकरण करें"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhancedを更新"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord Enhanced 갱신"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "续签 BitChord Enhanced"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "續簽 BitChord Enhanced"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "續簽 BitChord Enhanced"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "חידוש BitChord Enhanced"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تمدید BitChord Enhanced"
           }
         }
       }
@@ -290107,6 +292229,130 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ هنگام تمدید به BitChord خبر نمی‌دهد، پس یادآوری بعدی از زمان پاسخ شما شمرده می‌شود."
+          }
+        }
+      }
+    },
+    "%@ doesn’t tell BitChord Enhanced when it refreshes, so your next reminder starts from your answer.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ teilt BitChord Enhanced nicht mit, wann es erneuert. Deshalb zählt die nächste Erinnerung ab deiner Antwort."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ no avisa a BitChord Enhanced cuando renueva, así que el próximo recordatorio se cuenta desde tu respuesta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ n’indique pas à BitChord Enhanced quand il renouvelle : votre prochain rappel part donc de votre réponse."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ non comunica a BitChord Enhanced quando rinnova, quindi il prossimo promemoria parte dalla tua risposta."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O %@ não informa ao BitChord Enhanced quando renova, então o próximo lembrete conta a partir da sua resposta."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ nie informuje BitChord Enhanced o odnowieniu, więc następne przypomnienie liczy się od Twojej odpowiedzi."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ не сообщает BitChord Enhanced об обновлении, поэтому следующее напоминание отсчитывается от вашего ответа."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ yenilediğinde BitChord Enhanced’a haber vermez; bu yüzden sonraki anımsatma yanıtından itibaren sayılır."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ talar inte om för BitChord Enhanced när det förnyar, så nästa påminnelse räknas från ditt svar."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ tidak memberi tahu BitChord Enhanced saat memperbarui, jadi pengingat berikutnya dihitung dari jawaban Anda."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ không báo cho BitChord Enhanced khi gia hạn, nên lời nhắc tiếp theo được tính từ câu trả lời của bạn."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ไม่แจ้ง BitChord Enhanced เมื่อต่ออายุ การเตือนครั้งถัดไปจึงนับจากคำตอบของคุณ"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ नवीनीकरण करने पर BitChord Enhanced को नहीं बताता, इसलिए अगला रिमाइंडर आपके जवाब से गिना जाता है।"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@は更新したことをBitChord Enhancedに知らせないため、次のお知らせは回答した時点から数えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@은(는) 갱신해도 BitChord Enhanced에 알리지 않으므로, 다음 알림은 답변한 시점부터 계산됩니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 续签时不会告知 BitChord Enhanced，因此下次提醒将从你回答时算起。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 續簽時不會告知 BitChord Enhanced，因此下次提醒將從你回答時算起。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 續簽時不會告知 BitChord Enhanced，因此下次提醒將從你回答時算起。"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ לא מודיע ל־BitChord Enhanced כשהוא מחדש, ולכן התזכורת הבאה נספרת מרגע התשובה."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ هنگام تمدید به BitChord Enhanced خبر نمی‌دهد، پس یادآوری بعدی از زمان پاسخ شما شمرده می‌شود."
           }
         }
       }

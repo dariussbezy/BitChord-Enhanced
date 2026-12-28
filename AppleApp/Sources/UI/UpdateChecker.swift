@@ -8,7 +8,7 @@ import UIKit
 @MainActor @Observable final class UpdateChecker {
     static let shared = UpdateChecker()
     static let latestReleaseURL = URL(string: HomeRepository.page + "/releases/latest")!
-    /// The page a nightly listener opens: prereleases never answer "latest".
+    /// The page a beta listener opens: prereleases never answer "latest".
     static let releasesListURL = URL(string: HomeRepository.page + "/releases")!
     private(set) var available: AppReleaseUpdate?
     private(set) var latest: AppReleaseUpdate?
@@ -97,7 +97,7 @@ import UIKit
         if checking { return String(localized: "Checking…") }
         if let problem { return problem }
         if nothingPublished { return String(localized: "No release has been published yet.") }
-        if comparison == .newer, let latest { return String(localized: "BitChord \(latest.identity.version) is ready to install.") }
+        if comparison == .newer, let latest { return String(localized: "BitChord Enhanced \(latest.identity.version) is ready to install.") }
         guard let lastAnswered else { return String(localized: "Not checked yet") }
         let ago = lastAnswered.formatted(.relative(presentation: .named))
         return latest == nil ? String(localized: "Last checked \(ago)") : String(localized: "Up to date · checked \(ago)")
@@ -146,18 +146,18 @@ import UIKit
         _ = await refresh(notify: true)
     }
     /// Where "Open Latest Release" goes. A prerelease never answers the
-    /// repository's "latest", so the nightly channel links to the release it
+    /// repository's "latest", so the beta channel links to the release it
     /// found, or to the list when it has not checked yet.
     var openReleaseURL: URL {
-        if channel == .nightly { return latest?.releaseUrl ?? Self.releasesListURL }
+        if channel == .beta { return latest?.releaseUrl ?? Self.releasesListURL }
         return Self.latestReleaseURL
     }
     private func fetchLatest() async -> AppReleaseUpdate? {
         do {
-            if channel == .nightly {
+            if channel == .beta {
                 let data = try await fetch(URL(string: HomeRepository.api + "/releases?per_page=30")!)
                 let payloads = try JSONDecoder().decode([GitHubReleasePayload].self, from: data)
-                guard let payload = payloads.first(where: { $0.prerelease && $0.tag_name.hasPrefix("nightly-v") }) else { return nil }
+                guard let payload = payloads.first(where: { $0.prerelease && $0.tag_name.hasPrefix("beta-v") }) else { return nil }
                 return try await update(from: payload)
             }
             let data = try await fetch(URL(string: HomeRepository.api + "/releases/latest")!)
@@ -174,9 +174,9 @@ import UIKit
     private func update(from payload: GitHubReleasePayload) async throws -> AppReleaseUpdate? {
         guard let page = URL(string: payload.html_url), page.scheme == "https", page.host == "github.com",
               page.path.hasPrefix(HomeRepository.path + "/releases/tag/") else { return nil }
-        // A nightly tag carries its channel as a prefix; the version under it
+        // A beta tag carries its channel as a prefix; the version under it
         // is the plain number the manifest and the installed build use.
-        let version = payload.tag_name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "^(?:nightly-)?[vV]", with: "", options: .regularExpression)
+        let version = payload.tag_name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "^(?:beta-)?[vV]", with: "", options: .regularExpression)
         guard ReleaseIdentity(version: version, build: nil).compared(to: currentIdentity) != nil else { return nil }
         #if os(iOS)
         let platform = "ios"
@@ -289,7 +289,7 @@ struct ReleaseInstallationView: View {
     let release: AppReleaseUpdate
     var body: some View {
         if release.identity.compared(to: UpdateChecker.shared.currentIdentity) == .older {
-            Text("This release is older than the BitChord you have.")
+            Text("This release is older than the BitChord Enhanced you have.")
                 .foregroundStyle(.secondary)
             Link("Open Release Page", destination: release.releaseUrl)
         } else {

@@ -816,6 +816,17 @@ impl PlayerEngine {
         self.mix_cell.heard.read(self.buffered_frames.load(Ordering::Relaxed))
     }
 
+    /// How long the output holds sound before it is heard, as it is counted for
+    /// pictures and lyrics.
+    pub fn output_delay_seconds(&self) -> f64 {
+        self.mix_cell.heard.delays().1
+    }
+
+    /// The same by the device's own word, for a report.
+    pub fn stated_output_delay_seconds(&self) -> f64 {
+        self.mix_cell.heard.delays().0
+    }
+
     /// How long the present output route usually holds sound, and the longest
     /// it can: a longer figure from the device is not believed. A longest of
     /// zero is a route such as AirPlay, where seconds are real.

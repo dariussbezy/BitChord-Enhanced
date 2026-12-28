@@ -100,9 +100,9 @@ struct ReleaseNotesSections: View {
                 Link("Release page", destination: entry.url).font(.footnote)
             } header: {
                 if let date = entry.publishedAt {
-                    Text("BitChord \(entry.version) · \(date.formatted(date: .abbreviated, time: .omitted))")
+                    Text("BitChord Enhanced \(entry.version) · \(date.formatted(date: .abbreviated, time: .omitted))")
                 } else {
-                    Text("BitChord \(entry.version)")
+                    Text("BitChord Enhanced \(entry.version)")
                 }
             }
         }

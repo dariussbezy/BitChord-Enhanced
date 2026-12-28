@@ -255,7 +255,7 @@ struct ListenTogetherView: View {
             ShareLink(
                 item: shareText,
                 subject: Text("Listen Together"),
-                message: Text("Listen with me on BitChord, party code \(party.code)")
+                message: Text("Listen with me on BitChord Enhanced, party code \(party.code)")
             ) {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
@@ -281,7 +281,7 @@ struct ListenTogetherView: View {
     /// server's address is not repeated here beyond what the link needs to carry.
     private var shareText: String {
         guard let link = party.inviteLink else { return party.code }
-        return "\(link)\n\n" + String(localized: "Listen with me on BitChord, party code \(party.code)")
+        return "\(link)\n\n" + String(localized: "Listen with me on BitChord Enhanced, party code \(party.code)")
     }
 
     private func copyCode() {

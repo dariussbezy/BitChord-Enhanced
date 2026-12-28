@@ -301,6 +301,17 @@ extension PlaybackController {
         engine.setAutomixPhraseBars(bars: UInt32(valid))
     }
 
+    /// Whether LoopMix is on. Switched off once for everybody: it had come on
+    /// by itself, and its bars played over and over were taken for a fault.
+    nonisolated static func keptLoopMix() -> Bool {
+        let asked = "automix_loopmix_asked"
+        if !PlatformSettings.shared.getBoolean(key: asked, default: false) {
+            PlatformSettings.shared.putBoolean(key: asked, value: true)
+            PlatformSettings.shared.putBoolean(key: "automix_loopmix", value: false)
+        }
+        return PlatformSettings.shared.getBoolean(key: "automix_loopmix", default: false)
+    }
+
     /// LoopMix (beat-matched instrumental loop transitions) is its own Automix
     /// technique, so it gets its own switch rather than sharing the effect
     /// budget. Read by the native planner when the next plan is computed.

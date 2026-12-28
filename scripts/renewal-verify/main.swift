@@ -58,7 +58,7 @@ for signer in SignerApp.allCases where signer != .other {
     }
     check(signer.home != nil, "\(signer.rawValue) can be opened on its own")
 }
-let source = "https://dariussbezy.github.io/BitChord-Enhanced/nightly/source.json"
+let source = "https://dariussbezy.github.io/BitChord-Enhanced/beta/source.json"
 for signer in [SignerApp.esign, .altStore, .sideStore, .feather] {
     check(signer.addSource(source)?.absoluteString.hasSuffix(source) == true, "\(signer.rawValue) is given the channel's source")
 }

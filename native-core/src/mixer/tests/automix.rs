@@ -139,7 +139,7 @@ fn analyzed_plan_replaces_safety_plan_only_while_arming() {
 }
 
 #[test]
-fn skip_mix_starts_a_two_beat_echo_when_an_armed_grid_exists() {
+fn skip_mix_starts_a_two_beat_crossing_when_an_armed_grid_exists() {
     let dir = std::env::temp_dir().join(format!("bitchord-am5-skip-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let outgoing = dir.join("out.wav");
@@ -154,7 +154,7 @@ fn skip_mix_starts_a_two_beat_echo_when_an_armed_grid_exists() {
 
     let transition = state.transition.as_ref().unwrap();
     assert!(transition.phase == Phase::Fading);
-    assert_eq!(transition.plan.style, TransitionStyle::EchoOut);
+    assert_eq!(transition.plan.style, TransitionStyle::DropCut);
     assert_eq!(transition.fade_frames, 44_100);
     assert_eq!(
         transition.fx.as_ref().unwrap().window_frames(),

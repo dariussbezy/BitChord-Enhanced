@@ -308,7 +308,7 @@ final class EnergyMeter {
         func percent(_ value: Double?) -> String { value.map { "\(Int(($0 * 100).rounded()))%" } ?? "-" }
         let controller = AppServices.shared.controller
         let minutes = Int(samples.reduce(0) { $0 + $1.seconds } / 60)
-        var out = ["BitChord energy, last \(minutes) min"]
+        var out = ["BitChord Enhanced energy, last \(minutes) min"]
         out.append("system: \(ProcessInfo.processInfo.operatingSystemVersionString)")
         out.append("heat now: \(Self.name(ProcessInfo.processInfo.thermalState)), low power mode: \(ProcessInfo.processInfo.isLowPowerModeEnabled)")
         out.append("cpu: \(percent(load())) of a core, gpu: \(percent(gpuLoad)), cpu power: \(watts.map { String(format: "%.2f W", $0) } ?? "-")")

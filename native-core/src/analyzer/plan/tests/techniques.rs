@@ -171,10 +171,11 @@ fn replan_of_the_same_pair_keeps_its_weighted_style() {
 }
 
 #[test]
-fn texture_and_brake_are_selectable_when_their_grid_evidence_fits() {
+fn texture_is_chosen_and_nothing_that_repeats_the_song() {
     for (vocal, expected) in [
-        (0.1, TransitionStyle::Texture),
-        (0.9, TransitionStyle::Brake),
+        (0.1, Some(TransitionStyle::Texture)),
+        // Sung to the end, it used to get the brake: its last beat three times.
+        (0.9, None),
     ] {
         let (mut out, mut inc) = flat_out_and_tempo_gap(200.0, 120.0, 121.0);
         out.beat_confidence = 0.42;
@@ -192,9 +193,8 @@ fn texture_and_brake_are_selectable_when_their_grid_evidence_fits() {
             recent.push((salt.wrapping_add(1), TransitionStyle::EchoOut));
             recent.push((salt.wrapping_add(2), TransitionStyle::EchoOut));
         });
-        let plan = technique_plan(&out, &inc, Tier::Plain, 8.0, None, None, 8)
-            .expect("eligible technique fixture should produce a plan");
-        assert_eq!(plan.style, expected, "{} vocal fixture: {}", vocal, plan.reason);
+        let plan = technique_plan(&out, &inc, Tier::Plain, 8.0, None, None, 8);
+        assert_eq!(plan.map(|p| p.style), expected, "{vocal} vocal fixture");
     }
 }
 

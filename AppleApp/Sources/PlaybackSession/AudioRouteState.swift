@@ -36,6 +36,8 @@ final class AudioRouteState {
         spatialCapable = port?.isSpatialAudioEnabled ?? false
         if let reported { systemSpatialEnabled = reported }
         if !spatialCapable { systemSpatialEnabled = false }
+        let wireless: [AVAudioSession.Port] = [.bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .carAudio, .airPlay]
+        LyricsOffsetBridge.listening(on: port.flatMap { wireless.contains($0.portType) ? (id: $0.uid, name: $0.portName) : nil })
         #else
         let route = MacAudioRoutes.current()
         if route.name != name || route.kind != kind { earbudSide = .automatic }

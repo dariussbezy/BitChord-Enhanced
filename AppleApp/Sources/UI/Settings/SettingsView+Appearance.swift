@@ -138,6 +138,18 @@ extension SettingsView {
                 WordTimingView(isOn: $lyricWordTiming, changed: controller.lyricsTimingChanged)
             }
         }
+        rows.row("Lyrics Timing", "offset", "delay", "bluetooth", "headphones", "sync", "late", "early", when: syncedLyrics) {
+            Button { lyricsTimingShown = true } label: {
+                LabeledContent {
+                    Text(verbatim: LyricsOffsetBridge.format(LyricsOffsetBridge.offsetMs()))
+                } label: {
+                    Text("Lyrics Timing").foregroundStyle(Color.primary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .sheet(isPresented: $lyricsTimingShown) { LyricsOffsetSheet() }
+        }
         rows.row("Timed Lyrics", "cache", "delete", "saved", "word timing", "storage", when: syncedLyrics) {
             SettingsLink("Timed Lyrics") { TimedLyricsView() }
         }

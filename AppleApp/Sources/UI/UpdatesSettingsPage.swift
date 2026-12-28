@@ -21,13 +21,13 @@ struct UpdatesSettingsPage: View {
             Section {
                 VStack(alignment: .leading, spacing: 2) {
                     if let newer {
-                        Text("BitChord \(newer.identity.version)").font(.headline)
+                        Text("BitChord Enhanced \(newer.identity.version)").font(.headline)
                         if let date = newer.publishedAt {
                             Text(date, format: .dateTime.day().month(.wide).year())
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     } else {
-                        Text("BitChord \(checker.currentIdentity.version)").font(.headline)
+                        Text("BitChord Enhanced \(checker.currentIdentity.version)").font(.headline)
                         Text(checker.status).font(.footnote).foregroundStyle(.secondary)
                         if let last = checker.lastAnswered {
                             Text("Last checked \(last.formatted(.relative(presentation: .named)))")
@@ -54,7 +54,7 @@ struct UpdatesSettingsPage: View {
                 #endif
                 Button("Show a Test Update") { checker.showSample() }
             } footer: {
-                Text("BitChord looks for an update each time it opens, and about twice a day in the background: when a song begins, and when iOS lets it. It asks once, and leaves a card on Home. Installing it is up to you, with your signing app. The test shows all of that for an update that does not exist.")
+                Text("BitChord Enhanced looks for an update each time it opens, and about twice a day in the background: when a song begins, and when iOS lets it. It asks once, and leaves a card on Home. Installing it is up to you, with your signing app. The test shows all of that for an update that does not exist.")
             }
             #if os(iOS)
             RenewalSection()

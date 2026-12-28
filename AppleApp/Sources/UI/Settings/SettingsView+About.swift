@@ -44,7 +44,7 @@ extension SettingsView {
 
     func buildAboutRows(_ rows: inout SettingsRows) {
         rows.group()
-        rows.row("Software Update", "version", "newer", "release", "build", "ipa", "dmg", "sparkle", "nightly") {
+        rows.row("Software Update", "version", "newer", "release", "build", "ipa", "dmg", "sparkle", "beta") {
             SettingsLink("Software Update", value: update.currentIdentity.version) { UpdatesSettingsPage() }
         }
 
@@ -55,9 +55,6 @@ extension SettingsView {
         rows.group()
         rows.row("GitHub", "source code", "website") {
             webRow("GitHub", HomeRepository.page)
-        }
-        rows.row("Discord Community", "chat", "help", "support") {
-            webRow("Discord Community", "https://discord.gg/pDdKfrdHY6")
         }
         rows.row("Original BitChord for Apple", "developer", "author", "martin baguma", "upstream") {
             webRow("Original BitChord for Apple", "https://github.com/bagumamartin/BitChord")

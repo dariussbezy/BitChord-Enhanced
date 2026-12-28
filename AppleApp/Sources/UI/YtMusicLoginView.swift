@@ -151,7 +151,7 @@ struct SignInCompletionStep: View {
                     VStack(spacing: 8) {
                         Text(flow.taking ? "Signing you in" : "Confirm your profile")
                             .font(.title2.weight(.semibold))
-                        Text("Connect your YouTube Music profile to BitChord.")
+                        Text("Connect your YouTube Music profile to BitChord Enhanced.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
@@ -187,7 +187,7 @@ struct SignInCompletionStep: View {
                     }
                     if flow.taking {
                         ProgressView("Verifying your profile…")
-                        Text("Finishing sign-in to BitChord.")
+                        Text("Finishing sign-in to BitChord Enhanced.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else if flow.profile != nil || flow.checkingPage || flow.loadingProfile {

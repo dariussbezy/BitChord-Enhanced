@@ -131,7 +131,7 @@ extension SettingsView {
             ))
         }
         rows.row("LoopMix", "loop", "instrumental", "beatmatch", "automix", when: automix) {
-            SettingsToggle("LoopMix", detail: "Loops an instrumental part to carry the blend", isOn: Binding(
+            SettingsToggle("LoopMix", detail: "Carries the blend on a few bars played over and over. You hear them repeat.", isOn: Binding(
                 get: { controller.automixLoopMixEnabled }, set: { controller.setAutomixLoopmixEnabled($0) }
             ))
         }

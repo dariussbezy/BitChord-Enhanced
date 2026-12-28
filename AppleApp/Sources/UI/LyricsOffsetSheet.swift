@@ -32,6 +32,15 @@ struct LyricsOffsetSheet: View {
         LyricsOffsetBridge.offsetMs()
     }
 
+    private var footnote: String {
+        let held = controller.engine.outputDelaySeconds()
+        guard let headset = LyricsOffsetBridge.headset else {
+            return String(localized: "Set once for every song. Bluetooth headphones keep a correction of their own.")
+        }
+        let delay = held > 0 ? String(localized: "BitChord counts on \(Int((held * 1000).rounded())) ms on the way there.") : ""
+        return String(localized: "Kept for \(headset.name) only.") + " " + delay
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
@@ -102,10 +111,7 @@ struct LyricsOffsetSheet: View {
                     .padding(.bottom, 20)
                 }
 
-                Text("""
-                    This is a preference, not a per-track setting — the same lag \
-                    applies to every track, so it is set once.
-                    """)
+                Text(footnote)
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .multilineTextAlignment(.center)
@@ -129,7 +135,7 @@ struct LyricsOffsetSheet: View {
         // `.presentationDragIndicator` are *for* — building a handle by hand
         // would be a second, worse implementation of a control the platform
         // already has, and one that would not animate with the sheet.
-        .presentationDetents([.height(hasBackdrop ? 450 : 340)])
+        .presentationDetents([.height(hasBackdrop ? 470 : 360)])
         .presentationDragIndicator(.visible)
         #endif
     }

@@ -1106,7 +1106,7 @@ struct UpdateBanner: View {
                 .decorative()
             VStack(alignment: .leading, spacing: 2) {
                 Text("Update Available").font(.headline)
-                Text("BitChord \(release.identity.version) is ready to install.")
+                Text("BitChord Enhanced \(release.identity.version) is ready to install.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

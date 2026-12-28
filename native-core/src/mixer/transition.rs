@@ -84,7 +84,7 @@ impl MixerState {
         log::info!("updated armed transition: fade={fade_s:.1}s cue={cue:.2}s rate={rate:.4}");
     }
 
-    /// Convert an armed successor into an immediate two-beat EchoOut when a
+    /// Convert an armed successor into an immediate two-beat crossing when a
     /// trusted planner grid is present. The queue owner keeps its current skip
     /// path when this returns `None`. This is the native short-window port of
     /// upstream `DesktopAudioEngine.beginSkipMix`.
@@ -115,7 +115,7 @@ impl MixerState {
         let start = current.emitted_position_seconds();
         let info = incoming.info.clone();
         transition.fade_frames = fade_frames;
-        transition.plan.style = TransitionStyle::EchoOut;
+        transition.plan.style = TransitionStyle::DropCut;
         transition.plan.fade_seconds = fade_seconds;
         transition.plan.transition_end_seconds = start + fade_seconds;
         transition.plan.effect_start_seconds = start;
@@ -505,7 +505,7 @@ impl MixerState {
             t.phase = Phase::Fading;
             t.handed_off = true;
             t.fx = if t.plan.reason.starts_with("skip-mix:") {
-                fx::DeckFx::new_skip_echo(device_rate, t.plan.beat_seconds)
+                fx::DeckFx::new_skip(device_rate, t.plan.beat_seconds)
             } else {
                 let phrase_window = fx::window_seconds(t.plan.style, t.plan.beat_seconds)
                     .filter(|adaptive| t.plan.effect_seconds > *adaptive + 1e-6)

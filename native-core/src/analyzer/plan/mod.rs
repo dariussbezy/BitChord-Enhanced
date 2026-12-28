@@ -398,6 +398,17 @@ pub fn plan_pair_with_phrase_bars(
             plan.cue_seconds = entry;
         }
     }
+    // Somebody sings to the end of the one and from the start of the other, and
+    // hardly a moment is left between the two: heard as a cut, with no mix at
+    // all. The one fades instead, and then the other comes.
+    if !album_sequential && !comparing() && plan.effect_seconds <= 0.0
+        && plan.fade_seconds > 0.0 && plan.fade_seconds < SHORTEST_MIX_SECONDS
+    {
+        voices::careful(&mut plan, edges::content_end_of(&out));
+        plan.fade_seconds = voices::CAREFUL_SECONDS.min(edges::content_end_of(&out) / 3.0);
+        plan.cue_seconds = incoming_top(&inc);
+        plan.reason = "one song after the other: both are sung right where they meet".into();
+    }
     // An album is mastered to run on as it is.
     if !album_sequential { plan.ride_db = edges::level_ride(&out, &inc, &plan) }
     record_transition_edges(&out, &inc, &plan);
@@ -481,6 +492,9 @@ fn kept_apart(
     simple.reason = "one voice at a time: a plain crossing".into();
     simple
 }
+
+/// Shorter than this a crossing is heard as a cut.
+const SHORTEST_MIX_SECONDS: f64 = 2.0;
 
 /// What the listener lets a mix do.
 #[derive(Clone, Copy, Debug, PartialEq)]

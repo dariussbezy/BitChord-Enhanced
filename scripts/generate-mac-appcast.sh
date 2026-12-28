@@ -10,13 +10,13 @@ tag="$1"
 dmg_path="$2"
 notes_path="$3"
 appcast_file="${4:-appcast.xml}"
-if [[ ! "$tag" =~ ^(nightly-)?v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "Release tag must look like 0.1.2, v0.1.2 or nightly-v0.1.2." >&2
+if [[ ! "$tag" =~ ^(beta-)?v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Release tag must look like 0.1.2, v0.1.2 or beta-v0.1.2." >&2
   exit 2
 fi
 case "$appcast_file" in
-  appcast.xml|appcast-nightly.xml|appcast-intel.xml|appcast-nightly-intel.xml) ;;
-  *) echo "The appcast file must be appcast.xml, appcast-nightly.xml or their -intel counterparts." >&2; exit 2 ;;
+  appcast.xml|appcast-beta.xml|appcast-intel.xml|appcast-beta-intel.xml) ;;
+  *) echo "The appcast file must be appcast.xml, appcast-beta.xml or their -intel counterparts." >&2; exit 2 ;;
 esac
 if [[ ! -f "$dmg_path" || ! -f "$notes_path" ]]; then
   echo "Both the uploaded DMG and its release-notes Markdown file must exist." >&2

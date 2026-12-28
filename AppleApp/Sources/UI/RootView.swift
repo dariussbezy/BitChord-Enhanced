@@ -90,7 +90,7 @@ struct RootView: View {
     #if os(iOS)
     private func updateMessage(_ release: AppReleaseUpdate) -> Text {
         guard updateChecker.sample == nil else { return Text("This is only a test. There is no such update.") }
-        return Text("BitChord \(release.identity.label) is available. Use the same signing team and bundle ID to keep your data.")
+        return Text("BitChord Enhanced \(release.identity.label) is available. Use the same signing team and bundle ID to keep your data.")
     }
     #endif
 
@@ -224,7 +224,7 @@ struct RootView: View {
             RenamePlaylistAlert()
         }
         #if os(iOS)
-        .alert("A BitChord update is available", isPresented: Binding(
+        .alert("A BitChord Enhanced update is available", isPresented: Binding(
             get: { updateChecker.available != nil && !AppRenewal.shared.showingUpdates },
             set: { if !$0, !AppRenewal.shared.showingUpdates { updateChecker.dismiss() } }
         ), presenting: updateChecker.available) { release in
