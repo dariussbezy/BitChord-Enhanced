@@ -87,6 +87,7 @@ import com.bitchord.app.ui.kit.tap
 import com.bitchord.app.ui.kit.tr
 import com.bitchord.app.ui.player.Backdrops
 import com.bitchord.app.ui.root.Actions
+import com.music.bitchord.data.model.RecapBadge
 import com.music.bitchord.data.model.RecapEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -96,26 +97,37 @@ import kotlin.math.hypot
 /** A look back told page after page, each for a few seconds. */
 object RecapStory {
     var open by mutableStateOf<RecapEntry?>(null)
+    /** Songs to tell of without asking YouTube: for the tests that draw the screens. */
+    var sample: List<QueueEntry>? = null
 }
 
-private enum class Leaf(val seconds: Float) { Opening(6f), Count(6f), TopSong(11f), TopFive(9f), Artists(9f), Playlist(10f), Summary(10f) }
+private enum class Leaf(val seconds: Float) { Opening(6f), Count(6f), TopSong(11f), TopFive(9f), Artists(9f), Badges(9f), Seasons(9f), Before(9f), Playlist(10f), Summary(10f) }
 private class Named(val name: String, val count: Int, val art: String?)
+
+private fun yearOf(vararg texts: String): Int? = texts.firstNotNullOfOrNull { Regex("\\b(19|20)\\d{2}\\b").find(it)?.value?.toInt() }
 
 @Composable
 fun RecapStoryHost() = AnimatedVisibility(RecapStory.open != null, enter = fadeIn(Motion.smooth(0.3)) + scaleIn(Motion.smooth(0.35), 0.94f), exit = fadeOut(Motion.smooth(0.25)) + scaleOut(Motion.smooth(0.3), 0.94f)) {
-    val entry = remember { RecapStory.open }
-    if (entry != null) Story(entry) { RecapStory.open = null }
+    var entry by remember { mutableStateOf(RecapStory.open) }
+    RecapStory.open?.let { if (it != entry) entry = it }
+    entry?.let { one -> androidx.compose.runtime.key(one.browseId) { Story(one) { RecapStory.open = null } } }
 }
 
 @Composable
 private fun Story(entry: RecapEntry, close: () -> Unit) {
     var songs by remember { mutableStateOf<List<QueueEntry>?>(null) }; var failed by remember { mutableStateOf(false) }; var again by remember { mutableIntStateOf(0) }
-    LaunchedEffect(again) { failed = false; try { songs = YouTube.songs(entry.browseId).second } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true } }
+    LaunchedEffect(again) { failed = false; try { songs = RecapStory.sample ?: YouTube.songs(entry.browseId).second } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true } }
     val all = songs.orEmpty(); val artists = remember(songs) { all.filter { it.artist.isNotEmpty() }.groupBy { it.artist }.map { (name, group) -> Named(name, group.size, group.firstNotNullOfOrNull { it.thumbnailUrl }) }.filter { it.count >= 2 }.sortedByDescending { it.count } }
-    val leaves = remember(songs, artists) { listOfNotNull(Leaf.Opening, Leaf.Count.takeIf { all.size >= 5 }, Leaf.TopSong.takeIf { all.isNotEmpty() }, Leaf.TopFive.takeIf { all.size >= 5 }, Leaf.Artists.takeIf { artists.size >= 2 }, Leaf.Playlist, Leaf.Summary.takeIf { all.isNotEmpty() }) }
+    val about = HomeModel.recap
+    val badges = remember(about) { about?.badges.orEmpty().filter { yearOf(it.detail, it.date) == entry.year }.take(5) }
+    val seasons = remember(about) { if (entry.yearly) about?.recaps.orEmpty().filter { !it.yearly && it.year == entry.year }.take(4) else emptyList() }
+    val last = remember(about) { if (entry.yearly) about?.recaps.orEmpty().firstOrNull { it.yearly && it.year != null && it.year == entry.year?.minus(1) } else null }
+    var before by remember { mutableStateOf<List<QueueEntry>>(emptyList()) }
+    LaunchedEffect(last) { if (last != null) try { before = YouTube.songs(last.browseId).second.take(5) } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
+    val leaves = remember(songs, artists, badges, seasons, before) { listOfNotNull(Leaf.Opening, Leaf.Count.takeIf { all.size >= 5 }, Leaf.TopSong.takeIf { all.isNotEmpty() }, Leaf.TopFive.takeIf { all.size >= 5 }, Leaf.Artists.takeIf { artists.size >= 2 }, Leaf.Badges.takeIf { badges.isNotEmpty() }, Leaf.Seasons.takeIf { seasons.isNotEmpty() }, Leaf.Before.takeIf { before.size >= 5 && all.size >= 5 }, Leaf.Playlist, Leaf.Summary.takeIf { all.isNotEmpty() }) }
     var leaf by remember { mutableStateOf(Leaf.Opening) }; var held by remember { mutableStateOf(false) }; var scratching by remember { mutableStateOf(false) }; var done by remember { mutableFloatStateOf(0f) }; var pulled by remember { mutableFloatStateOf(0f) }
-    fun step(by: Int) { val at = leaves.indexOf(leaf) + by; if (at >= leaves.size) close() else { leaf = leaves[at.coerceAtLeast(0)]; done = 0f } }
-    val move by rememberUpdatedState(::step)
+    val order by rememberUpdatedState(leaves)
+    val move = remember { { by: Int -> val at = order.indexOf(leaf) + by; if (at >= order.size) close() else { leaf = order[at.coerceAtLeast(0)]; done = 0f } } }
     LaunchedEffect(leaf, held, scratching, songs) {
         if (held || scratching || songs == null) return@LaunchedEffect
         var last = withFrameNanos { it }
@@ -132,14 +144,16 @@ private fun Story(entry: RecapEntry, close: () -> Unit) {
             else { pulled = 0f; if (kotlin.math.abs(far.x) > 120) move(if (far.x < 0) 1 else -1) else if (far.getDistance() < 24 && System.currentTimeMillis() - began < 320 && !scratching) move(if (down.position.x < size.width * 0.3f) -1 else 1) }
         }
     }) {
-        val art = when (leaf) { Leaf.TopSong -> all.firstOrNull()?.thumbnailUrl; Leaf.TopFive -> all.getOrNull(1)?.thumbnailUrl; Leaf.Artists -> artists.firstOrNull()?.art; else -> null } ?: entry.coverUrl
+        val art = when (leaf) { Leaf.TopSong -> all.firstOrNull()?.thumbnailUrl; Leaf.TopFive -> all.getOrNull(1)?.thumbnailUrl; Leaf.Artists -> artists.firstOrNull()?.art; Leaf.Badges -> badges.firstOrNull()?.imageUrl; Leaf.Seasons -> seasons.firstOrNull()?.coverUrl; Leaf.Before -> last?.coverUrl; else -> null } ?: entry.coverUrl
         Rays(art)
         AnimatedContent(leaf, Modifier.fillMaxSize().padding(top = systemTop() + 64.dp, bottom = systemBottom() + 16.dp), transitionSpec = { (fadeIn(Motion.smooth(0.55)) + scaleIn(Motion.smooth(0.55), 1.08f)) togetherWith (fadeOut(Motion.smooth(0.4)) + scaleOut(Motion.smooth(0.55), 0.92f)) }, label = "leaf") { now ->
             Column(Modifier.fillMaxSize().padding(horizontal = 26.dp), Arrangement.spacedBy(26.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                 if (failed) { Head(tr("Couldn't load this Recap's songs."), 22); Pill(tr("Try Again"), "arrow.clockwise", true) { again++ } }
                 else when (now) {
                     Leaf.Opening -> Opening(entry, all.size); Leaf.Count -> Count(all); Leaf.TopSong -> TopSong(all.first(), entry) { scratching = it }
-                    Leaf.TopFive -> TopFive(all.take(5)); Leaf.Artists -> Artists(artists, all.size); Leaf.Playlist -> Playlist(entry, all, close); Leaf.Summary -> Summary(entry, all.take(5), artists)
+                    Leaf.TopFive -> TopFive(all.take(5)); Leaf.Artists -> Artists(artists, all.size)
+                    Leaf.Badges -> Badges(badges); Leaf.Seasons -> Seasons(seasons) { RecapStory.open = it }; Leaf.Before -> Before(last?.year ?: 0, before, entry.year ?: 0, all.take(5))
+                    Leaf.Playlist -> Playlist(entry, all, close); Leaf.Summary -> Summary(entry, all.take(5), artists)
                 }
             }
         }
@@ -248,6 +262,44 @@ private fun Artists(all: List<Named>, total: Int) = Column(Modifier.fillMaxWidth
     Box(Modifier.arrives(1f, y = 0.dp, small = 0.2f, turn = 180f).border(3.dp, Color.White.copy(alpha = 0.35f), CapsuleShape)) { Cover(first.art, 176.dp, circle = true) }
     Column(Modifier.arrives(2f), horizontalAlignment = Alignment.CenterHorizontally) { Head(first.name, 28); Said(tr("%@ of your %@ songs", first.count, total), 16, 0.8f, FontWeight.Medium) }
     Column(Modifier.padding(top = 10.dp), Arrangement.spacedBy(9.dp)) { all.drop(1).take(4).forEachIndexed { i, one -> Row(Modifier.fillMaxWidth().arrives(i + 3f, x = if (i % 2 == 0) 90.dp else (-90).dp, y = 0.dp).card().padding(9.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Cover(one.art, 46.dp, circle = true); Column { Text(one.name, Type.callout.semibold, Color.White, lines = 1); Text(tr("%@ of your %@ songs", one.count, total), Type.footnote, Color.White.copy(alpha = 0.8f)) } } } }
+}
+
+@Composable
+private fun Badges(all: List<RecapBadge>) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+    Head(tr("Your badges"), 32, Modifier.arrives(0f).padding(bottom = 10.dp))
+    all.forEachIndexed { i, badge ->
+        Row(Modifier.fillMaxWidth().arrives(i + 1f, x = if (i % 2 == 0) (-140).dp else 140.dp, y = 60.dp, turn = 30f).card().padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Box { Cover(badge.imageUrl, 56.dp, circle = true); badge.badgeUrl?.let { Cover(it, 24.dp, Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp), circle = true) } }
+            Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) { Said(badge.title, 16, 1f, FontWeight.Bold, align = TextAlign.Start); if (badge.detail.isNotEmpty()) Said(badge.detail, 13, 0.8f, FontWeight.Normal, align = TextAlign.Start) }
+        }
+    }
+}
+
+@Composable
+private fun Seasons(all: List<RecapEntry>, onOpen: (RecapEntry) -> Unit) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+    Head(tr("Your seasons"), 32, Modifier.arrives(0f).padding(bottom = 10.dp))
+    all.forEachIndexed { i, season ->
+        var top by remember(season) { mutableStateOf<String?>(null) }
+        LaunchedEffect(season) { try { top = YouTube.songs(season.browseId).second.firstOrNull()?.title } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
+        Row(Modifier.fillMaxWidth().arrives(i + 1f, y = 160.dp, small = 0.7f, turn = 40f).card().tap { onOpen(season) }.padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Cover(season.coverUrl, if (all.size <= 2) 120.dp else 84.dp, radius = 16.dp)
+            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) { Said(season.title, 17, 1f, FontWeight.Bold, align = TextAlign.Start); (top?.let { tr("Top song: %@", it) } ?: season.songCount?.let { songCount(it) })?.let { Said(it, 14, 0.8f, FontWeight.Normal, align = TextAlign.Start) } }
+        }
+    }
+}
+
+@Composable
+private fun Before(year: Int, before: List<QueueEntry>, thisYear: Int, now: List<QueueEntry>) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+    val stayed = remember { before.map { it.id }.intersect(now.map { it.id }.toSet()) }
+    for ((side, list) in listOf(-1 to before, 1 to now)) Column(Modifier.weight(1f), Arrangement.spacedBy(12.dp)) {
+        Head("${if (side < 0) year else thisYear}", 38, Modifier.arrives(if (side < 0) 0f else 3f, x = (side * 80).dp, y = 0.dp), TextAlign.Start)
+        list.forEachIndexed { i, song ->
+            Row(Modifier.fillMaxWidth().arrives((if (side < 0) 1f else 4f) + i, x = (side * 90).dp, y = 0.dp).card().padding(7.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
+                Cover(song.thumbnailUrl, 50.dp, if (song.id in stayed) Modifier.border(2.5.dp, Color.White, rounded(10.dp)) else Modifier, 10.dp)
+                Column(Modifier.weight(1f)) { Said(song.title, 14, 1f, FontWeight.Bold, align = TextAlign.Start); Text(song.artist, Type.caption, Color.White.copy(alpha = 0.75f), lines = 1) }
+            }
+        }
+    }
 }
 
 @Composable

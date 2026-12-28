@@ -13,7 +13,7 @@
 BitChord does a lot, but its screens were crowded. This version starts clean, with the music in front, and lets you bring back anything you miss. The app itself is still called BitChord.
 
 > [!IMPORTANT]
-> An unofficial, modified version. The iPhone app is made from [BitChord for Apple platforms](https://github.com/bagumamartin/BitChord) by Martin BAGUMA, a port of [BitChord](https://github.com/kushagrasinghx/BitChord) by Kushagra Singh, and the Android app from that original itself. Not affiliated with, endorsed by, or connected to them, YouTube or Google.
+> An unofficial, modified version. The iPhone app is made from [BitChord for Apple platforms](https://github.com/bagumamartin/BitChord) by Martin BAGUMA, a port of [BitChord](https://github.com/kushagrasinghx/BitChord) by Kushagra Singh. The Android app is this iPhone app written again. Not affiliated with, endorsed by, or connected to them, YouTube or Google.
 
 ## What is different
 
@@ -42,11 +42,13 @@ BitChord does a lot, but its screens were crowded. This version starts clean, wi
 - Settings has an energy report of what the app spends.
 
 **On Android**
-- The same Customize with its three starting points, the same Automix, planned by the same engine, and written lyrics, Liked Songs without an account, haptics, soft starts and search languages as above.
+- The same screens, animations and settings as on the iPhone, with the same engine for playback and Automix.
 - Words light one by one where a source has their times. The phone does not work them out itself, as the iPhone does.
+- Lyrics float over other apps in a small window.
+- Not there yet: music videos, moving covers, casting, Dolby Atmos, network drives, Discord and Resonance.
 - It installs beside the original BitChord, not over it.
 
-Everything the original has is still here: Karaoke, Listen Together, music videos, translation, casting, downloads, lossless sources, the equalizer and more.
+On the iPhone everything the original has is still here: Karaoke, Listen Together, music videos, translation, casting, downloads, lossless sources, the equalizer and more.
 
 ## Install
 

@@ -187,6 +187,14 @@ class Screens {
         for ((name, open) in listOf<Pair<String, () -> Unit>>("s_source" to PlayerSheets::lyricsSource, "s_timing" to PlayerSheets::lyricsTiming, "s_speed" to PlayerSheets::speedPitch, "s_karaoke" to PlayerSheets::karaoke, "s_mix" to PlayerSheets::mix, "s_share" to { PlayerSheets.shareLyrics(LyricPage(Lyrics.lines).rows.subList(1, 4)) })) { open(); settle(name); Sheets.closeAll(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(1200) }
     }
 
+    @Test fun recap() {
+        val by = listOf("Lena Vale", "Orla Finch", "Lena Vale", "Mira Sol", "Orla Finch", "Lena Vale", "Mira Sol", "Kite Theory", "Kite Theory")
+        com.bitchord.app.ui.pages.RecapStory.sample = by.mapIndexed { i, name -> song(i, listOf("Neon Harbour", "Slow Morning", "Violet Hour", "Paper Trains", "Golden Static", "Low Tide", "Undertow", "Night Bus", "Cold Water")[i], name) }
+        show { com.bitchord.app.ui.pages.RecapStoryHost() }
+        com.bitchord.app.ui.pages.RecapStory.open = com.music.bitchord.data.model.RecapEntry("Recap 2026", "VLx", "$covers/2.jpg", 9, 2026, true)
+        fun settle(name: String) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(1200); Thread.sleep(500); after(900); shoot(name) }
+        for ((i, wait) in listOf(4_500L, 4_000L, 9_000L, 7_000L, 7_000L, 5_500L, 0L).withIndex()) { settle("recap$i"); after(wait) }
+    }
     @Test fun window() {
         assumeTrue(folder.isNotEmpty())
         playing(); show { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.size(235.dp, 100.dp)) { com.bitchord.app.ui.player.LyricsWindowFace() } }
