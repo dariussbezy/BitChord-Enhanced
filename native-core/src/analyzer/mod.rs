@@ -15,7 +15,7 @@ mod audio_analysis;
 mod beat;
 pub(crate) mod models;
 mod order;
-mod plan;
+pub(crate) mod plan;
 mod sequencer;
 mod smoothness;
 mod tempo;

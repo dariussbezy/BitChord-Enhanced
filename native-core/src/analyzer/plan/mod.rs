@@ -6,6 +6,7 @@ mod cache;
 mod choose;
 mod cue;
 mod edges;
+pub(crate) mod facts;
 mod key;
 mod mix_out;
 mod seam;

@@ -7,7 +7,6 @@ import UIKit
 /// One latest-release record supplies version, notes and the platform download.
 @MainActor @Observable final class UpdateChecker {
     static let shared = UpdateChecker()
-    static let latestReleaseURL = URL(string: HomeRepository.page + "/releases/latest")!
     /// The page a beta listener opens: prereleases never answer "latest".
     static let releasesListURL = URL(string: HomeRepository.page + "/releases")!
     private(set) var available: AppReleaseUpdate?
@@ -145,12 +144,10 @@ import UIKit
         problem = nil
         _ = await refresh(notify: true)
     }
-    /// Where "Open Latest Release" goes. A prerelease never answers the
-    /// repository's "latest", so the beta channel links to the release it
-    /// found, or to the list when it has not checked yet.
+    /// Where "Open Latest Release" goes: the release that was found, or the
+    /// list when it has not checked yet.
     var openReleaseURL: URL {
-        if channel == .beta { return latest?.releaseUrl ?? Self.releasesListURL }
-        return Self.latestReleaseURL
+        latest?.releaseUrl ?? Self.releasesListURL
     }
     private func fetchLatest() async -> AppReleaseUpdate? {
         do {
@@ -160,9 +157,16 @@ import UIKit
                 guard let payload = payloads.first(where: { $0.prerelease && $0.tag_name.hasPrefix("beta-v") }) else { return nil }
                 return try await update(from: payload)
             }
-            let data = try await fetch(URL(string: HomeRepository.api + "/releases/latest")!)
-            let payload = try JSONDecoder().decode(GitHubReleasePayload.self, from: data)
-            guard !payload.draft, !payload.prerelease else { return nil }
+            // The Android app and the models are released here as well, and any of
+            // them may be the repository's latest: this app's tags are "v" and a number.
+            let data = try await fetch(URL(string: HomeRepository.api + "/releases?per_page=50")!)
+            let payloads = try JSONDecoder().decode([GitHubReleasePayload].self, from: data)
+            guard let payload = payloads.first(where: {
+                !$0.draft && !$0.prerelease && $0.tag_name.range(of: #"^[vV]?\d"#, options: .regularExpression) != nil
+            }) else {
+                nothingPublished = true
+                return nil
+            }
             return try await update(from: payload)
         } catch let error as URLError where error.code == .resourceUnavailable {
             nothingPublished = true

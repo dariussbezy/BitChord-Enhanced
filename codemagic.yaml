@@ -1,5 +1,5 @@
-# Builds the unsigned iPhone IPA on Codemagic. Started by hand: personal accounts
-# have few free minutes.
+# Builds the unsigned iPhone IPA and the Android APK on Codemagic. Started by
+# hand: personal accounts have few free minutes.
 workflows:
   iphone-ipa:
     name: iPhone IPA
@@ -43,3 +43,52 @@ workflows:
     artifacts:
       - build/release/*.ipa
       - /tmp/ipa.log
+
+  # Needs a keystore named bitchord_enhanced under Code signing identities,
+  # Android keystores. Android takes an update only from the same key, so it has
+  # to be the same one for every version.
+  android-apk:
+    name: Android APK
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      android_signing:
+        - bitchord_enhanced
+      java: 21
+    cache:
+      cache_paths:
+        - $HOME/.gradle/caches
+        - $HOME/.cargo/registry
+        - $CM_BUILD_DIR/native-core/target
+    scripts:
+      - name: Install the tools
+        script: |
+          set -e
+          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$CM_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$CM_ENV"
+          manager="$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -name sdkmanager | head -1)"
+          (yes || true) | "$manager" --licenses >/dev/null 2>&1 || true
+          "$manager" "platforms;android-37.0" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.0.12077973" >/dev/null
+          command -v rustup >/dev/null || curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          export PATH="$HOME/.cargo/bin:$PATH"
+          echo "PATH=$PATH" >> "$CM_ENV"
+          command -v cmake >/dev/null || brew install cmake
+      - name: Build the engine
+        script: scripts/build-android-core.sh arm64-v8a
+      - name: Build the APK
+        script: |
+          set -eo pipefail
+          cd AndroidApp
+          ./gradlew :app:assembleProdRelease --console=plain > /tmp/apk.log 2>&1 || {
+            grep -E '^e: |error:|went wrong|^> ' -A2 /tmp/apk.log | head -80
+            exit 1
+          }
+          version="$(sed -n 's/^extra\["bitchordVersionName"\] = "\(.*\)"$/\1/p' build.gradle.kts)"
+          beta="$(sed -n 's/^extra\["bitchordBetaSuffix"\] = "\(.*\)"$/\1/p' build.gradle.kts)"
+          mkdir -p ../build/release
+          cp app/build/outputs/apk/prod/release/app-prod-arm64-v8a-release.apk \
+            "../build/release/BitChord-Enhanced-v$version${beta:+-$beta}_arm64-v8a.apk"
+    artifacts:
+      - build/release/*.apk
+      - /tmp/apk.log

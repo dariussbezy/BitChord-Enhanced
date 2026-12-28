@@ -6,6 +6,17 @@ BitChord for Apple platforms is derived from the Android project [BitChord by Ku
 
 This inventory describes software and resources included in the Apple app or linked into its frameworks. Development-only test dependencies and build tools are not runtime app dependencies. The app packages the files in `AppleApp/Resources/AudioLicenses/`; full license texts and source-level notices are also retained in the locations below.
 
+## The Android app
+
+`AndroidApp` is a modified copy of [BitChord](https://github.com/TeamBitChord/BitChord) 1.12, revision `7709344e7a1210945693155a7d61649e04b7bb0e`, Copyright © 2026 Kushagra Singh and BitChord contributors, GPLv3 (`AndroidApp/LICENSE`), changed since December 2026. Its notices are kept in its source files. What was changed: the TV and watch apps are left out; Automix is planned by `native-core`; Customize, written lyrics, search languages, haptics settings, soft starts and the updates from this repository were added (`com.music.bitchord.enhanced`); Apple's SF Pro was replaced by Inter.
+
+- **Inter** 4.1, Copyright © 2016 The Inter Project Authors, and **Vazirmatn**: SIL Open Font License 1.1 (`AndroidApp/licenses/`).
+- **librempeg**, for sound formats a phone cannot play itself (`libffmpegJNI.so`), built by `AndroidApp/native/ffmpeg/build.sh`: GPLv3.
+- **ONNX Runtime** 1.28.0, with only the operators Automix uses, built by `AndroidApp/native/onnxruntime/build.sh`: MIT.
+- Parts of `AndroidApp/native/analyzer` come from Orchard, AGPL-3.0-or-later, as described below.
+- **Beat This!** (`beat_this_final0_q8.onnx`) and **open-unmix** (`vocals_umxhq_int8.onnx`), MIT, are in `AndroidApp/models`, downloaded by the app when Automix is switched on.
+- Libraries are listed with their versions in `AndroidApp/app/build.gradle.kts`.
+
 ## Main project and derived code
 
 - The project is licensed under GPLv3; the complete text is [`LICENSE`](LICENSE).

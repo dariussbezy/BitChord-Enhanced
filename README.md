@@ -4,7 +4,7 @@
 
 # BitChord Enhanced
 
-**BitChord for iPhone, with a calmer player and every feature where you want it.**
+**BitChord for iPhone and Android, with a calmer player and every feature where you want it.**
 
 [![License](https://img.shields.io/badge/license-GPL--3.0-E8743B?style=for-the-badge)](LICENSE)
 
@@ -13,7 +13,7 @@
 BitChord does a lot, but its screens were crowded. This version starts clean, with the music in front, and lets you bring back anything you miss. The app itself is still called BitChord.
 
 > [!IMPORTANT]
-> An unofficial, modified version of [BitChord for Apple platforms](https://github.com/bagumamartin/BitChord) by Martin BAGUMA, which is a port of [BitChord](https://github.com/kushagrasinghx/BitChord) by Kushagra Singh. Not affiliated with, endorsed by, or connected to them, YouTube or Google.
+> An unofficial, modified version. The iPhone app is made from [BitChord for Apple platforms](https://github.com/bagumamartin/BitChord) by Martin BAGUMA, a port of [BitChord](https://github.com/kushagrasinghx/BitChord) by Kushagra Singh, and the Android app from that original itself. Not affiliated with, endorsed by, or connected to them, YouTube or Google.
 
 ## What is different
 
@@ -41,15 +41,22 @@ BitChord does a lot, but its screens were crowded. This version starts clean, wi
 - Search shows songs above suggestions.
 - Settings has an energy report of what the app spends.
 
+**On Android**
+- The same Customize with its three starting points, the same Automix, planned by the same engine, and written lyrics, Liked Songs without an account, haptics, soft starts and search languages as above.
+- Words light one by one where a source has their times. The phone does not work them out itself, as the iPhone does.
+- It installs beside the original BitChord, not over it.
+
 Everything the original has is still here: Karaoke, Listen Together, music videos, translation, casting, downloads, lossless sources, the equalizer and more.
 
 ## Install
 
-No release has been published yet. When there is one, it will be on the [Releases](https://github.com/dariussbezy/BitChord-Enhanced/releases) page as an unsigned IPA, which a signing app such as SideStore or ESign has to sign before iOS will run it.
+No release has been published yet. When there is one, it will be on the [Releases](https://github.com/dariussbezy/BitChord-Enhanced/releases) page.
 
-It needs iOS 18 or later. Dynamic Island lyrics in the download style need iOS 26.
+**iPhone:** an unsigned IPA, which a signing app such as SideStore or ESign has to sign before iOS will run it. It needs iOS 18 or later. Dynamic Island lyrics in the download style need iOS 26.
 
 To update, install the new IPA over the old one with the same signing app and identity. Deleting the app first deletes its data.
+
+**Android:** an APK for Android 8 or later on a 64-bit phone. Open it and allow the app you opened it with to install others. From then on BitChord Enhanced finds its own updates.
 
 ## Build the IPA
 
@@ -67,13 +74,26 @@ xcodegen generate --spec AppleApp/project.yml
 open AppleApp/BitChord.xcodeproj
 ```
 
+## Build the APK
+
+**On Codemagic:** add a keystore named `bitchord_enhanced` under Code signing identities, Android keystores, and start the `Android APK` workflow. Android takes an update only from the same key, so keep it.
+
+**On any computer** with JDK 21, Rust through `rustup`, and the Android SDK with platform 37.0, build-tools 35, CMake 3.22.1 and NDK 27:
+
+```sh
+./scripts/build-android-core.sh
+cd AndroidApp
+./gradlew :app:assembleDevDebug
+```
+
 The code for iPad and Mac is still in the project, but this version is made for and used on iPhone.
 
 | Folder | What is in it |
 | --- | --- |
 | [`AppleApp`](AppleApp) | The app, in SwiftUI |
-| [`native-core`](native-core) | Playback, Automix and lyric timing, in Rust |
-| [`shared`](shared) | Catalog, sources and lyrics lookup, in Kotlin Multiplatform |
+| [`AndroidApp`](AndroidApp) | The Android app, in Kotlin and Compose. What it adds to the original is in `com.music.bitchord.enhanced` |
+| [`native-core`](native-core) | Playback, Automix and lyric timing, in Rust. Android uses it for Automix and written lyrics |
+| [`shared`](shared) | Catalog, sources and lyrics lookup of the iPhone app, in Kotlin Multiplatform |
 
 Listen Together needs a server of your own. [Automatic addon renewal](ADDON_REFRESH.md) uses a link you supply; no addon providers are bundled.
 
@@ -83,7 +103,7 @@ BitChord Enhanced plays local libraries and accesses sources and services that y
 
 ## Credits
 
-- [BitChord](https://github.com/kushagrasinghx/BitChord), © Kushagra Singh and BitChord contributors, GPLv3.
+- [BitChord](https://github.com/TeamBitChord/BitChord), © Kushagra Singh and BitChord contributors, GPLv3: the app both are made from.
 - [BitChord for Apple platforms](https://github.com/bagumamartin/BitChord), © 2026 Martin BAGUMA, GPLv3: the app this one is made from.
 - [InnerTubeX](https://github.com/MetrolistGroup/innertubex), which reads YouTube Music.
 - [Orchard](https://github.com/SFG5453/Orchard) by SFG545, parts of the song analysis, AGPLv3 or later.

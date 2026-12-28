@@ -996,6 +996,7 @@ pub(super) fn analyze_cached(
     decode: &impl Fn(&str, f64, f64, bool) -> Option<(Vec<f32>, u32, f64)>,
     duration: f64,
 ) -> Arc<Analysis> {
+    if let Some(given) = super::facts::given(path) { return given }
     if duration <= 0.0 {
         // A caller that handed us something that is not a readable audio file —
         // a `yt:<videoId>` identifier rather than a path, most likely — lands

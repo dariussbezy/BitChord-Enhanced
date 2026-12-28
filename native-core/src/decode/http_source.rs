@@ -8,6 +8,13 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use symphonia::core::io::MediaSource;
 
+/// googlevideo tells clients apart by how they shake hands, so the system's TLS
+/// is used where native code can reach it.
+#[cfg(not(target_os = "android"))]
+const TLS: ureq::tls::TlsProvider = ureq::tls::TlsProvider::NativeTls;
+#[cfg(target_os = "android")]
+const TLS: ureq::tls::TlsProvider = ureq::tls::TlsProvider::Rustls;
+
 /// The app-wide HTTP proxy, set from the Swift/Kotlin layer via
 /// [`set_http_proxy`]. `None` means direct connections.
 ///
@@ -185,7 +192,7 @@ pub(super) fn fetch_loop(
         // One agent per fetch loop; each ranged chunk reuses it.
         let mut config_builder = ureq::Agent::config_builder()
             .tls_config(ureq::tls::TlsConfig::builder()
-                .provider(ureq::tls::TlsProvider::NativeTls)
+                .provider(TLS)
                 .root_certs(ureq::tls::RootCerts::PlatformVerifier)
                 .build())
             .timeout_global(Some(std::time::Duration::from_secs(20)));

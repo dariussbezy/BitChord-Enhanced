@@ -85,6 +85,21 @@ fn main() {
             );
         }
     }
+    // The NDK's own toolchain file: CMake's built-in one does not know the names
+    // Rust gives the processors.
+    if target.contains("android") {
+        let ndk = std::env::var("ANDROID_NDK_HOME").expect("ANDROID_NDK_HOME");
+        cfg.define("CMAKE_TOOLCHAIN_FILE", format!("{ndk}/build/cmake/android.toolchain.cmake"));
+        cfg.define("ANDROID_ABI", match target.split('-').next() {
+            Some("aarch64") => "arm64-v8a",
+            Some("x86_64") => "x86_64",
+            _ => "armeabi-v7a",
+        });
+        cfg.define("ANDROID_PLATFORM", "android-26");
+        // Its files use an operator that a project as old as soxr turns off.
+        cfg.define("CMAKE_POLICY_DEFAULT_CMP0057", "NEW");
+        cfg.generator("Ninja");
+    }
     cfg.define("CMAKE_POLICY_VERSION_MINIMUM", "3.5");
     let dst = cfg.build();
     println!("cargo:rustc-link-search=native={}/lib", dst.display());

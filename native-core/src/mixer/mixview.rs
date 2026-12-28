@@ -14,7 +14,7 @@
 //! Nothing here analyses, decodes whole files, or takes the mixer's locks:
 //! the cache lookups are read-only and the waveform decodes only its region.
 
-use super::curves::{
+use super::curves::{ride_filters, 
     automix_gains, careful_gains, hold_gains, effect_intro_db, effect_intro_gains, fade_gains, hold_fraction,
 };
 use super::state::MixStateSnapshot;
@@ -22,6 +22,7 @@ use super::transition::SHORTEST_BLEND_SECONDS;
 use super::types::{TransitionPlan, TransitionStyle, LOOPMIX_HANDOVER_SEC};
 use super::{fx, MIX_VIEW_CONTEXT, MIX_PREFETCH_PAD_SECONDS, MIX_VIEW_FADER_POINTS};
 use crate::analyzer::CachedAnalysisInfo;
+use crate::transition_filter::TransitionFilter;
 use crate::records::{MixDeckInfoRec, MixPairInfoRec, MixStateRec, MixWaveformRec};
 
 /// Assembles the engine's `mix_state` record from the mixer's published
@@ -338,6 +339,25 @@ pub(super) fn fader_curves(plan: &TransitionPlan, span_seconds: f64) -> (Vec<f32
         fade_in.push(rise.clamp(0.0, 1.0));
     }
     (fade_out, fade_in)
+}
+
+/// The faders and filters of a blend `span_seconds` long at `moments` moments of
+/// it: the incoming's and the outgoing's level, then low pass and high pass of
+/// the outgoing and of the incoming, in Hz.
+pub fn lanes(plan: &TransitionPlan, span_seconds: f64, moments: usize) -> Vec<[f32; 6]> {
+    let mut decks = (TransitionFilter::new(2, 48_000), TransitionFilter::new(2, 48_000));
+    (0..moments).map(|i| {
+        let p = i as f64 / (moments - 1).max(1) as f64;
+        let (rise, fall) = blend_gains(plan, p, span_seconds);
+        if plan.one_after_the_other {
+            decks.0.open();
+            decks.1.open();
+        } else {
+            ride_filters(p, plan, &mut decks.0, &mut decks.1);
+        }
+        let ((out_low, out_high), (in_low, in_high)) = (decks.0.targets(), decks.1.targets());
+        [rise, fall, out_low, out_high, in_low, in_high]
+    }).collect()
 }
 
 /// The incoming's and the outgoing's gain at `p` of a blend `span_seconds`

@@ -34,7 +34,7 @@ native-core/fixtures/automix/*.aiff
 
 # Working parity/audit notes — kept locally, deliberately never published.
 # The release specs at the repo root (*.md) are the tracked documents.
-docs/
+/docs/
 
 .DS_Store
 
