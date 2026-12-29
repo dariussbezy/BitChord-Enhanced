@@ -124,6 +124,11 @@ class Screens {
         after(1200); Thread.sleep(2500); after(1500); Thread.sleep(500); after(800); shoot("player1")
         Navigation.pane = null
         rule.onNodeWithContentDescription("Lyrics").performClick(); after(1800); Thread.sleep(300); after(400); shoot("player2")
+        // Looked through, every line is white and sharp, and a while after the finger is gone as well.
+        rule.onRoot().performTouchInput { down(androidx.compose.ui.geometry.Offset(visibleSize.width / 2f, visibleSize.height / 2f)); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(0f, -14f)); advanceEventTime(16) }; up() }
+        after(300); shoot("player6"); after(3500); shoot("player7")
+        rule.onRoot().performTouchInput { down(androidx.compose.ui.geometry.Offset(visibleSize.width / 2f, visibleSize.height / 2f)); repeat(6) { moveBy(androidx.compose.ui.geometry.Offset(0f, 14f)); advanceEventTime(16) }; up() }
+        after(4000)
         rule.onNodeWithContentDescription("Up Next").performClick(); after(1500); Thread.sleep(500); after(300); shoot("player3")
         // The small cover beside the title goes back to the large one.
         rule.onNodeWithContentDescription("Show Artwork").performClick(); after(1500); shoot("player5")

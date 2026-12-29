@@ -437,7 +437,8 @@ enum LyricStyle {
     static let falloffAlphaPhone: [Double] = [1, 0.42, 0.33, 0.26, 0.2, 0.15, 0.11]
     static let falloffBlur: [CGFloat] = [0, 1.2, 2, 2.8, 3.6, 4.3, 5]
     static let inactiveScale: CGFloat = 0.95
-    static let browsingAlpha = 0.72
+    /// Every line while the listener looks through them: white, and nothing blurred.
+    static let browsingAlpha = 1.0
     static let unsungAlpha = 0.45
     static let backingAlpha = 0.72
     static let backingScale: CGFloat = 23.0 / 34.0

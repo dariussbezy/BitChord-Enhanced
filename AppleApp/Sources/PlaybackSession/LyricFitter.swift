@@ -475,6 +475,27 @@ enum LyricFitter {
         return out
     }
 
+    private static let vowels = Set("aeiouyæøœаеёиоуыэюяіїєαεηιουω".unicodeScalars)
+
+    /// How long a word takes to sing, against others: by its syllables, and half
+    /// as much by its letters. In half letters, so to say: three for a syllable.
+    static func sungLength(_ word: String) -> Int64 {
+        var letters: Int64 = 0, syllables: Int64 = 0, whole: Int64 = 0
+        var inVowel = false
+        // Accents stand by themselves then, and are no letters.
+        for letter in word.lowercased().decomposedStringWithCanonicalMapping.unicodeScalars {
+            // Of a Korean syllable, which has come apart too, its first sound counts.
+            if LyricLetters.isUnspaced(letter) || (0x1100...0x115F).contains(letter.value) { whole += 3; continue }
+            if (0x1160...0x11FF).contains(letter.value) { continue }
+            guard letter.properties.isAlphabetic else { continue }
+            letters += 1
+            let vowel = vowels.contains(letter)
+            if vowel, !inVowel { syllables += 1 }
+            inVowel = vowel
+        }
+        return max(1, whole + (letters > 0 ? (max(1, syllables) * 3 + letters) / 2 : 0))
+    }
+
     /// Words for every line that has a time and none for its words, said from
     /// there at the pace the lyric is sung at. Shown while the song has not
     /// been heard yet, or says too little so far: hearing it takes seconds on a
@@ -482,9 +503,6 @@ enum LyricFitter {
     /// lit and still until then. What is heard takes their place.
     static func filled(_ lines: [LyricLineDto]) -> [LyricLineDto] {
         func start(_ line: LyricLineDto) -> Int64 { line.words.first?.startMs ?? line.timeMs }
-        func weight(_ word: String) -> Int64 {
-            word.unicodeScalars.reduce(0) { $0 + (LyricLetters.isUnspaced($1) ? 3 : $1.properties.isAlphabetic ? 1 : 0) }
-        }
         // How long there is for each until the next line, or the break after it.
         var until: Int64?
         var room = [Int64?](repeating: nil, count: lines.count)
@@ -498,7 +516,7 @@ enum LyricFitter {
         var paces: [Int64] = []
         for (index, line) in lines.enumerated() where LyricsAudioAligner.needsWords(line) && (line.timeMs > 0 || index == 0) {
             let words = LyricLetters.words(in: line.text)
-            let weights = words.map { max(1, weight($0)) }
+            let weights = words.map(sungLength)
             let total = weights.reduce(0, +)
             guard words.count > 1 else { continue }
             parts[index] = (words, weights, total)
@@ -507,11 +525,12 @@ enum LyricFitter {
         // A lyric without times has nothing to go by.
         guard paces.count >= 3 else { return lines }
         paces.sort()
-        // Most lines are over well before the next one begins, and a word that
-        // lights late is noticed more than one that lights early: over 39 songs
-        // whose word times are known, one in five came a third of a second late
-        // at the pace of the middling lines, and at this one in fourteen.
-        let pace = min(max(paces[paces.count * 3 / 20], 45), 140)
+        // The quickest lines leave no rest before the next one, so they say how
+        // fast the song is sung, and most of it is sung a little slower. Words
+        // must not run ahead of the voice. Over 39 songs whose word times are
+        // known, one in twelve is a third of a second early like this, where a
+        // pace meant to be late less often had one in seven early.
+        let pace = min(max(paces[paces.count / 10] * 13 / 10, 45), 140)
         return lines.enumerated().map { index, line in
             guard let part = parts[index] else { return line }
             let length = min(part.total * pace, room[index].map { $0 * 17 / 20 } ?? .max)

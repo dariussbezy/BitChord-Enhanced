@@ -24,7 +24,16 @@ enum LyricsOffsetBridge {
         NotificationCenter.default.post(name: .lyricsOffsetChanged, object: nil)
     }
 
-    private static var place: String { headset.map { "\(key):\($0.id)" } ?? key }
+    /// The phone's own speaker, and a cable, have a place of their own. What was
+    /// set before each headset had one was set for some headset, most likely, and
+    /// went on moving the words on the speaker, ahead of the song.
+    private static var place: String {
+        #if os(iOS)
+        headset.map { "\(key):\($0.id)" } ?? key + ":phone"
+        #else
+        key
+        #endif
+    }
 
     /// Asked of the shared side rather than restated here, so the sheet's
     /// stepper buttons cannot end up with a different step or a different range

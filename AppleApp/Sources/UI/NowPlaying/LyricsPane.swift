@@ -75,6 +75,7 @@ struct LyricsPane: View {
     /// True while the listener is scrolling the list themselves, which stands the
     /// auto-scroll down until they have been still for a moment.
     @State private var reading = false
+    @State private var standDown: Task<Void, Never>?
     /// Where on the page a tap starts bringing the hidden controls back.
     @State private var revealLine: CGFloat = .infinity
     @State private var focus = LyricFocusState()
@@ -177,7 +178,7 @@ struct LyricsPane: View {
         // Every row counts, sung or untimed: one left out of the count would sit
         // where the row above it hangs down to.
         let step = reduceMotion || !PlayerLook.shared.on(.cascade) ? 0 : min(max(0, row.id - focus.lead), LyricStyle.cascadeReach)
-        guard row.timed else { return LyricRowLook(alpha: 0.9, blur: 0, scale: 1, step: step) }
+        guard row.timed else { return LyricRowLook(alpha: reading ? LyricStyle.browsingAlpha : 0.9, blur: 0, scale: 1, step: step) }
         if active { return LyricRowLook(alpha: 1, blur: 0, scale: 1, step: step) }
         if reading { return LyricRowLook(alpha: LyricStyle.browsingAlpha, blur: 0, scale: LyricStyle.inactiveScale, step: step) }
         let falloff = phoneColumn ? LyricStyle.falloffAlphaPhone : LyricStyle.falloffAlpha
@@ -193,6 +194,13 @@ struct LyricsPane: View {
             scale: LyricStyle.inactiveScale,
             step: step
         )
+    }
+
+    /// To a line that was tapped, which ends the looking about.
+    private func seek(_ target: Double) {
+        standDown?.cancel()
+        reading = false
+        onSeek?(target)
     }
 
     private var tapMode: LyricTapMode {
@@ -225,7 +233,7 @@ struct LyricsPane: View {
                 clock: clock,
                 onTap: { point in
                     if reveals(point) { onRevealControls?() }
-                    else if !picking, let target = seekTarget(for: row) { onSeek?(target) }
+                    else if !picking, let target = seekTarget(for: row) { seek(target) }
                 }
             )
         } else {
@@ -250,7 +258,7 @@ struct LyricsPane: View {
                     if reveals(point) { onRevealControls?(); return }
                     switch mode {
                     case .pick: toggleShareSelection(row.id)
-                    case .seek: if let target = seekTarget(for: row) { onSeek?(target) }
+                    case .seek: if let target = seekTarget(for: row) { seek(target) }
                     }
                 }
             )
@@ -366,6 +374,25 @@ struct LyricsPane: View {
                         }
                         .animation(reduceMotion ? LyricStyle.settleStill : LyricStyle.settle, value: subs)
                         .scrollIndicators(.never)
+                        // The listener's own scroll stands the auto-scroll down
+                        // until the list has been still for a moment: not from
+                        // when the finger is lifted, with the list still going.
+                        .onScrollPhaseChange { _, phase in
+                            if phase == .interacting {
+                                standDown?.cancel()
+                                reading = true
+                            } else if phase == .idle, reading {
+                                standDown?.cancel()
+                                standDown = Task { @MainActor in
+                                    try? await Task.sleep(for: .seconds(2.5))
+                                    guard !Task.isCancelled, reading else { return }
+                                    reading = false
+                                    withAnimation(reduceMotion ? LyricStyle.settleStill : LyricStyle.settle) {
+                                        proxy.scrollTo(self.focus.lead, anchor: scrollAnchor)
+                                    }
+                                }
+                            }
+                        }
                         // The gaps between lines; a line takes its own taps.
                         .onTapGesture { if reveals($0) { onRevealControls?() } }
                         .coordinateSpace(.named(LyricStyle.page))
@@ -395,6 +422,7 @@ struct LyricsPane: View {
                             proxy.scrollTo(focus.lead, anchor: scrollAnchor)
                         }
                         .onChange(of: trackId) { _, _ in
+                            standDown?.cancel()
                             reading = false
                             proxy.scrollTo(focus.lead, anchor: scrollAnchor)
                         }
@@ -407,16 +435,10 @@ struct LyricsPane: View {
                                 proxy.scrollTo(index, anchor: scrollAnchor)
                             }
                         }
-                        // The reader's own scroll stands the auto-scroll down
-                        // until they have been still for a moment. This is a
-                        // separate gesture rather than a `DragGesture` on the
-                        // ScrollView so it does not compete with the scroll
-                        // itself — simultaneous, and only asked whether a finger
-                        // is down.
+                        // Beside the scroll itself, not in its place.
                         .simultaneousGesture(
                             DragGesture(minimumDistance: 4)
                                 .onChanged { value in
-                                    reading = true
                                     // Advancing through the transcript (finger
                                     // moves up) gives the lyrics the whole view;
                                     // scrolling back reveals the deck again.
@@ -424,11 +446,6 @@ struct LyricsPane: View {
                                         onFocusLyrics?()
                                     } else if value.translation.height > 20, !sourceVisible {
                                         onRevealControls?()
-                                    }
-                                }
-                                .onEnded { _ in
-                                    withAnimation(.easeOut(duration: 1.6).delay(2.5)) {
-                                        reading = false
                                     }
                                 }
                         )

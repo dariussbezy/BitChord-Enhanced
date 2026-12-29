@@ -204,8 +204,10 @@ private fun Page(page: LyricPage, picking: LyricPicking, controlsUp: Boolean, on
         ) {
             itemsIndexed(page.rows, key = { _, row -> row.id }, contentType = { _, row -> row.gap }) { _, row ->
                 val target = if (row.timed) (row.timeMs + timing).coerceAtLeast(0) / 1000.0 else null
-                if (row.gap) Gap(row, page, focus, clock, reading) { target?.let(Player::seek) }
-                else Row(row, page, focus, clock, reading, subs[row.id], picking, loop?.line == row.id && loop.song == Player.current?.id, target)
+                // The line that was tapped is the one to go to, at once: the clock is only looked at now and then.
+                val go: (Double) -> Unit = { focus = page.focus(row.timeMs + 1); reading = false; Player.seek(it) }
+                if (row.gap) Gap(row, page, focus, clock, reading) { target?.let(go) }
+                else Row(row, page, focus, clock, reading, subs[row.id], picking, loop?.line == row.id && loop.song == Player.current?.id, target, go)
             }
         }
         Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -232,12 +234,12 @@ private fun Page(page: LyricPage, picking: LyricPicking, controlsUp: Boolean, on
 private fun positionKey() = Player.positionSecond.toLong()
 
 @Composable
-private fun Row(row: LyricRow, page: LyricPage, focus: LyricFocusState, clock: State<Long>, reading: Boolean, sub: String?, picking: LyricPicking, looped: Boolean, target: Double?) {
+private fun Row(row: LyricRow, page: LyricPage, focus: LyricFocusState, clock: State<Long>, reading: Boolean, sub: String?, picking: LyricPicking, looped: Boolean, target: Double?, seek: (Double) -> Unit) {
     val still = LocalReduceMotion.current
     val active = row.id in focus.active
     val distance = kotlin.math.abs(row.id - focus.lead)
     val step = if (still || !page.synced || !Look.on(PlayerSwitch.Cascade)) 0 else (row.id - focus.lead).coerceIn(0, 6)
-    val alphaTo = when { !page.synced -> 0.95f; !row.timed -> 0.9f; active -> 1f; reading -> 0.72f; else -> alphas[distance.coerceIn(1, alphas.size - 1)] }
+    val alphaTo = when { !page.synced -> 0.95f; active || reading -> 1f; !row.timed -> 0.9f; else -> alphas[distance.coerceIn(1, alphas.size - 1)] }
     val blurTo = if (!page.synced || active || reading || !row.timed || Build.VERSION.SDK_INT < 31 || !Prefs.bool("lyrics_blur", true) || Power.low) 0f else blurs[distance.coerceAtMost(blurs.size - 1)]
     val scaleTo = if (page.synced && row.timed && !active) 0.95f else 1f
     val wait = (step * 45).toLong()
@@ -251,7 +253,7 @@ private fun Row(row: LyricRow, page: LyricPage, focus: LyricFocusState, clock: S
                 this.alpha = alpha; scaleX = scale; scaleY = scale; translationY = drop.dp.toPx(); transformOrigin = TransformOrigin(if (right) 1f else 0f, 0.5f)
                 renderEffect = if (blur > 0.15f && Build.VERSION.SDK_INT >= 31) RenderEffect.createBlurEffect(blur.dp.toPx(), blur.dp.toPx(), Shader.TileMode.DECAL).asComposeRenderEffect() else null
             }.clip(rounded(10.dp)).background(Color.White.copy(alpha = fill))
-                .held({ held(row, page, picking, looped) }, dark = true) { if (picking.active) picking.toggle(row, page.rows) else target?.let { Haptics.play(Haptic.Select); Player.seek(it) } }
+                .held({ held(row, page, picking, looped) }, dark = true) { if (picking.active) picking.toggle(row, page.rows) else target?.let { Haptics.play(Haptic.Select); seek(it) } }
                 .padding(start = if (page.duet && end) 54.dp else 10.dp, end = if (page.duet && !end) 54.dp else 10.dp).padding(vertical = 8.dp),
             Arrangement.spacedBy(2.dp),
         ) {
@@ -290,7 +292,7 @@ private fun Gap(row: LyricRow, page: LyricPage, focus: LyricFocusState, clock: S
     val height by animateDpAsState(if (open) 49.dp else 0.dp, if (still) Motion.easeInOut(0.25) else if (open) Motion.smooth(0.8) else Motion.spring(0.68, 0.84), label = "gap")
     val distance = kotlin.math.abs(row.id - focus.lead)
     val step = if (still || !Look.on(PlayerSwitch.Cascade)) 0 else (row.id - focus.lead).coerceIn(0, 6)
-    val alpha by delayed(if (playing) 1f else if (reading) 0.72f else alphas[distance.coerceIn(1, alphas.size - 1)], step * 45L)
+    val alpha by delayed(if (playing || reading) 1f else alphas[distance.coerceIn(1, alphas.size - 1)], step * 45L)
     val drop by delayed(step * 10f, step * 45L)
     Box(Modifier.fillMaxWidth().height(height).clipToBounds().tap(onTap = onTap).padding(horizontal = 10.dp).graphicsLayer { this.alpha = alpha; translationY = drop.dp.toPx() }, contentAlignment = Alignment.CenterStart) {
         AnimatedVisibility(open && !playing, enter = fadeIn(), exit = fadeOut()) { Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { repeat(3) { Box(Modifier.size(13.dp).background(Color.White.copy(alpha = 0.7f), CapsuleShape)) } } }

@@ -283,10 +283,27 @@ object LyricFitter {
         return out
     }
 
+    private val vowels = "aeiouyæøœаеёиоуыэюяіїєαεηιουω".toSet()
+
+    /** How long a word takes to sing, against others: by its syllables, and half as much by its letters. */
+    fun sungLength(word: String): Long {
+        var letters = 0L; var syllables = 0L; var whole = 0L; var inVowel = false
+        // Accents stand by themselves then, and are no letters.
+        for (letter in LyricAlphabet.points(java.text.Normalizer.normalize(word.lowercase(), java.text.Normalizer.Form.NFD))) {
+            // Of a Korean syllable, which has come apart too, its first sound counts.
+            if (LyricLetters.isUnspaced(letter) || letter in 0x1100..0x115F) { whole += 3; continue }
+            if (letter in 0x1160..0x11FF || !Character.isLetter(letter)) continue
+            letters++
+            val vowel = Character.isBmpCodePoint(letter) && letter.toChar() in vowels
+            if (vowel && !inVowel) syllables++
+            inVowel = vowel
+        }
+        return max(1L, whole + if (letters > 0) (max(1L, syllables) * 3 + letters) / 2 else 0)
+    }
+
     /** Words lit at an even pace until they have been heard. */
     fun filled(lines: List<LyricLineDto>): List<LyricLineDto> {
         fun start(line: LyricLineDto) = line.words.firstOrNull()?.startMs ?: line.timeMs
-        fun weight(word: String) = LyricAlphabet.points(word).sumOf { if (LyricLetters.isUnspaced(it)) 3L else if (Character.isLetter(it)) 1L else 0L }
         var until: Long? = null
         val room = arrayOfNulls<Long>(lines.size)
         for (index in lines.indices.reversed()) { val at = start(lines[index]); if (at > 0 || index == 0) { room[index] = until?.let { it - at }; until = at } }
@@ -297,13 +314,15 @@ object LyricFitter {
             if (!needsWords(line) || line.timeMs <= 0 && index != 0) return@forEachIndexed
             val words = LyricLetters.words(line.text)
             if (words.size < 2) return@forEachIndexed
-            val weights = words.map { max(1, weight(it)) }
+            val weights = words.map(::sungLength)
             parts[index] = Part(words, weights, weights.sum())
             room[index]?.let { if (it > 0) paces += it / weights.sum() }
         }
         if (paces.size < 3) return lines
         paces.sort()
-        val pace = paces[paces.size * 3 / 20].coerceIn(45, 140)
+        // The quickest lines leave no rest before the next one, so they say how fast the song is
+        // sung, and most of it is sung a little slower. Words must not run ahead of the voice.
+        val pace = (paces[paces.size / 10] * 13 / 10).coerceIn(45, 140)
         return lines.mapIndexed { index, line ->
             val part = parts[index] ?: return@mapIndexed line
             val length = min(part.total * pace, room[index]?.let { it * 17 / 20 } ?: Long.MAX_VALUE)
