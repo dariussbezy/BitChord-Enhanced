@@ -610,7 +610,7 @@ private struct WordSheet {
             moves[row] = (by, abs(said - CGFloat(ours)) <= abs(said - CGFloat(real)))
         }
 
-        words = found.runs.compactMap { run in
+        words = Self.rowAfterRow(found.runs).compactMap { run in
             // The spaces between words: nothing to light.
             guard run.timing != nil else { return nil }
             // Whole pixels, or the cut would be drawn softened.
@@ -636,6 +636,31 @@ private struct WordSheet {
 
     /// Every other word of every other line has a sheet of its own.
     static let shades = 4
+
+    /// A word too long for its row goes on in the next one. It is lit there
+    /// once the first row is through, not in both at the same time.
+    private static func rowAfterRow(_ runs: [Found.Run]) -> [Found.Run] {
+        var out = runs
+        var at = 0
+        while at < out.count {
+            var end = at + 1
+            guard let whole = out[at].timing else { at = end; continue }
+            while end < out.count, let next = out[end].timing, next.startMs == whole.startMs, next.endMs == whole.endMs { end += 1 }
+            let total = out[at..<end].reduce(0) { $0 + $1.rect.width }
+            if out[end - 1].row != out[at].row, total > 0 {
+                let lasts = Double(whole.endMs - whole.startMs)
+                var said: CGFloat = 0
+                for index in at..<end {
+                    let from = whole.startMs + Int64(lasts * Double(said / total))
+                    said += out[index].rect.width
+                    let until = index == end - 1 ? whole.endMs : whole.startMs + Int64(lasts * Double(said / total))
+                    out[index].timing = LyricWordTiming(startMs: from, endMs: until)
+                }
+            }
+            at = end
+        }
+        return out
+    }
 
     /// Only how much ink there is: the color is known.
     private static func ink(of image: CGImage) -> LyricInk? {
@@ -668,7 +693,7 @@ private struct WordSheet {
         struct Run {
             let row: Int
             let rect: CGRect
-            let timing: LyricWordTiming?
+            var timing: LyricWordTiming?
             let rightToLeft: Bool
             let shade: Int
         }

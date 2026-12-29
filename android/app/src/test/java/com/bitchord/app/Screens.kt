@@ -243,6 +243,18 @@ class Screens {
         after(500); shoot("g_sung")
     }
 
+    /** A word too long for its row goes on in the next one: lit row after row, and no other word is drawn with it. */
+    @Test fun broken() {
+        assumeTrue(folder.isNotEmpty())
+        val text = "Baga tichi-tica-tichi-tichi-tichi-tichitoc"
+        val line = com.bitchord.app.ui.player.SungText(text, listOf(com.bitchord.app.ui.player.SungWord(0, 4, 0, 400), com.bitchord.app.ui.player.SungWord(5, text.length, 400, 3400)))
+        val look = com.bitchord.app.ui.player.SungLook(0.45f, 3.dp, 0.62f, 6.dp, 30.dp, 900, true)
+        show { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(androidx.compose.ui.graphics.Color.Black).padding(20.dp)) { for (at in listOf(200L, 900, 1900, 2900, 4000)) {
+            val now = androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(at) }
+            com.bitchord.app.ui.player.SungLine(line, com.bitchord.app.ui.kit.Type.largeTitle, look, true, now, androidx.compose.ui.Modifier.padding(vertical = 10.dp)) } } }
+        after(500); shoot("g_broken")
+    }
+
     /** A switch shows what it was set to at once, not when the page is opened again. */
     @Test fun switches() {
         assumeTrue(folder.isNotEmpty())

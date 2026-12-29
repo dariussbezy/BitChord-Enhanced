@@ -91,20 +91,12 @@ fun SungLine(
             val set = holder[0]
             val under = if (look.shadow > 0) Shadow(Color.Black.copy(alpha = look.shadow), Offset(0f, 1.dp.toPx()), 4.dp.toPx()) else null
             if (set == null) return@drawWithCache onDrawBehind { }
-            val words = sung.words.filter { it.to <= set.layoutInput.text.length }.map { word ->
-                val a = set.getBoundingBox(word.from); val b = set.getBoundingBox((word.to - 1).coerceAtLeast(word.from))
-                if (b.top > a.top + 1) Placed(word, 0f, a.top, set.size.width.toFloat(), b.bottom, false)
-                else Placed(word, min(a.left, b.left), a.top, max(a.right, b.right), a.bottom, b.right < a.right).also {
-                    // A word that is held glows past its own edges, so it is set by itself: cut out of the line it would light bits of its neighbours.
-                    if (word.endMs - word.startMs >= look.heldMs) {
-                        val alone = measurer.measure(set.layoutInput.text.text.substring(word.from, word.to).trimEnd(), style, maxLines = 1, softWrap = false)
-                        it.alone = alone; it.up = set.getLineBaseline(set.getLineForOffset(word.from)) - alone.firstBaseline
-                    }
-                }
-            }
+            // Only a line that is lit is drawn word by word.
+            var placed: List<Placed>? = null
             onDrawBehind {
                 val on = light.value
-                if (on <= 0f || words.isEmpty()) { drawText(set, color, shadow = under); return@onDrawBehind }
+                val words = if (on <= 0f) emptyList() else placed ?: place(sung, set, style, measurer).also { placed = it }
+                if (words.isEmpty()) { drawText(set, color, shadow = under); return@onDrawBehind }
                 val ms = clock.value
                 val dim = 1 + (look.unsung - 1) * on
                 val rise = if (still) 0f else look.rise.toPx()
@@ -114,42 +106,66 @@ fun SungLine(
     )
 }
 
-private class Placed(val word: SungWord, val left: Float, val top: Float, val right: Float, val bottom: Float, val rtl: Boolean) {
-    var alone: TextLayoutResult? = null
-    /** Where [alone] begins, so that its letters stand on the line. */
-    var up = 0f
+/** A word, or as much of it as stands in one row; [alone] is it set by itself, from [up] so that its letters stand on the line. */
+private class Placed(val startMs: Long, val endMs: Long, val left: Float, val top: Float, val right: Float, val bottom: Float, val rtl: Boolean, val alone: TextLayoutResult?, val up: Float)
+
+/**
+ * Where the words of a line are. Each is set by itself: cut out of the line, it
+ * brings bits of the words and rows around it along as it rises, grows and glows.
+ * One that goes on in the next row is lit row after row.
+ */
+private fun place(sung: SungText, set: TextLayoutResult, style: TextStyle, measurer: TextMeasurer): List<Placed> = buildList {
+    val text = set.layoutInput.text.text
+    for (word in sung.words) {
+        if (word.to > text.length || word.to <= word.from) continue
+        val rows = (set.getLineForOffset(word.from)..set.getLineForOffset(word.to - 1)).mapNotNull { row ->
+            val from = max(word.from, set.getLineStart(row)); val to = min(word.to, set.getLineEnd(row))
+            if (to > from) Triple(row, from, to) else null
+        }
+        val boxes = rows.map { (_, from, to) -> set.getBoundingBox(from) to set.getBoundingBox(to - 1) }
+        val wide = boxes.map { (a, b) -> max(a.right, b.right) - min(a.left, b.left) }
+        val total = wide.sum().coerceAtLeast(1f)
+        var said = 0f
+        rows.forEachIndexed { i, (row, from, to) ->
+            val (a, b) = boxes[i]
+            val rtl = b.right < a.right
+            val start = word.startMs + ((word.endMs - word.startMs) * (said / total)).toLong()
+            said += wide[i]
+            val end = if (i == rows.lastIndex) word.endMs else word.startMs + ((word.endMs - word.startMs) * (said / total)).toLong()
+            // Letters that join their neighbours look different alone, and a line that is cut short has its dots to show.
+            val joined = rtl && ((from > 0 && text[from - 1].isLetter()) || (to < text.length && text[to].isLetter()))
+            val alone = if (joined || set.hasVisualOverflow) null else measurer.measure(text.substring(from, to), style, maxLines = 1, softWrap = false)
+            add(Placed(start, end, min(a.left, b.left), a.top, max(a.right, b.right), a.bottom, rtl, alone, if (alone == null) 0f else set.getLineBaseline(row) - alone.firstBaseline))
+        }
+    }
 }
 
 private fun DrawScope.word(set: TextLayoutResult, at: Placed, ms: Long, color: Color, dim: Float, rise: Float, look: SungLook, on: Float, under: Shadow?, still: Boolean) {
-    val word = at.word
-    val lasts = max(1L, word.endMs - word.startMs)
-    val t = ((ms - word.startMs) / lasts.toFloat())
-    val lift = if (ms < word.startMs) 0f else rise * outCubic((ms - word.startMs) / max(lasts / 3f, 250f))
+    val lasts = max(1L, at.endMs - at.startMs)
+    val t = (ms - at.startMs) / lasts.toFloat()
+    val lift = if (ms < at.startMs) 0f else rise * outCubic((ms - at.startMs) / max(lasts / 3f, 250f))
     val held = look.heldMs in 1..lasts && t in 0f..1f && !still
     val wave = if (held) sin(PI * t).toFloat() else 0f
-    val room = 14.dp.toPx() * (if (held) 1.6f else 0.18f)
-    // A word is cut out of the whole line, so that it stands exactly where the paragraph has it.
+    val alone = at.alone
+    val text = alone ?: set
+    val place = if (alone != null) Offset(at.left, at.up) else Offset.Zero
     translate(0f, -lift) {
         val swell = if (look.swells && held) 1 + min(0.03f * lasts / 1000f, 0.06f) * wave * on else 1f
         scale(swell, swell, Offset((at.left + at.right) / 2, (at.top + at.bottom) / 2)) {
-            clipRect(at.left - room, at.top - room - 4.dp.toPx(), at.right + room, at.bottom + room + 4.dp.toPx()) {
-                clip(at, held, room) {
-                    when {
-                        t >= 1f -> drawText(set, color, shadow = under)
-                        t <= 0f -> drawText(set, color.copy(alpha = color.alpha * dim), shadow = under)
-                        else -> {
-                            val feather = look.feather.toPx(); val wide = at.right - at.left
-                            val run = wide + feather
-                            // A brush goes by the text it is drawn with.
-                            val own = if (held && at.alone != null) at.left else 0f
-                            val front = (if (at.rtl) at.right - run * t else at.left - feather + run * t) - own
-                            val bright = color; val faint = color.copy(alpha = color.alpha * dim)
-                            val brush = if (at.rtl) Brush.horizontalGradient(listOf(faint, bright), front, front + feather) else Brush.horizontalGradient(listOf(bright, faint), front, front + feather)
-                            val glow = if (held && look.glow > 0) Shadow(color.copy(alpha = look.glow * wave * on), Offset.Zero, look.glowRadius.toPx() * 1.4f) else under
-                            // Said each time: a brush takes over the transparency of what was drawn before it.
-                            val alone = at.alone
-                            if (held && alone != null) drawText(alone, brush, Offset(at.left, at.up), alpha = 1f, shadow = glow) else drawText(set, brush, alpha = 1f, shadow = glow)
-                        }
+            cut(at) {
+                when {
+                    t >= 1f -> drawText(text, color, place, shadow = under)
+                    t <= 0f -> drawText(text, color.copy(alpha = color.alpha * dim), place, shadow = under)
+                    else -> {
+                        val feather = look.feather.toPx()
+                        val run = at.right - at.left + feather
+                        // A brush goes by the text it is drawn with.
+                        val front = (if (at.rtl) at.right - run * t else at.left - feather + run * t) - place.x
+                        val faint = color.copy(alpha = color.alpha * dim)
+                        val brush = Brush.horizontalGradient(if (at.rtl) listOf(faint, color) else listOf(color, faint), front, front + feather)
+                        val glow = if (held && alone != null && look.glow > 0) Shadow(color.copy(alpha = look.glow * wave * on), Offset.Zero, look.glowRadius.toPx() * 1.4f) else under
+                        // Said each time: a brush takes over the transparency of what was drawn before it.
+                        drawText(text, brush, place, alpha = 1f, shadow = glow)
                     }
                 }
             }
@@ -157,9 +173,9 @@ private fun DrawScope.word(set: TextLayoutResult, at: Placed, ms: Long, color: C
     }
 }
 
-/** Neighbours keep out of each other's cut; only a glowing word is let out of its own. */
-private inline fun DrawScope.clip(at: Placed, held: Boolean, room: Float, draw: DrawScope.() -> Unit) {
-    if (held) draw() else clipRect(at.left - 1.dp.toPx(), at.top - room - 4.dp.toPx(), at.right + 1.dp.toPx(), at.bottom + room + 4.dp.toPx()) { draw() }
+/** A word that is not set by itself is cut out of its line, with nothing of the others. */
+private inline fun DrawScope.cut(at: Placed, draw: DrawScope.() -> Unit) {
+    if (at.alone != null) draw() else clipRect(at.left - 1.dp.toPx(), at.top, at.right + 1.dp.toPx(), at.bottom) { draw() }
 }
 
 /** The three dots of a stretch without words: they fill one by one, breathe, and go with a last swell. */
