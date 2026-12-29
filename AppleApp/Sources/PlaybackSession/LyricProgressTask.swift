@@ -21,12 +21,15 @@ import UIKit
 /// of the task by nothing (Apple says so itself: developer.apple.com/forums/
 /// thread/818889). Pressed over another app it pauses the song, as a stop button
 /// over a song is taken to; with the phone locked or BitChord open nobody can have
-/// pressed it, and the song plays on. The progress is offered as one that can be paused and
-/// resumed, for the day iOS has buttons for that.
+/// pressed it, and the song plays on.
 ///
 /// Made small by the listener, one stays small for as long as it lives, and an
-/// app is not told. So each time BitChord is opened another takes its place, open
-/// again over the next app: before, only a restart of the app brought that.
+/// app is not told. So each time BitChord is opened it is ended and another
+/// begins, open again over the next app: before, only a restart brought that.
+///
+/// There is one at a time, always under the same name, as Brave has it. With a
+/// name for each, and the next begun before the last had ended, iOS kept the rows
+/// of all that were done, and "Completed" stood beside the words.
 @MainActor
 final class LyricProgressTask {
     static let shared = LyricProgressTask()
@@ -47,9 +50,8 @@ final class LyricProgressTask {
     private var asksAway = false
     /// BitChord was left since the task began, and once it is open again the task
     /// is due to be followed by a new one.
-    private var wasAway = false, renews = false
-    /// Paused from the activity itself, which then waits to be resumed from.
-    private var pausedThere = false
+    private var wasAway = false
+    private var openSince: Date?
     private var shown: (title: String, subtitle: String)?
     /// What the progress counts for the song playing: it only ever goes up, from
     /// one song to the next as well.
@@ -62,8 +64,14 @@ final class LyricProgressTask {
     private static let room = 178.0
     private static let font = UIFont.systemFont(ofSize: 17, weight: .semibold)
 
-    /// How long it outlives the song: paused in the app, and paused from it.
-    private static let pauseSeconds = 5.0, pausedThereSeconds = 20.0
+    /// How long it outlives the song.
+    private static let pauseSeconds = 5.0
+    /// Between one that ended and the next: under the same name, iOS could take
+    /// the new one for the old.
+    private static let gap = 1.0
+    /// A look into BitChord shorter than this leaves the words as they are: a
+    /// new task may only be asked for with the app open.
+    private static let look = 2.0
     /// How often the progress moves.
     private static let step = 3.0
 
@@ -99,20 +107,11 @@ final class LyricProgressTask {
         return declared.first { $0 == app + ".lyrics" }
     }()
     private static var registered = false
-    /// The name the last one was asked for under. Each has its own: iOS keeps the
-    /// row of one that ended for as long as it likes, and one asked for under the
-    /// same name meanwhile is taken for it.
-    private var name: String?
 
     /// From the app's init, once.
     static func register() {
         guard #available(iOS 26.0, *), !registered, let identifier else { return }
-        registered = register(identifier)
-    }
-
-    @available(iOS 26.0, *)
-    private static func register(_ name: String) -> Bool {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: name, using: .main) { task in
+        registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
             MainActor.assumeIsolated {
                 guard let task = task as? BGContinuedProcessingTask else { return task.setTaskCompleted(success: true) }
                 shared.began(task)
@@ -126,11 +125,7 @@ final class LyricProgressTask {
             refused(String(localized: "This copy was signed under another name, so iOS does not allow it"))
             return
         }
-        let own = identifier + "." + String(UUID().uuidString.prefix(8))
-        let name = Self.register(own) ? own : identifier
-        self.name = name
-        let request = BGContinuedProcessingTaskRequest(identifier: name, title: title, subtitle: subtitle)
-        request.strategy = .fail
+        let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: title, subtitle: subtitle)
         do {
             try BGTaskScheduler.shared.submit(request)
             asked = Date()
@@ -155,11 +150,8 @@ final class LyricProgressTask {
     private func began(_ task: BGContinuedProcessingTask) {
         asked = nil
         guard on, let player, let song = player.current else { return Self.complete(task) }
-        // The one it takes the place of goes only now, so there is always one.
         if let before = self.task as? BGContinuedProcessingTask, before !== task { Self.complete(before) }
         self.task = task
-        renews = false
-        pausedThere = false
         refusals = 0
         problem = nil
         shown = nil
@@ -176,13 +168,6 @@ final class LyricProgressTask {
                 guard let self, let now = self.task, ObjectIdentifier(now) == ended else { return }
                 self.stopped()
             }
-        }
-        task.progress.isPausable = true
-        task.progress.pausingHandler = { [weak self] in
-            Task { @MainActor in self?.pressed(pause: true) }
-        }
-        task.progress.resumingHandler = { [weak self] in
-            Task { @MainActor in self?.pressed(pause: false) }
         }
         update(task, song, player)
     }
@@ -209,26 +194,22 @@ final class LyricProgressTask {
         if pressed, let player, player.isPlaying { player.togglePlayPause() }
     }
 
-    private func pressed(pause: Bool) {
-        guard task != nil, let player else { return }
-        pausedThere = pause
-        if player.isPlaying == pause { player.togglePlayPause() }
-    }
-
     private func finish() {
-        if #available(iOS 26.0, *), asked != nil, let name {
-            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: name)
+        if #available(iOS 26.0, *), asked != nil, let identifier = Self.identifier {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
         }
         asked = nil
-        if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask { Self.complete(task) }
+        if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask {
+            // Ended here, and not by iOS as well a moment later.
+            task.expirationHandler = nil
+            Self.complete(task)
+        }
         forget()
     }
 
     private func forget() {
         task = nil
-        renews = false
         shown = nil
-        pausedThere = false
     }
 
     // MARK: - With the song
@@ -244,58 +225,43 @@ final class LyricProgressTask {
         if player.state == .stopped || player.state == .paused {
             let since = stillSince ?? Date()
             stillSince = since
-            let stays = pausedThere ? Self.pausedThereSeconds : Self.pauseSeconds
-            if task != nil || asked != nil, Date().timeIntervalSince(since) > stays { finish() }
+            if task != nil || asked != nil, Date().timeIntervalSince(since) > Self.pauseSeconds { finish() }
             return
         }
         if stillSince != nil {
             stillSince = nil
             asksAway = task == nil
         }
-        if player.isPlaying { pausedThere = false }
-        switch UIApplication.shared.applicationState {
-        case .background: wasAway = true
-        case .active where wasAway:
-            wasAway = false
-            renews = task != nil
-        default: break
+        let open = UIApplication.shared.applicationState == .active
+        if !open {
+            openSince = nil
+            if UIApplication.shared.applicationState == .background { wasAway = true }
+        } else if wasAway {
+            let since = openSince ?? Date()
+            openSince = since
+            if task == nil {
+                wasAway = false
+            } else if Date().timeIntervalSince(since) >= Self.look {
+                wasAway = false
+                finish()
+                retryAfter = Date().addingTimeInterval(Self.gap)
+                // Left again before that, it is still asked for, once.
+                asksAway = true
+            }
         }
         reader.read(player.lyrics)
         guard let task = task as? BGContinuedProcessingTask else {
             if let asked, Date().timeIntervalSince(asked) > 15 {
                 finish()
-                if UIApplication.shared.applicationState == .active { refused(String(localized: "iOS did not start it")) }
+                if open { refused(String(localized: "iOS did not start it")) }
             }
-            let open = UIApplication.shared.applicationState == .active
-            guard asked == nil, reader.timed, player.isPlaying, open ? Date() >= retryAfter : asksAway else { return }
+            guard asked == nil, reader.timed, player.isPlaying, Date() >= retryAfter, open || asksAway else { return }
             asksAway = false
             let words = self.words(song, player)
             ask(title: words.title, subtitle: words.subtitle, away: !open)
             return
         }
-        // Resumed in the app: its own button says so again.
-        if player.isPlaying, task.progress.isPaused { task.progress.resume() }
         update(task, song, player)
-        renew(song, player)
-    }
-
-    /// Asks for the task that takes the place of the one there is. Where iOS does
-    /// not take a second beside it, the first is ended and the next tick asks.
-    @available(iOS 26.0, *)
-    private func renew(_ song: QueueEntry, _ player: PlaybackController) {
-        let open = UIApplication.shared.applicationState == .active
-        if let asked {
-            guard Date().timeIntervalSince(asked) > 5 else { return }
-            if open { finish(); return }
-            // Left again meanwhile: the one there is stays.
-            if let name { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: name) }
-            self.asked = nil
-        }
-        guard renews, open, reader.timed, player.isPlaying else { return }
-        renews = false
-        let words = self.words(song, player)
-        ask(title: words.title, subtitle: words.subtitle, away: true)
-        if asked == nil { finish() }
     }
 
     /// The song's name and artist stand in where there are no words.
