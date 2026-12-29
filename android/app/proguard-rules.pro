@@ -15,3 +15,4 @@
 -dontwarn org.ietf.jgss.**
 -dontwarn javax.security.auth.kerberos.**
 -dontwarn org.bouncycastle.**
+-dontwarn java.rmi.UnmarshalException
