@@ -230,7 +230,7 @@ private fun DrawScope.picture(image: ImageBitmap, x: Float, y: Float, w: Float, 
  * go on below the cover, whose foot is at [seam].
  */
 @Composable
-fun PlayerBackdrop(entry: QueueEntry?, open: Boolean, seam: Float, hero: Boolean, lyrics: Boolean = false) {
+fun PlayerBackdrop(entry: QueueEntry?, open: Boolean, seam: Float, hero: Boolean, lyrics: Boolean = false, film: () -> Float = { 0f }) {
     val layers = rememberBackdrops(entry)
     val away by animateFloatAsState(if (open) 1f else 0f, if (open) Motion.easeOut(0.2) else Motion.easeInOut(0.28, 0.2), label = "backdrop")
     val still = LocalReduceMotion.current
@@ -240,9 +240,16 @@ fun PlayerBackdrop(entry: QueueEntry?, open: Boolean, seam: Float, hero: Boolean
     Canvas(Modifier.fillMaxSize()) {
         drawRect(Color.Black)
         val w = size.width; val h = size.height
+        // Around a film there is no cover to go on from: only its colours, as around a cover with an edge.
+        val loose = if (hero) film() else 1f
         for (layer in layers.all) {
             val look = layer.item; val a = layer.alpha.value
-            if (away < 1f && !hero) {
+            if (away < 1f && hero && loose < 1f) {
+                picture(look.under, 0f, 0f, w, seam, a, 0..0)
+                picture(look.under, 0f, seam, w, h - seam, a)
+            }
+            if (away < 1f && loose > 0f) {
+                val a = a * loose
                 drawRect(look.base, alpha = a)
                 val r = max(w, h) * 0.7f
                 for (i in 0..3) {
@@ -251,14 +258,10 @@ fun PlayerBackdrop(entry: QueueEntry?, open: Boolean, seam: Float, hero: Boolean
                     drawRect(Brush.radialGradient(0f to look.blobs[i].copy(alpha = 0.85f), 0.45f to look.blobs[i].copy(alpha = 0.42f), 1f to look.blobs[i].copy(alpha = 0f), center = Offset(x, y), radius = r), alpha = a)
                 }
             }
-            if (away < 1f && hero) {
-                picture(look.under, 0f, 0f, w, seam, a, 0..0)
-                picture(look.under, 0f, seam, w, h - seam, a)
-            }
             // Fills the screen as the cover would, its middle in the middle.
             if (away > 0f) { val side = max(w, h); picture(look.blurred, (w - side) / 2, (h - side) / 2, side, side, a * away) }
         }
-        if (away < 1f) drawRect(Brush.verticalGradient(*(if (hero) underHero else underSleeve), startY = seam, endY = h), Offset(0f, seam), Size(w, h - seam), 1 - away)
+        if (away < 1f) drawRect(Brush.verticalGradient(*(if (hero) underHero else underSleeve), startY = seam, endY = h), Offset(0f, seam), Size(w, h - seam), (1 - away) * if (hero) 1 - loose else 1f)
         if (away > 0f) drawRect(Brush.verticalGradient(*foot), alpha = away)
     }
     // Behind the words it moves on, out of focus: drawn small and scaled up, which costs next to nothing.

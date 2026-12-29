@@ -43,7 +43,7 @@ BitChord does a lot, but its screens were crowded. This version starts clean, wi
 
 **On Android**
 - The same screens, animations and settings as on the iPhone, with the same engine for playback and Automix.
-- Words light one by one where a source has their times. The phone does not work them out itself, as the iPhone does.
+- Words light one by one where a source has their times. For the rest, the phone listens for them once the word timing model is downloaded.
 - Lyrics float over other apps in a small window.
 - Dolby Atmos plays through the phone's own decoder; where a phone has none, the song plays in stereo from another source. Casting reaches Google Cast devices, not AirPlay ones.
 - A folder of music on a computer or a NAS plays over SMB or WebDAV.

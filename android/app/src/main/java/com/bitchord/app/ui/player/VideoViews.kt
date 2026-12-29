@@ -53,6 +53,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.bitchord.app.data.Haptic
 import com.bitchord.app.data.Haptics
 import com.bitchord.app.player.MusicVideo
@@ -90,9 +93,15 @@ object VideoWindow {
     }
 }
 
+/** Asks for the picture while the app can be seen. */
+@Composable
+fun Watching() {
+    if (LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)) DisposableEffect(Unit) { MusicVideo.watch(true); onDispose { MusicVideo.watch(false) } }
+}
+
 @Composable
 fun VideoWindowFace() = Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
-    DisposableEffect(Unit) { MusicVideo.watch(true); onDispose { MusicVideo.watch(false) } }
+    Watching()
     val player = MusicVideo.player
     if (player != null) Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (MusicVideo.shown) 1f else 0f }) { VideoPlane(player, Modifier.fillWith(MusicVideo.aspect)) }
     if (!MusicVideo.shown) BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) { Cover(Player.current?.thumbnailUrl, minOf(maxWidth, maxHeight)) }
@@ -150,14 +159,14 @@ fun VideoTheater() {
     val activity = LocalActivity.current as? ComponentActivity
     fun close() { Haptics.play(Haptic.Tap); MusicVideo.large = false }
     BackHandler { close() }
+    Watching()
     DisposableEffect(Unit) {
-        MusicVideo.watch(true)
         val before = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         val bars = activity?.window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars?.hide(WindowInsetsCompat.Type.systemBars())
-        onDispose { MusicVideo.watch(false); activity?.requestedOrientation = before; bars?.show(WindowInsetsCompat.Type.systemBars()) }
+        onDispose { activity?.requestedOrientation = before; bars?.show(WindowInsetsCompat.Type.systemBars()) }
     }
     DisposableEffect(Player.isPlaying) { val window = activity?.window; if (Player.isPlaying) window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); onDispose { window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } }
     // Nothing to see for this song and nothing coming: the player is the better page.

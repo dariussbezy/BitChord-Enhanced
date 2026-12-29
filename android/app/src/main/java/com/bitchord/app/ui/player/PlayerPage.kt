@@ -232,7 +232,8 @@ private fun PlayerPage(state: PlayerState, frame: Modifier, whole: Size) {
     val docked = !wide && pane != Pane.Main
     val dock by animateFloatAsState(if (docked) 1f else 0f, if (still) Motion.easeInOut(0.2) else Motion.smooth(0.44), label = "dock")
 
-    Box(Modifier.fillMaxSize().then(frame)) { PlayerBackdrop(song, pane != Pane.Main || wide, if (hero) inset + side else inset + side * 0.6f, hero, pane == Pane.Lyrics) }
+    val film by animateFloatAsState(if (hero && pane == Pane.Main && MusicVideo.wanted && MusicVideo.shown) 1f else 0f, Motion.easeInOut(if (still) 0.2 else 0.35), label = "behind")
+    Box(Modifier.fillMaxSize().then(frame)) { PlayerBackdrop(song, pane != Pane.Main || wide, if (hero) inset + side else inset + side * 0.6f, hero, pane == Pane.Lyrics) { film } }
     PlayerCover(song, rest, small, { dock }, hero, side, frame, inset)
 
     // Touched, the controls over the words stay; left alone for five seconds, they go.
@@ -317,7 +318,7 @@ private fun PlayerCover(song: QueueEntry?, rest: Rect, small: Rect, dock: () -> 
     val room = LocalConfiguration.current.screenWidthDp * density.density - with(density) { 24.dp.toPx() }
     val clear by remember { derivedStateOf { dock() < 0.02f && at.value >= 0.98f } }
     val wanted = MusicVideo.wanted && clear && !MusicVideo.large && !VideoWindow.open
-    if (wanted) DisposableEffect(Unit) { MusicVideo.watch(true); onDispose { MusicVideo.watch(false) } }
+    if (wanted) Watching()
     val film = pictureSize(side, if (hero || rest.left < rest.width) room else rest.width)
     val up by animateFloatAsState(if (wanted && MusicVideo.shown) 1f else 0f, if (still) Motion.easeInOut(0.2) else Motion.spring(0.5, 0.88), label = "film")
     fun place(): Rect {
@@ -356,7 +357,7 @@ private fun PlayerCover(song: QueueEntry?, rest: Rect, small: Rect, dock: () -> 
         if (up > 0f && MusicVideo.shown && !hero) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = up)))
         if (wanted) with(density) { Box(Modifier.align(Alignment.Center).requiredSize(film.width.toDp(), film.height.toDp())) { VideoCard() } }
     }
-    if (hero) Crown(song, inset, rest.width) { (1 - smooth(0f, 0.25f, dock())) * smooth(0.9f, 1f, at.value) }
+    if (hero) Crown(song, inset, rest.width) { (1 - smooth(0f, 0.25f, dock())) * smooth(0.9f, 1f, at.value) * (1 - up) }
 }
 
 /** The cover is in front of the page it goes back to. */
@@ -413,8 +414,8 @@ private fun LikeButton() { val liked = Player.isLiked; GlassCircle(if (liked) "s
 private fun Credits(tools: PlayerTools, modifier: Modifier = Modifier) {
     val song = Player.current
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        AnimatedContent(song?.id, Modifier.weight(1f), transitionSpec = { ContentTransform(fadeIn(Motion.smooth(0.4)), fadeOut(Motion.smooth(0.3)), sizeTransform = null) }, label = "credits") { id ->
-            val now = if (id == song?.id) song else null
+        // Each keeps its own words while it goes.
+        AnimatedContent(song, Modifier.weight(1f), transitionSpec = { ContentTransform(fadeIn(Motion.smooth(0.4)), fadeOut(Motion.smooth(0.3)), sizeTransform = null) }, contentKey = { it?.id }, label = "credits") { now ->
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Marquee(now?.title ?: tr("Nothing playing"), Type.size(20f, androidx.compose.ui.text.font.FontWeight.Bold, 25f, -0.006f), Color.White, Modifier.weight(1f, now?.isExplicit != true).tap(now?.albumId != null) { now?.albumId?.let { Pages.browse(it, now.albumName ?: tr("Album")) } })

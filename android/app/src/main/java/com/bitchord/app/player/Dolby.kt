@@ -20,9 +20,12 @@ import com.bitchord.app.App
 import com.bitchord.app.ui.kit.tr
 import com.bitchord.nativecore.NerdStatsRec
 import com.bitchord.nativecore.TrackInfoRec
+import com.music.bitchord.data.sources.PlaybackCodecCapabilities
 import java.io.File
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
@@ -80,8 +83,12 @@ class Dolby private constructor(private val player: ExoPlayer, val info: TrackIn
             return mimeOf(path)?.takeIf { it in kinds }
         }
 
-        /** Whether this phone decodes it: most sold with Dolby Atmos on the box do. */
-        fun decodes(mime: String): Boolean = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { codec -> !codec.isEncoder && codec.supportedTypes.any { it.equals(mime, true) || mime == "audio/eac3-joc" && it.equals("audio/eac3", true) } }
+        /** Whether this phone has a decoder for it. Without one the sources are asked for another copy. */
+        val available: Boolean by lazy { decodes("audio/eac3-joc") }
+        fun start() { Player.scope.launch(Dispatchers.Default) { PlaybackCodecCapabilities.setAppleDolbyAvailable(available) } }
+
+        /** Most phones sold with Dolby Atmos on the box do. */
+        private fun decodes(mime: String): Boolean = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { codec -> !codec.isEncoder && codec.supportedTypes.any { it.equals(mime, true) || mime == "audio/eac3-joc" && it.equals("audio/eac3", true) } }
 
         /** Comes back when the first sound is ready. */
         suspend fun open(entry: QueueEntry, source: ResolvedSource, at: Double): Dolby = suspendCancellableCoroutine { wait ->

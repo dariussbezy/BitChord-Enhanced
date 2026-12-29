@@ -32,6 +32,7 @@ import com.bitchord.app.data.MusicLanguages
 import com.bitchord.app.data.PlayerSwitch
 import com.bitchord.app.data.Prefs
 import com.bitchord.app.data.Secrets
+import com.bitchord.app.player.Dolby
 import com.bitchord.app.player.Equalizer
 import com.bitchord.app.player.LyricWriting
 import com.bitchord.app.player.LyricsTiming
@@ -219,6 +220,7 @@ private fun rowsOf(page: SettingsPage, query: String): List<RowList.Group> = Row
             row("Loudness Normalization", "volume", "level", "replaygain") { ChoiceRow(tr("Loudness Normalization"), listOf(LoudnessMode.OFF to tr("Off"), LoudnessMode.TRACK to tr("By Track"), LoudnessMode.ALBUM to tr("By Album")), Sound.loudness) { Sound.changeLoudness(it) } }
             switch("loudness_off_on_speaker", "Normalize on Built-In Speaker", null, true, "loudness", shown = Sound.loudness != LoudnessMode.OFF, inverted = true) { Sound.changeLoudness(Sound.loudness) }
             switch("spatial_audio", "Spatial Effect", "Widens stereo", false, "stereo", "widening", enabled = enhanced) { on -> runCatching { Player.engine?.setSpatialEnabled(on) } }
+            row("Dolby Atmos", "surround", "immersive") { Prefs.epoch; ToggleRow("Dolby Atmos", Dolby.available && Prefs.bool("dolby_atmos", true), if (Dolby.available) null else tr("Not supported on this device"), enabled = Dolby.available) { AppSettings.setDolbyAtmos(it) } }
             group(tr("Output"))
             row("Audio Output", "bluetooth", "speaker", "headphones") { ButtonRow(tr("Audio Output…")) { PlayerSheets.output() } }
             row("Audio Pipeline", "decoder", "format", "sample rate") { ButtonRow(tr("Show Audio Pipeline…")) { PlayerSheets.pipeline() } }

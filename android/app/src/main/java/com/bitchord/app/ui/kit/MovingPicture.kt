@@ -1,5 +1,6 @@
 package com.bitchord.app.ui.kit
 
+import android.content.Context
 import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.animation.Crossfade
@@ -38,14 +39,26 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import com.bitchord.app.App
 import com.bitchord.app.player.Power
 import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+
+/** A player of pictures alone. It takes another decoder where the first will not start. */
+@OptIn(UnstableApi::class)
+fun picturePlayer(context: Context, least: Int, most: Int, sources: MediaSource.Factory? = null): ExoPlayer =
+    ExoPlayer.Builder(context.applicationContext, DefaultRenderersFactory(context.applicationContext).setEnableDecoderFallback(true))
+        .apply { if (sources != null) setMediaSourceFactory(sources) }
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(least, most, 500, 500).build()).build().apply {
+            trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
+            volume = 0f
+        }
 
 /** Clips are short and go round and round: kept on the phone, each comes over the network once. */
 @OptIn(UnstableApi::class)
@@ -82,15 +95,19 @@ private fun Clip(url: String, fallback: String?, playing: Boolean, pixels: Int, 
     var aspect by remember { mutableFloatStateOf(1f) }
     var framed by remember { mutableStateOf(false) }
     val player = remember {
-        ExoPlayer.Builder(context.applicationContext).setMediaSourceFactory(DefaultMediaSourceFactory(ClipCache.source))
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(3_000, 10_000, 500, 500).build()).build().apply {
-                trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).setMaxVideoSize(pixels, pixels * 2).build()
-                volume = 0f; repeatMode = Media3Player.REPEAT_MODE_ONE
+        picturePlayer(context, 3_000, 10_000, DefaultMediaSourceFactory(ClipCache.source)).apply {
+                trackSelectionParameters = trackSelectionParameters.buildUpon().setMaxVideoSize(pixels, pixels * 2).build()
+                repeatMode = Media3Player.REPEAT_MODE_ONE
                 addListener(object : Media3Player.Listener {
                     var other = fallback?.takeIf { it != url }
                     override fun onVideoSizeChanged(size: VideoSize) { if (size.width > 0 && size.height > 0) aspect = size.width * size.pixelWidthHeightRatio / size.height }
                     override fun onRenderedFirstFrame() { framed = true }
-                    override fun onPlayerError(error: PlaybackException) { other?.let { next -> other = null; setMediaItem(MediaItem.fromUri(next)); prepare() } ?: run { framed = false } }
+                    var again = 2
+                    override fun onPlayerError(error: PlaybackException) {
+                        framed = false
+                        // Android takes a decoder back when another app wants one: this clip only has to ask for it again.
+                        if (error.errorCode !in 2000..3999) { if (again-- > 0) prepare() } else other?.let { next -> other = null; setMediaItem(MediaItem.fromUri(next)); prepare() }
+                    }
                 })
                 setMediaItem(MediaItem.fromUri(url)); prepare()
             }

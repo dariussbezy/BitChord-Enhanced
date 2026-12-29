@@ -17,7 +17,6 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.TransferListener
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -25,6 +24,7 @@ import com.bitchord.app.App
 import com.bitchord.app.data.Files
 import com.bitchord.app.data.Prefs
 import com.bitchord.app.ui.kit.Toast
+import com.bitchord.app.ui.kit.picturePlayer
 import com.bitchord.app.ui.kit.tr
 import com.bitchord.nativecore.mapPicture
 import com.music.bitchord.data.innertube.PlayerBridge
@@ -99,7 +99,7 @@ object MusicVideo {
     var height by mutableStateOf<Int?>(null); private set
     var chosen by mutableStateOf((Prefs.get("video_quality_height") as? Int)?.takeIf { it > 0 }); private set
     private var picked: Pick? = null
-    fun choose(to: Int?) { chosen = to; Prefs.put("video_quality_height", to ?: 0); picked?.let { map -> player?.release(); clock?.cancel(); show(map) } }
+    fun choose(to: Int?) { chosen = to; Prefs.put("video_quality_height", to ?: 0); picked?.let { pick -> clock?.cancel(); val old = player; player = null; old?.release(); show(pick) } }
     /** Over the whole screen. */
     var large by mutableStateOf(false)
     /** A card of the videos shelf was opened: its picture is wanted whatever the switch says. */
@@ -111,20 +111,25 @@ object MusicVideo {
     private var ahead: Job? = null
     private var map: PictureMap? = null
     private var framed = false
+    private var retried: String? = null
 
     fun start() { Player.hooks.songChanged += { reconcile() } }
     fun change(to: Boolean) { on = to; if (!to) asked = null; Prefs.put("show_music_videos", to); of = null; reconcile(tell = true) }
     fun open(entry: QueueEntry) { asked = entry.videoId }
     val wanted: Boolean get() = on || asked != null && asked == Player.current?.videoId
     /** Somewhere on the screen there is a place for the picture. */
-    fun watch(more: Boolean) { watched += if (more) 1 else -1; reconcile() }
+    fun watch(more: Boolean) {
+        watched += if (more) 1 else -1
+        // From the page to the whole screen or the small window there is a moment without a place.
+        if (more) reconcile() else Player.scope.launch { delay(400); reconcile() }
+    }
     fun again() { of = null; reconcile() }
 
     private val allowed: Boolean get() = NetworkState.connected && !NetworkState.offline && (!NetworkState.metered || Prefs.bool("video_over_cellular")) && !Cast.casting
 
     private fun reconcile(tell: Boolean = false) {
         val entry = Player.current
-        val id = entry?.videoId?.takeIf { wanted && watched > 0 && allowed && !(entry.isLocal) }
+        val id = entry?.videoId?.takeIf { wanted && watched > 0 && allowed && !entry.isLocal }
         if (id == null) { of = null; return stop() }
         if (id == of) return
         of = id
@@ -147,7 +152,8 @@ object MusicVideo {
 
     private fun stop() {
         job?.cancel(); clock?.cancel(); ahead?.cancel()
-        player?.release(); player = null
+        // Let go of first: a slow goodbye is reported as a failure.
+        val old = player; player = null; old?.release()
         map = null; picked = null; heights = emptyList(); height = null; preparing = false; shown = false; framed = false
         if (of == null) large = false
     }
@@ -277,46 +283,56 @@ object MusicVideo {
         height = fit?.height ?: side.height
         aspect = ((fit?.width ?: side.width ?: 16).toFloat() / (fit?.height ?: side.height ?: 9)).coerceIn(0.4f, 2.6f)
         map = pick.map
-        framed = false
+        framed = false; settling = false; waits = 0
         share = VideoBars.known(pick.id) ?: 1f
-        val made = ExoPlayer.Builder(App.instance).setSeekParameters(SeekParameters.EXACT)
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(8_000, 20_000, 500, 1_000).build()).build()
-        made.trackSelectionParameters = made.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
-        made.volume = 0f
+        val made = picturePlayer(App.instance, 8_000, 20_000).apply { setSeekParameters(SeekParameters.EXACT) }
         made.addListener(object : Media3Player.Listener {
             override fun onRenderedFirstFrame() { if (player === made) { framed = true; follow() } }
-            override fun onPlayerError(error: PlaybackException) { if (player === made) { Log.note("video: the player failed: ${error.errorCodeName}", of); stop() } }
+            // How long a jump takes, so that the next one lands where the song will be by then.
+            override fun onPlaybackStateChanged(state: Int) { if (player === made && state == Media3Player.STATE_READY && settling) { settling = false; val took = (System.nanoTime() / 1_000_000 - lastSeek) / 1000.0; lead = (if (took > lead) took * 1.25 else (lead + took) / 2).coerceIn(0.05, 6.0); step() } }
+            override fun onPlayerError(error: PlaybackException) { if (player === made) { Log.note("video: the player failed: ${error.errorCodeName}", of); val failed = of; stop(); if (retried != failed) { retried = failed; of = null; reconcile() } } }
         })
-        made.setMediaSource(ProgressiveMediaSource.Factory { PieceSource(side.headers) }.createMediaSource(MediaItem.fromUri(fit?.url ?: side.url!!)), (videoTime() * 1000).toLong())
+        made.setMediaSource(ProgressiveMediaSource.Factory { PieceSource(side.headers) }.createMediaSource(MediaItem.fromUri(fit?.url ?: side.url!!)), ((videoTime() + if (Player.isPlaying) lead + MARGIN else 0.0) * 1000).toLong())
+        lastSeek = System.nanoTime() / 1_000_000; settling = true
         made.prepare()
         player = made
         clock = Player.scope.launch {
             launch { VideoBars.of(pick.id, aspect)?.let { if (picked === pick) share = it } }
-            while (true) { follow(); delay(250) }
+            while (true) { if (!allowed) { reconcile(); break }; follow(); delay(250) }
         }
     }
 
     private fun videoTime(): Double { val song = Player.heard(); return map?.videoTime(song) ?: song }
     private var lastSeek = 0L
-    private var lead = 0.1
+    private var lead = 0.5
 
     private fun follow() {
         val player = player ?: return
         val song = Player.heard()
         val carried = map?.carries(song) ?: true
         shown = framed && carried
-        if (player.playbackState != Media3Player.STATE_READY) return
         val now = System.nanoTime() / 1_000_000
-        if (lastSeek > 0 && now - lastSeek in 1..4_000 && settling) { lead = (lead * 0.5 + (now - lastSeek) / 1000.0 * 0.5).coerceIn(0.05, 2.0); settling = false }
+        if (player.playbackState != Media3Player.STATE_READY || settling || now < waits) return
         val rate = if (player.isPlaying) player.playbackParameters.speed else 0f
-        when (val act = VideoSync.decide(videoTime(), player.currentPosition / 1000.0, Player.isPlaying && carried, Player.speed, rate, (now - lastSeek) / 1000.0, lead)) {
+        when (val act = VideoSync.decide(videoTime(), player.currentPosition / 1000.0, Player.isPlaying && carried, Player.speed, rate, (now - lastSeek) / 1000.0, lead + MARGIN)) {
             VideoSync.Act.None -> Unit
             VideoSync.Act.Pause -> player.pause()
             is VideoSync.Act.Play -> { player.playbackParameters = PlaybackParameters(act.rate); player.play() }
-            is VideoSync.Act.Seek -> { lastSeek = now; settling = true; player.seekTo((act.to * 1000).toLong()); if (Player.isPlaying && carried) player.play() }
+            is VideoSync.Act.Seek -> { lastSeek = now; settling = true; player.pause(); player.seekTo((act.to * 1000).toLong()) }
         }
     }
     private var settling = false
+    private var waits = 0L
+
+    /** Landed a little ahead of the song, the picture stands until the song is there: to jump again would only miss it again. */
+    private fun step() {
+        val player = player ?: return
+        if (!Player.isPlaying || map?.carries(Player.heard()) == false) return follow()
+        val ahead = ((player.currentPosition / 1000.0 - videoTime()) / Player.speed.coerceAtLeast(0.1)).takeIf { it in 0.0..8.0 } ?: 0.0
+        waits = System.nanoTime() / 1_000_000 + (ahead * 1000).toLong()
+        Player.scope.launch { delay((ahead * 1000).toLong()); if (MusicVideo.player === player && Player.isPlaying) { player.playbackParameters = PlaybackParameters(Player.speed.toFloat()); player.play() } }
+    }
+    private const val MARGIN = 0.12
 
     const val PIECE = 1_000_000L
 }

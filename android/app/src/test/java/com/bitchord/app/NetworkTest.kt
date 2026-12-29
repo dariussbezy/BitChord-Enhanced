@@ -20,6 +20,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
+import java.util.concurrent.CompletableFuture
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -33,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** Shared folders, receivers and pictures that follow the song. Two of these want a server: `-Dsmb=<its folder>` with Samba on 4450, `-Dcast=<a song>` with a receiver on 8009. */
+/** Shared folders, receivers and pictures that follow the song. Three of these want a server: `-Dsmb=<its folder>` with Samba on 4450, `-Dcast=<a song>` with a receiver on 8009, `-Ddav=<a song>` with a WebDAV share at 8124/dav. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = ScreensApp::class, sdk = [34])
 class NetworkTest {
@@ -85,6 +86,24 @@ class NetworkTest {
         line.setRequestProperty("Range", "bytes=100-199")
         assertEquals(206, line.responseCode); assertArrayEquals(whole.copyOfRange(100, 200), line.inputStream.readBytes()); assertEquals("bytes 100-199/${whole.size}", line.getHeaderField("Content-Range"))
         assertNull(songs[0].videoId)
+    }
+
+    @Test fun dav() {
+        val song = System.getProperty("dav").orEmpty(); assumeTrue(song.isNotEmpty())
+        val url = "http://127.0.0.1:8124/dav"
+        runBlocking {
+            assertNotNull(WebDav.test(url, "me", "wrong")); assertNotNull(WebDav.test("http://127.0.0.1:1/dav", "me", "pw12")); assertNull(WebDav.test(url, "me", "pw12"))
+            WebDav.save(url, "me", "pw12")
+        }
+        until("listed") { WebDav.state == WebDav.State.Loaded }
+        val one = WebDav.albums.flatMap { it.songs }.first { it.title == "One song" }
+        assertEquals("Artist", one.artist); assertEquals("Album", one.albumName); assertTrue(one.isLocal); assertTrue(one.thumbnailUrl!!.endsWith("cover.jpg"))
+        assertTrue(WebDav.albums.flatMap { it.songs }.first { it.title == "loose" }.thumbnailUrl!!.startsWith(WebDav.INSIDE))
+        val before = WebDav.count
+        // Off this thread: the page is told on the main one, which is this.
+        val sent = CompletableFuture.supplyAsync { runBlocking { WebDav.upload(song, "Sent ${System.nanoTime()}", "Me") }.orEmpty() }
+        until("answered") { sent.isDone }; assertEquals("", sent.get())
+        until("sent") { WebDav.state == WebDav.State.Loaded && WebDav.count == before + 1 }
     }
 
     @Test fun messages() {
