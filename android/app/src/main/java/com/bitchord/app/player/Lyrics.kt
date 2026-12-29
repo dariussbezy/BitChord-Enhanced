@@ -57,6 +57,8 @@ object Lyrics {
     var lines by mutableStateOf<List<LyricLineDto>>(emptyList()); private set
     /** Who wrote them down. */
     var source by mutableStateOf<String?>(null); private set
+    /** The same as it is read: a service is known here by the name it has in the settings. */
+    val credit: String? get() = source?.let { name -> com.music.bitchord.data.lyrics.LyricsSource.entries.firstOrNull { it.name == name }?.label ?: name }
     var loading by mutableStateOf(false); private set
     /** Everybody was asked. */
     var looked by mutableStateOf(false); private set

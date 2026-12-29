@@ -83,7 +83,7 @@ class PlayerTools(val pane: Pane, val show: (Pane) -> Unit, val picking: LyricPi
             PlayerFeature.Automix -> of(feature, on = Player.automix) { Player.changeAutomix(!Player.automix) }
             PlayerFeature.AutomixOverview -> if (Player.automix) of(feature) { PlayerSheets.mix() } else null
             PlayerFeature.SpeedPitch -> of(feature) { PlayerSheets.speedPitch() }
-            PlayerFeature.LyricsSource -> of(feature, label = Lyrics.source?.let { tr("Lyrics by %@", it) } ?: feature.title) { PlayerSheets.lyricsSource() }
+            PlayerFeature.LyricsSource -> of(feature, label = Lyrics.credit?.let { tr("Lyrics by %@", it) } ?: feature.title) { PlayerSheets.lyricsSource() }
             PlayerFeature.LyricsOffset -> of(feature, enabled = hasLyrics) { PlayerSheets.lyricsTiming() }
             PlayerFeature.RedoTiming -> if (!Lyrics.canRedoTiming) null else of(feature, enabled = hasLyrics) { Lyrics.redoTiming(); Toast.show(tr("Listening to this song again, closer this time")) }
             PlayerFeature.FloatingLyrics -> of(feature, on = FloatingLyrics.on, enabled = FloatingLyrics.on || hasLyrics) { FloatingLyrics.toggle() }

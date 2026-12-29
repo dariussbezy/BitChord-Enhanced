@@ -43,6 +43,9 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -70,6 +73,7 @@ class Screens {
     private fun show(content: @Composable () -> Unit) {
         assumeTrue("Only when pictures are asked for", folder.isNotEmpty())
         // What the test before left open.
+        com.bitchord.app.ui.pages.RecapStory.open = null; Prefs.put("automix_models_prompt_dismissed_v2", true)
         com.bitchord.app.ui.kit.Sheets.open.clear(); com.bitchord.app.ui.kit.Menus.open = null; com.bitchord.app.ui.kit.Alerts.open = null
         for (kind in com.bitchord.app.player.AiKeys.everyone) com.bitchord.app.player.AiKeys.set(kind, "")
         Navigation.player = false; Navigation.settings = false; Navigation.settingsStack.pages.clear(); com.bitchord.app.ui.root.Bars.small = false
@@ -202,6 +206,41 @@ class Screens {
         fun settle(name: String) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(900); Thread.sleep(700); after(900); shoot(name) }
         after(500)
         for ((name, open) in listOf<Pair<String, () -> Unit>>("s_source" to PlayerSheets::lyricsSource, "s_timing" to PlayerSheets::lyricsTiming, "s_speed" to PlayerSheets::speedPitch, "s_karaoke" to PlayerSheets::karaoke, "s_mix" to PlayerSheets::mix, "s_share" to { PlayerSheets.shareLyrics(LyricPage(Lyrics.lines).rows.subList(1, 4)) })) { open(); settle(name); Sheets.closeAll(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(1200) }
+    }
+
+    /** Glass over loud colours: what is under the bars and a sheet is seen, and not read. */
+    @Test fun glass() {
+        assumeTrue(folder.isNotEmpty())
+        playing(); show { Root() }; after(1200)
+        val loud = listOf(0xFFE83E2E, 0xFF2433B8, 0xFFF08A00, 0xFF1DB954, 0xFFFFFFFF).map { androidx.compose.ui.graphics.Color(it) }
+        Navigation.push { com.bitchord.app.ui.root.ListPage("Loud") { items(30) { i ->
+            androidx.compose.foundation.layout.Row(androidx.compose.ui.Modifier.padding(8.dp)) { for (k in 0..2) androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(4.dp).weight(1f).height(110.dp).background(loud[(i + k * 2) % 5])) { com.bitchord.app.ui.kit.Text("Mood $i", com.bitchord.app.ui.kit.Type.headline, androidx.compose.ui.graphics.Color.Black) } }
+        } } }
+        after(1500); shoot("g_open")
+        rule.onRoot().performTouchInput { down(androidx.compose.ui.geometry.Offset(visibleSize.width / 2f, visibleSize.height / 2f)); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(0f, -30f)); advanceEventTime(16) }; up() }
+        after(2500); shoot("g_small")
+        com.bitchord.app.ui.root.Bars.small = false; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(1500)
+        // Held and carried: the drop lifts off the bar and magnifies what is in it.
+        val bar = rule.onNodeWithContentDescription("Explore")
+        bar.performTouchInput { down(center) }; after(150)
+        bar.performTouchInput { repeat(6) { moveBy(androidx.compose.ui.geometry.Offset(12f, 0f)); advanceEventTime(16) } }
+        after(250); shoot("g_drop"); bar.performTouchInput { up() }; after(1500); shoot("g_after")
+        Navigation.choose(com.bitchord.app.ui.root.Tab.Home); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(1500)
+        com.bitchord.app.ui.kit.Sheets.show(com.bitchord.app.ui.kit.Detent.Medium, com.bitchord.app.ui.kit.Detent.Large) { com.bitchord.app.ui.pages.AccountSheet() }
+        after(1500); shoot("g_sheet")
+    }
+
+    /** One line in the moments of being sung: only what is sung is bright, and only the held word glows. */
+    @Test fun sung() {
+        assumeTrue(folder.isNotEmpty())
+        val clock = androidx.compose.runtime.mutableLongStateOf(0); val text = "Hai în vacanțe, oh"
+        fun word(a: Int, b: Int, from: Long, to: Long) = com.bitchord.app.ui.player.SungWord(a, b, from, to)
+        val line = com.bitchord.app.ui.player.SungText(text, listOf(word(0, 3, 0, 400), word(4, 6, 400, 800), word(7, 15, 800, 2400), word(16, 18, 2400, 2800)))
+        val look = com.bitchord.app.ui.player.SungLook(0.45f, 3.dp, 0.62f, 6.dp, 30.dp, 900, true)
+        show { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(androidx.compose.ui.graphics.Color.Black).padding(20.dp)) { for (at in listOf(-1L, 200, 600, 1200, 1600, 2200, 2600, 3000)) {
+            val now = androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(at) }
+            com.bitchord.app.ui.player.SungLine(line, com.bitchord.app.ui.kit.Type.largeTitle, look, true, now, androidx.compose.ui.Modifier.padding(vertical = 14.dp)) } } }
+        after(500); shoot("g_sung")
     }
 
     /** A switch shows what it was set to at once, not when the page is opened again. */

@@ -17,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.bitchord.app.data.Prefs
 import com.bitchord.app.player.Models
@@ -53,18 +55,22 @@ fun Root() {
         CompositionLocalProvider(LocalReduceMotion provides (rememberReduceMotion() || Appearance.calm), LocalReduceTransparency provides Appearance.plain) {
             var welcomed by remember { mutableStateOf(Prefs.bool("onboarding_done")) }
             LaunchedEffect(Unit) { Models.clearOld() }
+            val screen = LocalContext.current as? com.bitchord.app.Screen
+            val night = dark || !welcomed || Navigation.player
+            LaunchedEffect(night, LocalConfiguration.current) { screen?.showBars(night) }
             // The one question asked before the app has been used: after the welcome, and after Customize where that was wanted.
             LaunchedEffect(welcomed, Navigation.settings, Navigation.player) { if (welcomed && !Navigation.settings && !Navigation.player) { delay(900); ModelsOffer.ifNeeded() } }
             LaunchedEffect(Player.lastError) { Player.lastError?.takeIf { it.isNotEmpty() && !Navigation.player }?.let(Toast::failure) }
             Box(Modifier.fillMaxSize().background(colors.background)) {
                 GlassStage(Modifier.fillMaxSize(), page = {
-                    GlassStage(Modifier.fillMaxSize(), page = { CompositionLocalProvider(LocalFoot provides barsFoot()) { Tabs() } }) { BottomBars() }
-                    com.bitchord.app.ui.settings.SettingsOver()
-                    com.bitchord.app.ui.pages.RecapStoryHost()
-                    com.bitchord.app.ui.pages.SignInHost()
-                    PlayerOverlay()
-                    com.bitchord.app.ui.player.VideoTheater()
-                    SheetHost()
+                    GlassStage(Modifier.fillMaxSize(), page = {
+                        GlassStage(Modifier.fillMaxSize(), page = { CompositionLocalProvider(LocalFoot provides barsFoot()) { Tabs() } }) { BottomBars() }
+                        com.bitchord.app.ui.settings.SettingsOver()
+                        com.bitchord.app.ui.pages.RecapStoryHost()
+                        com.bitchord.app.ui.pages.SignInHost()
+                        PlayerOverlay()
+                        com.bitchord.app.ui.player.VideoTheater()
+                    }) { SheetHost() }
                 }) {
                     ToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = systemBottom() + 8.dp))
                     MenuHost()

@@ -167,9 +167,9 @@ fun ListPage(
             content()
         }
     }) {
-        val shade = ground
         val shown by androidx.compose.animation.core.animateFloatAsState(if (gone) 1f else 0f, Motion.easeInOut(0.2), label = "bar")
-        Box(Modifier.fillMaxWidth().height(room + 72.dp).graphicsLayer { alpha = shown }.drawBehind { drawRect(Brush.verticalGradient(0f to shade.copy(alpha = 0.94f), 0.5f to shade.copy(alpha = 0.8f), 0.78f to shade.copy(alpha = 0.36f), 1f to shade.copy(alpha = 0f))) })
+        val out by remember { derivedStateOf { shown > 0f } }
+        if (out) com.bitchord.app.ui.kit.SoftEdge(true, ground, Modifier.fillMaxWidth().height(room + 72.dp).graphicsLayer { alpha = shown }, dim = 0.82f)
         if (bar) TitleBar(title, { shown }, trailing) { buttons = it }
         over?.invoke(this)
     }

@@ -9,6 +9,7 @@ import com.music.bitchord.data.lyrics.LyricWordDto
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -260,12 +261,12 @@ object LyricFitter {
     /** Lines that were not heard clearly run at the pace of those that were. */
     private fun paced(letters: LyricLetters, words: List<List<LyricWordFitRec>>, sure: BooleanArray, offsets: List<Long>, here: IntRange): Map<Int, List<LyricWordDto>> {
         if (here.count { sure[it] } * 2 < here.count() || offsets.size != letters.lines.size) return emptyMap()
-        fun weight(word: String) = max(1, word.count { it.isLetter() }).toLong()
         val paces = letters.lines.indices.mapNotNull { slot ->
-            if (!sure[slot] || words[slot].size < 2) null else (words[slot].last().startMs - words[slot].first().startMs) / letters.lines[slot].words.dropLast(1).sumOf(::weight)
+            if (!sure[slot] || words[slot].size < 2) null else (words[slot].last().startMs - words[slot].first().startMs) / letters.lines[slot].words.dropLast(1).sumOf(::sungLength)
         }.sorted()
         if (paces.isEmpty()) return emptyMap()
-        val pace = paces[paces.size / 2].coerceIn(40, 250)
+        // A little slower than most, for words must not run ahead of the voice.
+        val pace = (paces[paces.size / 2] * 11 / 10).coerceIn(45, 280)
         val out = HashMap<Int, List<LyricWordDto>>()
         letters.lines.forEachIndexed { slot, line ->
             if (slot !in here || sure[slot] || line.background || line.startMs < 0) return@forEachIndexed
@@ -274,11 +275,11 @@ object LyricFitter {
             if (before != null && sure[before]) start = max(start, words[before].lastOrNull()?.startMs ?: 0)
             val after = (slot + 1 until letters.lines.size).firstOrNull { !letters.lines[it].background }
             val until = after?.let { if (sure[it]) words[it].firstOrNull()?.startMs ?: 0 else letters.lines[it].startMs + offsets[it] }
-            val total = line.words.sumOf(::weight)
-            val length = min(total * pace, until?.let { it - start } ?: Long.MAX_VALUE)
+            val total = line.words.sumOf(::sungLength)
+            val length = lengthOf(total * pace, until?.let { it - start })
             if (total <= 0 || length < total * 25) return@forEachIndexed
             var said = 0L
-            out[line.index] = line.words.map { word -> val from = start + length * said / total; said += weight(word); LyricWordDto(startMs = from, endMs = start + length * said / total, text = word) }
+            out[line.index] = line.words.map { word -> val from = start + length * said / total; said += sungLength(word); LyricWordDto(startMs = from, endMs = start + length * said / total, text = word) }
         }
         return out
     }
@@ -320,18 +321,22 @@ object LyricFitter {
         }
         if (paces.size < 3) return lines
         paces.sort()
-        // The quickest lines leave no rest before the next one, so they say how fast the song is
+        // The quicker lines leave no rest before the next one, so they say how fast the song is
         // sung, and most of it is sung a little slower. Words must not run ahead of the voice.
-        val pace = (paces[paces.size / 10] * 13 / 10).coerceIn(45, 140)
+        val pace = (paces[paces.size / 5] * 23 / 20).coerceIn(45, 160)
         return lines.mapIndexed { index, line ->
             val part = parts[index] ?: return@mapIndexed line
-            val length = min(part.total * pace, room[index]?.let { it * 17 / 20 } ?: Long.MAX_VALUE)
+            val length = lengthOf(part.total * pace, room[index])
             if (length < part.total * 25) return@mapIndexed line
             var said = 0L
             line.copy(words = part.words.mapIndexed { i, word -> val from = line.timeMs + length * said / part.total; said += part.weights[i]; LyricWordDto(startMs = from, endMs = line.timeMs + length * said / part.total, text = word) },
                 sungUntilMs = line.timeMs + length)
         }
     }
+
+    /** How long a line is said for: a little longer where there is more room for it, and never up to the next one. */
+    internal fun lengthOf(said: Long, room: Long?): Long =
+        if (room == null || said <= 0) said else min((said * max(room / said.toDouble(), 0.3).pow(0.15)).toLong(), room * 9 / 10)
 
     private fun withBreaks(lines: List<LyricLineDto>, rests: List<LyricRestRec>): List<LyricLineDto> {
         fun gap(at: Long) = LyricLineDto(timeMs = at, text = "")

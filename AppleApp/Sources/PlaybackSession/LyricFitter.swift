@@ -445,13 +445,13 @@ enum LyricFitter {
         _ letters: LyricLetters, words: [[LyricWordFitRec]], sure: [Bool], offsets: [Int64], in here: Range<Int>
     ) -> [Int: [LyricWordDto]] {
         guard here.filter({ sure[$0] }).count * 2 >= here.count, offsets.count == letters.lines.count else { return [:] }
-        func weight(_ word: String) -> Int64 { Int64(max(1, word.filter(\.isLetter).count)) }
         let paces = letters.lines.indices.compactMap { slot -> Int64? in
             guard sure[slot], words[slot].count > 1, let first = words[slot].first, let last = words[slot].last else { return nil }
-            return (last.startMs - first.startMs) / letters.lines[slot].words.dropLast().reduce(0) { $0 + weight($1) }
+            return (last.startMs - first.startMs) / letters.lines[slot].words.dropLast().reduce(0) { $0 + sungLength($1) }
         }.sorted()
         guard !paces.isEmpty else { return [:] }
-        let pace = min(max(paces[paces.count / 2], 40), 250)
+        // A little slower than most, for words must not run ahead of the voice.
+        let pace = min(max(paces[paces.count / 2] * 11 / 10, 45), 280)
 
         var out: [Int: [LyricWordDto]] = [:]
         for (slot, line) in letters.lines.enumerated() where here.contains(slot) && !sure[slot] && !line.background && line.startMs >= 0 {
@@ -461,14 +461,14 @@ enum LyricFitter {
             }
             let after = letters.lines.indices.first { $0 > slot && !letters.lines[$0].background }
             let until = after.map { sure[$0] ? words[$0].first?.startMs ?? 0 : letters.lines[$0].startMs + offsets[$0] }
-            let total = line.words.reduce(0) { $0 + weight($1) }
-            let length = min(total * pace, until.map { $0 - start } ?? .max)
+            let total = line.words.reduce(0) { $0 + sungLength($1) }
+            let length = lengthOf(total * pace, room: until.map { $0 - start })
             // No room for it at any pace a person sings: the line as a whole.
             guard total > 0, length >= total * 25 else { continue }
             var said: Int64 = 0
             out[line.index] = line.words.map { word in
                 let from = start + length * said / total
-                said += weight(word)
+                said += sungLength(word)
                 return LyricWordDto(startMs: from, endMs: start + length * said / total, text: word)
             }
         }
@@ -525,15 +525,15 @@ enum LyricFitter {
         // A lyric without times has nothing to go by.
         guard paces.count >= 3 else { return lines }
         paces.sort()
-        // The quickest lines leave no rest before the next one, so they say how
+        // The quicker lines leave no rest before the next one, so they say how
         // fast the song is sung, and most of it is sung a little slower. Words
         // must not run ahead of the voice. Over 39 songs whose word times are
-        // known, one in twelve is a third of a second early like this, where a
-        // pace meant to be late less often had one in seven early.
-        let pace = min(max(paces[paces.count / 10] * 13 / 10, 45), 140)
+        // known, one in fifteen is a third of a second early like this and one
+        // in five as late, which is seen far less.
+        let pace = min(max(paces[paces.count / 5] * 23 / 20, 45), 160)
         return lines.enumerated().map { index, line in
             guard let part = parts[index] else { return line }
-            let length = min(part.total * pace, room[index].map { $0 * 17 / 20 } ?? .max)
+            let length = lengthOf(part.total * pace, room: room[index])
             guard length >= part.total * 25 else { return line }
             var said: Int64 = 0
             let made = zip(part.words, part.weights).map { word, weight in
@@ -546,6 +546,14 @@ enum LyricFitter {
                 background: line.background, alignment: line.alignment
             )
         }
+    }
+
+    /// How long a line is said for: a little longer where there is more room for
+    /// it, and never up to the next one.
+    static func lengthOf(_ said: Int64, room: Int64?) -> Int64 {
+        guard let room, said > 0 else { return said }
+        let stretched = Double(said) * pow(max(Double(room) / Double(said), 0.3), 0.15)
+        return min(Int64(stretched), room * 9 / 10)
     }
 
     /// The lyric with its breaks where the song has them: the dots from when

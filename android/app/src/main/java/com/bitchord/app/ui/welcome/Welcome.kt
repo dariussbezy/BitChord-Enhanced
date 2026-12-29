@@ -308,7 +308,7 @@ private fun Point(symbol: String, title: String, detail: String) =
         }
     }
 
-private val enhancedTint = listOf(Color(0xFFFA456B), Color(0xFF9E4DF5))
+internal val enhancedTint = listOf(Color(0xFFFA456B), Color(0xFF9E4DF5))
 
 @Composable
 fun EnhancedIcon(side: androidx.compose.ui.unit.Dp = 40.dp) =

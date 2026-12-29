@@ -71,10 +71,14 @@ object Sheets {
 val LocalCloseSheet = staticCompositionLocalOf<() -> Unit> { {} }
 
 @Composable
-fun SheetHost() { for (sheet in Sheets.open.toList()) key(sheet) { SheetPanel(sheet) } }
+fun SheetHost() {
+    val page = LocalBackdrop.current
+    // Inside a sheet there is the sheet to see through a button, not the page behind it.
+    CompositionLocalProvider(LocalBackdrop provides null) { for (sheet in Sheets.open.toList()) key(sheet) { SheetPanel(sheet, page) } }
+}
 
 @Composable
-private fun SheetPanel(sheet: Sheet) = ColorScheme(sheet.dark ?: colors.dark) {
+private fun SheetPanel(sheet: Sheet, page: com.kyant.backdrop.Backdrop?) = ColorScheme(sheet.dark ?: colors.dark) {
     val scope = rememberCoroutineScope()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
@@ -116,6 +120,7 @@ private fun SheetPanel(sheet: Sheet) = ColorScheme(sheet.dark ?: colors.dark) {
             }
         }
         val fits = sheet.detents.singleOrNull() == Detent.Fits
+        val glassy by remember(sheet, stops) { androidx.compose.runtime.derivedStateOf { fits || stops.last() > 0f && at.value > 1f } }
         val shape = if (fits) RoundedRectangle(34.dp) else androidx.compose.foundation.shape.RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
         Box(
             Modifier.align(if (fits) Alignment.BottomCenter else Alignment.TopCenter)
@@ -123,7 +128,11 @@ private fun SheetPanel(sheet: Sheet) = ColorScheme(sheet.dark ?: colors.dark) {
                 .graphicsLayer { translationY = at.value.coerceAtLeast(0f) }
                 .widthIn(max = 640.dp).fillMaxWidth()
                 .then(if (fits) Modifier.heightIn(max = with(density) { (whole - top - 8 * density.density).toDp() }) else Modifier.fillMaxSize())
-                .clip(shape).background(if (colors.dark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7))
+                .then((if (colors.dark) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)).let { ground ->
+                    val low = stops.last()
+                    // All the way up it covers the page, and there is nothing to see through it.
+                    if (glassy) Modifier.sheetGlass(shape, ground, page) { if (low > 0f) 1 - (at.value / low).coerceIn(0f, 1f) else 0f } else Modifier.background(ground, shape)
+                }).clip(shape)
                 .pointerInput(Unit) { detectTapGestures { } }
                 .nestedScroll(pull)
                 .draggable(rememberDraggableState { by -> scope.launch { at.snapTo((at.value + by).coerceAtLeast(0f)) } }, Orientation.Vertical, onDragStopped = { settle(it) }),
@@ -152,7 +161,7 @@ fun SheetBar(title: String, modifier: Modifier = Modifier, leading: (@Composable
 @Composable
 fun RoundButton(symbol: String, label: String, onTap: () -> Unit, modifier: Modifier = Modifier, side: Dp = 44.dp, tint: Color = LocalInk.current, fill: Color = Color.Unspecified, enabled: Boolean = true) =
     Pressable(onTap, modifier.size(side), enabled, scale = 1.08f, fade = 0.85f, label = label) {
-        Box(Modifier.matchParentSize().glass(CapsuleShape, tint = fill, blur = 6.dp, lens = 10.dp, shadow = false))
+        Box(Modifier.matchParentSize().glass(CapsuleShape, tint = fill, blur = 10.dp, lens = 10.dp, shadow = false))
         SymbolIcon(symbol, 17.dp, tint = tint)
     }
 

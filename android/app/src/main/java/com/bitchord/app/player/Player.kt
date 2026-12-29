@@ -462,6 +462,12 @@ object Player {
     )
 
     private fun loaded(entry: QueueEntry, index: Int, info: TrackInfoRec, at: Double, headers: Map<String, String>) {
+        // For a report: how long the output keeps the sound, by its own word and as the lyrics count it.
+        if (engine != null && dolby == null) scope.launch {
+            delay(8_000)
+            val engine = engine
+            if (engine != null && loadedId == entry.id && isPlaying) Log.note("output: ${Route.name} holds ${(engine.statedOutputDelaySeconds() * 1000).toInt()} ms, counted as ${(engine.outputDelaySeconds() * 1000).toInt()} ms", entry.id)
+        }
         loadingGeneration = null
         playingIndex = index
         loadedId = entry.id

@@ -12,8 +12,16 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
@@ -35,6 +43,9 @@ val LocalBackdrop = compositionLocalOf<Backdrop?> { null }
 /** "Reduce Dynamic Blur" in Settings: plain fills in place of glass. */
 val LocalReduceTransparency = staticCompositionLocalOf { false }
 
+/** The first Android that could blur keeps showing what was under the glass before, so it gets the plain material. */
+internal val liveBlur = Build.VERSION.SDK_INT >= 32
+
 val CapsuleShape: Shape = Capsule()
 fun rounded(radius: Dp): Shape = RoundedRectangle(radius)
 
@@ -50,16 +61,16 @@ fun GlassStage(modifier: Modifier = Modifier, page: @Composable BoxScope.() -> U
 
 /**
  * Liquid Glass in [shape]: `glassEffect(.regular)`. Android refracts from 13 on
- * and blurs from 12 on; older phones get the material the iPhone had before it.
+ * and blurs from 12L on; older phones get the material the iPhone had before it.
  */
-fun Modifier.glass(shape: Shape = CapsuleShape, tint: Color = Color.Unspecified, blur: Dp = 8.dp, lens: Dp = 18.dp, shadow: Boolean = true): Modifier = composed {
+fun Modifier.glass(shape: Shape = CapsuleShape, tint: Color = Color.Unspecified, blur: Dp = 8.dp, lens: Dp = 18.dp, shadow: Boolean = true, body: Float = 0.5f): Modifier = composed {
     val backdrop = LocalBackdrop.current
     val scheme = LocalColors.current
-    val body = if (scheme.dark) Color(0xFF1A1A1C) else Color(0xFFFAFAFA)
+    val ground = if (scheme.dark) Color(0xFF1A1A1C) else Color(0xFFFAFAFA)
     when {
-        LocalReduceTransparency.current -> background(body.copy(alpha = 0.98f), shape).clip(shape)
-        backdrop == null || Build.VERSION.SDK_INT < 31 ->
-            background(body.copy(alpha = if (scheme.dark) 0.86f else 0.9f), shape)
+        LocalReduceTransparency.current -> background(ground.copy(alpha = 0.98f), shape).clip(shape)
+        backdrop == null || !liveBlur ->
+            background(ground.copy(alpha = if (scheme.dark) 0.86f else 0.9f), shape)
                 .then(if (tint != Color.Unspecified) Modifier.background(tint, shape) else Modifier)
                 .border(0.5.dp, Color.White.copy(alpha = 0.16f), shape).clip(shape)
         else -> drawBackdrop(
@@ -73,17 +84,49 @@ fun Modifier.glass(shape: Shape = CapsuleShape, tint: Color = Color.Unspecified,
             highlight = { Highlight.Default.copy(alpha = if (scheme.dark) 0.55f else 0.8f) },
             shadow = { if (shadow) Shadow(radius = 18.dp, color = Color.Black.copy(alpha = if (scheme.dark) 0.3f else 0.1f)) else null },
             onDrawSurface = {
-                drawRect(body.copy(alpha = if (scheme.dark) 0.42f else 0.5f))
+                drawRect(ground.copy(alpha = body))
                 if (tint != Color.Unspecified) drawRect(tint)
             },
         )
     }
 }
 
+/**
+ * The soft edge of a page under what floats over it: out of focus and dimmed the most at the very
+ * [top], or foot, and gone where the page is read. Older phones have the shade alone.
+ */
+@Composable
+fun SoftEdge(top: Boolean, ground: Color, modifier: Modifier = Modifier, blur: Dp = 10.dp, dim: Float = 0.7f) {
+    val page = LocalBackdrop.current
+    val soft = page != null && liveBlur && !LocalReduceTransparency.current
+    fun fade(vararg stops: Pair<Float, Color>) = if (top) Brush.verticalGradient(*stops) else Brush.verticalGradient(*stops.map { (at, color) -> 1 - at to color }.reversed().toTypedArray())
+    Box(modifier) {
+        if (soft) Box(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+            drawContent()
+            drawRect(fade(0f to Color.Black, 0.55f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+        }) {
+            // Beyond the sides of the screen: a blur thins out at its own edges, and what is under it shows there.
+            Box(Modifier.matchParentSize().layout { item, room ->
+                val more = (blur * 2).roundToPx()
+                val put = item.measure(room.copy(minWidth = room.minWidth + 2 * more, maxWidth = room.maxWidth + 2 * more))
+                layout(put.width - 2 * more, put.height) { put.place(-more, 0) }
+            }.drawBackdrop(page!!, { RectangleShape }, { blur(blur.toPx()) }, highlight = null, shadow = null))
+        }
+        Box(Modifier.matchParentSize().drawBehind { drawRect(fade(0f to ground.copy(alpha = dim), 0.5f to ground.copy(alpha = dim * 0.8f), 0.78f to ground.copy(alpha = dim * 0.36f), 1f to ground.copy(alpha = 0f))) })
+    }
+}
+
+/** The ground of a sheet that leaves some of the page in sight: thick glass, and solid by [solid] once it covers it. */
+fun Modifier.sheetGlass(shape: Shape, ground: Color, page: Backdrop?, solid: () -> Float): Modifier = composed {
+    if (page == null || !liveBlur || LocalReduceTransparency.current) background(ground, shape)
+    // The ground under it as well, for a blur thins out at its own edges.
+    else background(ground, shape).drawBackdrop(page, { shape }, { vibrancy(); blur(30.dp.toPx()) }, highlight = null, shadow = null, onDrawSurface = { drawRect(ground.copy(alpha = 0.66f + 0.34f * solid())) })
+}
+
 /** Glass over artwork: always the dark one. */
 fun Modifier.artworkGlass(shape: Shape = CapsuleShape, tint: Color = Color.Unspecified, backdrop: Boolean = true): Modifier = composed {
     val page = LocalBackdrop.current
-    if (page == null || !backdrop || Build.VERSION.SDK_INT < 31) {
+    if (page == null || !backdrop || !liveBlur) {
         background(Color.White.copy(alpha = 0.13f), shape)
             .then(if (tint != Color.Unspecified) Modifier.background(tint, shape) else Modifier)
             .border(0.5.dp, Color.White.copy(alpha = 0.18f), shape).clip(shape)

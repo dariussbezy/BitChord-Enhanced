@@ -131,7 +131,9 @@ impl HeardClock {
 
     /// Runs in the device callback: no locks, no logging.
     fn believable(&self, delay: Duration) -> Duration {
-        if delay.as_micros() as u64 <= self.longest_delay.load(Ordering::Acquire) {
+        // No device sounds the moment it is given something: one that says so
+        // does not know, as Android's until it has played for a while.
+        if delay >= Duration::from_millis(1) && delay.as_micros() as u64 <= self.longest_delay.load(Ordering::Acquire) {
             return delay;
         }
         Duration::from_micros(self.usual_delay.load(Ordering::Acquire))
@@ -216,6 +218,18 @@ mod tests {
         // What it says is used while it is possible.
         clock.took(now, Duration::from_millis(160), 480, RATE);
         near(clock.read_at(12_000, now), 9.58);
+    }
+
+    #[test]
+    fn a_device_that_does_not_know_its_delay_has_the_usual_one() {
+        let clock = HeardClock::new();
+        let now = Instant::now();
+        clock.set_route_delay(0.1, 0.6);
+        clock.publish(10.0, 1.0, RATE);
+        clock.took(now, Duration::from_millis(210), 480, RATE);
+        near(clock.read_at(12_000, now), 9.53);
+        clock.took(now, Duration::from_micros(3), 480, RATE);
+        near(clock.read_at(12_000, now), 9.64);
     }
 
     #[test]

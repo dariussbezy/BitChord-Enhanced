@@ -68,6 +68,8 @@ import com.bitchord.app.ui.root.LocalStack
 import com.bitchord.app.ui.root.Navigation
 import com.bitchord.app.ui.root.Pages
 import com.bitchord.app.ui.root.StackView
+import com.bitchord.app.ui.welcome.CustomizeEntry
+import com.bitchord.app.ui.welcome.enhancedTint
 import com.bitchord.nativecore.LoudnessMode
 import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.launch
@@ -132,9 +134,8 @@ private fun FirstPage() {
                         else { Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { SymbolIcon("person.crop.circle", 20.dp, tint = colors.accent) }; Text(tr("Accounts"), Type.body, modifier = Modifier.weight(1f)) }
                         SymbolIcon("chevron.forward", 13.dp, tint = colors.tertiary)
                     } }
-                    Section { Row(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(colors.accent.copy(alpha = 0.34f), Color(0xFF6B3380).copy(alpha = 0.34f), Color(0xFF243A6B).copy(alpha = 0.3f)))).tap { stack?.push { CustomizePage() } }.padding(16.dp, 15.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                        Box(Modifier.width(26.dp), contentAlignment = Alignment.Center) { SymbolIcon("wand.and.stars", 21.dp, tint = colors.accent) }
-                        Column(Modifier.weight(1f)) { Text(tr("Customize"), Type.headline); Text(tr("The player’s buttons, the menu and the tabs"), Type.footnote, colors.secondary) }
+                    Section { Row(Modifier.fillMaxWidth().background(Brush.linearGradient(enhancedTint.map { it.copy(alpha = 0.16f) })).tap { stack?.push { CustomizePage() } }.padding(16.dp, 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                        CustomizeEntry(Modifier.weight(1f))
                         SymbolIcon("chevron.forward", 13.dp, tint = colors.tertiary)
                     } }
                     Section { UpdateRow() }

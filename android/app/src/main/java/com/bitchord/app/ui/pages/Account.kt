@@ -105,7 +105,7 @@ private fun Line(symbol: String, title: String, tint: Color? = null, opens: Bool
 }
 
 @Composable
-private fun AccountSheet() {
+internal fun AccountSheet() {
     val close = LocalCloseSheet.current
     LaunchedEffect(Auth.listeningAs?.accountId) { Auth.refreshChannels() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {

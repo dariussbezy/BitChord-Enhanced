@@ -138,8 +138,8 @@ object Route {
         Sound.routeChanged()
     }
 
-    /** How late this kind of output usually is, and how late it may say it is and be believed. */
-    fun tell(engine: PlayerEngine) { if (bluetooth) engine.setRouteDelay(0.18, 0.6) else engine.setRouteDelay(0.04, 0.12) }
+    /** How late this kind of output usually is, and how late it may say it is and be believed. A phone's own speaker often holds a fifth of a second. */
+    fun tell(engine: PlayerEngine) { if (bluetooth) engine.setRouteDelay(0.18, 0.8) else engine.setRouteDelay(0.1, 0.6) }
 }
 
 /** The right to be heard: Android gives it to one app at a time. */

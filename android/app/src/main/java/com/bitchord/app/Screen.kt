@@ -22,9 +22,8 @@ import com.bitchord.app.ui.root.Root
 /** The app's one window. Its icon on the home screen, `MainActivity` and the ones beside it, only leads here. */
 class Screen : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge(SystemBarStyle.auto(0, 0), SystemBarStyle.auto(0, 0))
+        showBars(true)
         super.onCreate(savedInstanceState)
-        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         setContent {
             if (VideoWindow.open) VideoWindowFace() else if (LyricsWindow.open) LyricsWindowFace() else Root()
             val wanted = FloatingLyrics.on && Player.isPlaying
@@ -48,6 +47,13 @@ class Screen : ComponentActivity() {
 
     private fun opened(intent: Intent?) {
         if (intent?.action == OPEN_PLAYER) Navigation.openPlayer()
+    }
+
+    /** The clock and the buttons of the system, light over a [dark] app whatever the phone's own theme is. */
+    fun showBars(dark: Boolean) {
+        val style = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
+        enableEdgeToEdge(style, style)
+        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
     }
 
     companion object { const val OPEN_PLAYER = "com.bitchord.app.PLAYER" }

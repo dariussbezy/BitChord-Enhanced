@@ -93,7 +93,14 @@ fun SungLine(
             if (set == null) return@drawWithCache onDrawBehind { }
             val words = sung.words.filter { it.to <= set.layoutInput.text.length }.map { word ->
                 val a = set.getBoundingBox(word.from); val b = set.getBoundingBox((word.to - 1).coerceAtLeast(word.from))
-                if (b.top > a.top + 1) Placed(word, 0f, a.top, set.size.width.toFloat(), b.bottom, false) else Placed(word, min(a.left, b.left), a.top, max(a.right, b.right), a.bottom, b.right < a.right)
+                if (b.top > a.top + 1) Placed(word, 0f, a.top, set.size.width.toFloat(), b.bottom, false)
+                else Placed(word, min(a.left, b.left), a.top, max(a.right, b.right), a.bottom, b.right < a.right).also {
+                    // A word that is held glows past its own edges, so it is set by itself: cut out of the line it would light bits of its neighbours.
+                    if (word.endMs - word.startMs >= look.heldMs) {
+                        val alone = measurer.measure(set.layoutInput.text.text.substring(word.from, word.to).trimEnd(), style, maxLines = 1, softWrap = false)
+                        it.alone = alone; it.up = set.getLineBaseline(set.getLineForOffset(word.from)) - alone.firstBaseline
+                    }
+                }
             }
             onDrawBehind {
                 val on = light.value
@@ -107,7 +114,11 @@ fun SungLine(
     )
 }
 
-private class Placed(val word: SungWord, val left: Float, val top: Float, val right: Float, val bottom: Float, val rtl: Boolean)
+private class Placed(val word: SungWord, val left: Float, val top: Float, val right: Float, val bottom: Float, val rtl: Boolean) {
+    var alone: TextLayoutResult? = null
+    /** Where [alone] begins, so that its letters stand on the line. */
+    var up = 0f
+}
 
 private fun DrawScope.word(set: TextLayoutResult, at: Placed, ms: Long, color: Color, dim: Float, rise: Float, look: SungLook, on: Float, under: Shadow?, still: Boolean) {
     val word = at.word
@@ -129,11 +140,15 @@ private fun DrawScope.word(set: TextLayoutResult, at: Placed, ms: Long, color: C
                         else -> {
                             val feather = look.feather.toPx(); val wide = at.right - at.left
                             val run = wide + feather
-                            val front = if (at.rtl) at.right + 0f - run * t else at.left - feather + run * t
+                            // A brush goes by the text it is drawn with.
+                            val own = if (held && at.alone != null) at.left else 0f
+                            val front = (if (at.rtl) at.right - run * t else at.left - feather + run * t) - own
                             val bright = color; val faint = color.copy(alpha = color.alpha * dim)
                             val brush = if (at.rtl) Brush.horizontalGradient(listOf(faint, bright), front, front + feather) else Brush.horizontalGradient(listOf(bright, faint), front, front + feather)
                             val glow = if (held && look.glow > 0) Shadow(color.copy(alpha = look.glow * wave * on), Offset.Zero, look.glowRadius.toPx() * 1.4f) else under
-                            drawText(set, brush, shadow = glow)
+                            // Said each time: a brush takes over the transparency of what was drawn before it.
+                            val alone = at.alone
+                            if (held && alone != null) drawText(alone, brush, Offset(at.left, at.up), alpha = 1f, shadow = glow) else drawText(set, brush, alpha = 1f, shadow = glow)
                         }
                     }
                 }

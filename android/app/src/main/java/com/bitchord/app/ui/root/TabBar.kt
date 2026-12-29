@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +78,7 @@ import com.bitchord.app.ui.kit.Menus
 import com.bitchord.app.ui.kit.Motion
 import com.bitchord.app.ui.kit.PlayerButton
 import com.bitchord.app.ui.kit.Pressable
+import com.bitchord.app.ui.kit.SoftEdge
 import com.bitchord.app.ui.kit.SymbolIcon
 import com.bitchord.app.ui.kit.Text
 import com.bitchord.app.ui.kit.Type
@@ -106,6 +108,9 @@ import kotlinx.coroutines.launch
 private val tall = 62.dp
 private val low = 48.dp
 private val pillTall = 56.dp
+/** The bars are read over whatever passes under them, so their glass is thicker than a button's. */
+private val barBlur = 18.dp
+private const val barBody = 0.62f
 
 /** What the bars take of a page's foot. */
 @Composable
@@ -117,13 +122,14 @@ fun BoxScope.BottomBars() {
     if (keyboardUp()) return
     val still = LocalReduceMotion.current
     val fold by animateFloatAsState(if (Bars.small) 1f else 0f, if (still) Motion.easeInOut(0.15) else Motion.spring(0.42, 0.84), label = "bars")
+    SoftEdge(false, colors.background, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(maxOf(systemBottom(), 12.dp) + tall + 14.dp), dim = 0.6f)
     BoxWithConstraints(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = maxOf(systemBottom(), 12.dp)).padding(horizontal = 21.dp).height(tall + pillTall + 8.dp)) {
         val height = tall + (low - tall) * fold
         val open = maxWidth - tall - 8.dp
         val tabs = open + (low - open) * fold
         Box(Modifier.align(Alignment.BottomStart).size(tabs.coerceAtLeast(low), height)) { Tabs(fold) }
         val search = Navigation.tab == Tab.Search
-        Pressable({ Haptics.play(Haptic.Tick); Bars.small = false; Navigation.choose(Tab.Search) }, Modifier.align(Alignment.BottomEnd).size(height).glass(CapsuleShape, blur = 14.dp), scale = 1.12f, fade = 0.9f, label = tr("Search")) {
+        Pressable({ Haptics.play(Haptic.Tick); Bars.small = false; Navigation.choose(Tab.Search) }, Modifier.align(Alignment.BottomEnd).size(height).glass(CapsuleShape, blur = barBlur, body = barBody), scale = 1.12f, fade = 0.9f, label = tr("Search")) {
             SymbolIcon("magnifyingglass", 21.dp, tint = if (search) colors.accent else colors.label)
         }
         // The spring goes a little past both ends, and there is no such thing as a negative padding.
@@ -147,7 +153,7 @@ private fun Tabs(fold: Float) {
     LaunchedEffect(chosen, tabs.size) { if (chosen >= 0) at.animateTo(chosen.toFloat(), Motion.spring(0.38, 0.8)) }
     if (fold > 0.6f) {
         val tab = Navigation.tab.takeIf { it != Tab.Search } ?: Tab.Home
-        Pressable({ Haptics.play(Haptic.Tick); if (chosen >= 0) Bars.small = false else Navigation.choose(tab) }, Modifier.fillMaxSize().glass(CapsuleShape, blur = 14.dp), scale = 1.12f, fade = 0.9f, label = tr(tab.word)) {
+        Pressable({ Haptics.play(Haptic.Tick); if (chosen >= 0) Bars.small = false else Navigation.choose(tab) }, Modifier.fillMaxSize().glass(CapsuleShape, blur = barBlur, body = barBody), scale = 1.12f, fade = 0.9f, label = tr(tab.word)) {
             SymbolIcon(tab.symbol, 20.dp, Modifier.graphicsLayer { alpha = ((fold - 0.6f) / 0.4f).coerceIn(0f, 1f) }, if (chosen >= 0) colors.accent else colors.label)
         }
         return
@@ -155,6 +161,9 @@ private fun Tabs(fold: Float) {
     val page = LocalBackdrop.current
     val liquid = page != null && Build.VERSION.SDK_INT >= 33 && !LocalReduceTransparency.current
     val tinted = rememberLayerBackdrop()
+    // The drop is glass while it is held or on its way. At rest it is a light on the bar, and costs nothing.
+    val lifted by remember { derivedStateOf { press.value > 0.001f || press.isRunning || at.isRunning || pull.isRunning } }
+    val drop = liquid && lifted
     val dark = colors.dark
     val count by rememberUpdatedState(tabs.size)
     var width by remember { mutableIntStateOf(1) }
@@ -177,10 +186,10 @@ private fun Tabs(fold: Float) {
             Navigation.tabs.getOrNull(to)?.let { if (it != Navigation.tab) Haptics.play(Haptic.Tick); Navigation.choose(it) }
         }
     }) {
-        Row(Modifier.fillMaxSize().glass(CapsuleShape, blur = 14.dp).padding(4.dp)) { for (tab in tabs) Item(tab, tab == Navigation.tab && !liquid, Modifier.weight(1f).semantics { role = Role.Tab; selected = tab == Navigation.tab; contentDescription = tr(tab.word) }) }
-        if (liquid) {
-            // The same tabs in the accent colour, seen only through the drop.
-            Row(Modifier.fillMaxSize().clearAndSetSemantics { }.graphicsLayer { alpha = 0f }.layerBackdrop(tinted).padding(4.dp)) { for (tab in tabs) Item(tab, true, Modifier.weight(1f)) }
+        Row(Modifier.fillMaxSize().glass(CapsuleShape, blur = barBlur, body = barBody).padding(4.dp)) { for (tab in tabs) Item(tab, tab == Navigation.tab && !drop, Modifier.weight(1f).semantics { role = Role.Tab; selected = tab == Navigation.tab; contentDescription = tr(tab.word) }) }
+        if (drop) {
+            // The same bar with its tabs in the accent colour, seen only through the drop.
+            Row(Modifier.fillMaxSize().clearAndSetSemantics { }.graphicsLayer { alpha = 0f }.layerBackdrop(tinted).glass(CapsuleShape, blur = barBlur, shadow = false, body = barBody).padding(4.dp)) { for (tab in tabs) Item(tab, true, Modifier.weight(1f)) }
             Box(Modifier.padding(4.dp).fillMaxHeight().width(with(LocalDensity.current) { ((width - 8.dp.toPx()) / tabs.size).toDp() }).graphicsLayer { translationX = at.value * size.width; alpha = shown }.drawBackdrop(
                 backdrop = rememberCombinedBackdrop(page!!, tinted), shape = { Capsule() },
                 effects = { val p = press.value; if (p > 0.01f) lens(10.dp.toPx() * p, 14.dp.toPx() * p, chromaticAberration = true) },
@@ -211,7 +220,7 @@ private fun Pill(inline: Boolean) {
     val density = LocalDensity.current
     Box(Modifier.fillMaxSize().graphicsLayer { translationY = -lift.value; alpha = 1 - (PlayerMove.at.value * 8).coerceIn(0f, 1f) }.onGloballyPositioned { place[0] = it.boundsInRoot(); if (PlayerMove.at.value == 0f) PlayerMove.pill = place[0] }) {
         Row(
-            Modifier.fillMaxSize().glass(CapsuleShape, blur = 14.dp).drawWithContent {
+            Modifier.fillMaxSize().glass(CapsuleShape, blur = barBlur, body = barBody).drawWithContent {
                 drawContent()
                 if (Look.on(PlayerSwitch.MiniProgress) && Player.duration > 0) { val by = (Player.positionSecond / Player.duration).toFloat().coerceIn(0f, 1f); val r = size.height / 2; drawRect(Color.Gray.copy(alpha = 0.6f), Offset(r, size.height - 2.dp.toPx()), Size((size.width - 2 * r) * by, 2.dp.toPx())) }
             }.pointerInput(Unit) {
