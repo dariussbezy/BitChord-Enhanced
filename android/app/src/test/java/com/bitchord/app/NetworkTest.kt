@@ -13,6 +13,9 @@ import com.bitchord.app.player.CastDevice
 import com.bitchord.app.player.CastMessage
 import com.bitchord.app.player.CastServer
 import com.bitchord.app.player.CastSession
+import com.bitchord.app.player.Log
+import com.bitchord.app.player.MusicVideo
+import com.bitchord.app.player.Player
 import com.bitchord.app.player.QueueEntry
 import com.bitchord.app.player.VideoBars
 import com.bitchord.app.player.VideoSync
@@ -39,6 +42,25 @@ import org.robolectric.annotation.Config
 @Config(application = ScreensApp::class, sdk = [34])
 class NetworkTest {
     private fun until(what: String, seconds: Int = 10, done: () -> Boolean) { val end = System.currentTimeMillis() + seconds * 1000; while (!done()) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(20); assertTrue(what, System.currentTimeMillis() < end) } }
+
+    /** YouTube not answering is no word about the song: it is said so, not remembered, and asked again. */
+    @Test fun refusedVideo() {
+        val video = MusicVideo; val song = QueueEntry.youtube("refused0000", "Neon Harbour", "Lena Vale", durationText = "3:40")
+        fun field(owner: Any, name: String) = owner.javaClass.getDeclaredField(name).apply { isAccessible = true }
+        val was = Player.current
+        Player.javaClass.declaredMethods.first { it.name == "setCurrent" }.apply { isAccessible = true }.invoke(Player, song)
+        try {
+            video.change(true); video.watch(true)
+            fun log() = Log.about(song.id).map { it.text }.filter { it.startsWith("video") }
+            until("an answer: ${log()}", 50) { log().any { it.startsWith("video: not given") || it.startsWith("video: none") } && !video.preparing }
+            println(log().joinToString("\n"))
+            // With a network YouTube does answer, and says there is no such video.
+            assumeTrue(log().none { it.startsWith("video: none") })
+            assertTrue((field(video, "without").get(video) as Map<*, *>).isEmpty()); assertTrue((field(video, "again").get(video) as kotlinx.coroutines.Job).isActive)
+            video.change(false)
+            assertTrue(!(field(video, "again").get(video) as kotlinx.coroutines.Job).isActive)
+        } finally { video.change(false); video.watch(false); Player.javaClass.declaredMethods.first { it.name == "setCurrent" }.apply { isAccessible = true }.invoke(Player, was) }
+    }
 
     @Test fun addresses() {
         assertEquals(ShareAddress("nas.local", 445, "Music", "A/B"), ShareAddress.parse("smb://NAS.local/Music/A/B/"))

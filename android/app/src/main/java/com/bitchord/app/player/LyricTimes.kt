@@ -14,7 +14,8 @@ import kotlinx.serialization.builtins.ListSerializer
 
 /** The times found for the words of songs, kept so that a song is listened to once. */
 object LyricTimes {
-    private const val VERSION = 1
+    /** 2: what was not heard in a song is paced slower. */
+    private const val VERSION = 2
     private const val KEPT = 1_200
     private val folder by lazy { File(App.instance.cacheDir, "lyric-times").apply { mkdirs() } }
     private fun <V> few() = object : LinkedHashMap<String, V>(24, 0.75f, true) { override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, V>) = size > 24 }

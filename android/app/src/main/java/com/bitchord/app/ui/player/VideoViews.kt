@@ -103,7 +103,7 @@ fun Watching() {
 fun VideoWindowFace() = Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
     Watching()
     val player = MusicVideo.player
-    if (player != null) Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (MusicVideo.shown) 1f else 0f }) { VideoPlane(player, Modifier.fillWith(MusicVideo.aspect)) }
+    if (player != null) Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (MusicVideo.shown) 1f else 0.01f }) { VideoPlane(player, Modifier.fillWith(MusicVideo.aspect)) }
     if (!MusicVideo.shown) BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) { Cover(Player.current?.thumbnailUrl, minOf(maxWidth, maxHeight)) }
 }
 
@@ -119,7 +119,8 @@ fun pictureSize(side: Float, room: Float): Size {
 fun BoxScope.VideoCard() {
     val player = MusicVideo.player; val up = MusicVideo.shown
     val seen by animateFloatAsState(if (up) 1f else 0f, Motion.easeInOut(0.3), label = "video")
-    if (player != null) Box(Modifier.matchParentSize().clipToBounds().graphicsLayer { alpha = seen }) { VideoPlane(player, Modifier.fillWith(MusicVideo.aspect, 1f)) }
+    // Never quite nothing: what is not drawn at all gives the player no place to draw.
+    if (player != null) Box(Modifier.matchParentSize().clipToBounds().graphicsLayer { alpha = seen.coerceAtLeast(0.01f) }) { VideoPlane(player, Modifier.fillWith(MusicVideo.aspect, 1f)) }
     var controls by remember { mutableStateOf(true) }; var touched by remember { mutableIntStateOf(0) }
     LaunchedEffect(up) { if (up) { controls = true; touched++ } }
     LaunchedEffect(controls, touched, Player.isPlaying) { if (controls && Player.isPlaying) { delay(3_500); controls = false } }
@@ -183,7 +184,7 @@ fun VideoTheater() {
         val seen by animateFloatAsState(if (MusicVideo.shown) 1f else 0f, Motion.easeInOut(0.3), label = "picture")
         val side = minOf(maxWidth, maxHeight)
         if (seen < 1f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1 - seen }, contentAlignment = Alignment.Center) { Cover(Player.current?.thumbnailUrl, side) }
-        MusicVideo.player?.let { player -> Box(Modifier.fillMaxSize().clipToBounds().graphicsLayer { alpha = seen }) { VideoPlane(player, Modifier.fillWith(frame, zoom, fit = true)) } }
+        MusicVideo.player?.let { player -> Box(Modifier.fillMaxSize().clipToBounds().graphicsLayer { alpha = seen.coerceAtLeast(0.01f) }) { VideoPlane(player, Modifier.fillWith(frame, zoom, fit = true)) } }
         if (MusicVideo.preparing || MusicVideo.player != null && !MusicVideo.shown) Spinner(28.dp, Color.White, Modifier.align(Alignment.Center))
         AnimatedVisibility(controls, Modifier.matchParentSize(), fadeIn(Motion.easeInOut(0.2)), fadeOut(Motion.easeInOut(0.2))) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))) {

@@ -139,7 +139,17 @@ object Route {
     }
 
     /** How late this kind of output usually is, and how late it may say it is and be believed. A phone's own speaker often holds a fifth of a second. */
-    fun tell(engine: PlayerEngine) { if (bluetooth) engine.setRouteDelay(0.18, 0.8) else engine.setRouteDelay(0.1, 0.6) }
+    fun tell(engine: PlayerEngine) {
+        val known = (Prefs.get("$HOLDS$key") as? Int)?.div(1000.0)
+        if (bluetooth) engine.setRouteDelay(known ?: 0.18, 0.8) else engine.setRouteDelay(known ?: 0.1, 0.6)
+    }
+
+    /** What this output turned out to hold, so that the next song is right from its first word: the phone itself only knows after a while. */
+    fun remember(delay: Double) {
+        val ms = (delay * 1000).toInt()
+        if (ms in 1..800 && kotlin.math.abs(ms - ((Prefs.get("$HOLDS$key") as? Int) ?: 0)) > 8) Prefs.put("$HOLDS$key", ms)
+    }
+    private const val HOLDS = "output_holds:"
 }
 
 /** The right to be heard: Android gives it to one app at a time. */

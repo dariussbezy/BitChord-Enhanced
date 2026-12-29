@@ -41,6 +41,7 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import com.bitchord.app.App
@@ -50,10 +51,10 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
-/** A player of pictures alone. It takes another decoder where the first will not start. */
+/** A player of pictures alone. It takes another decoder where the first will not start; [plain] leaves out the ones made of hardware. */
 @OptIn(UnstableApi::class)
-fun picturePlayer(context: Context, least: Int, most: Int, sources: MediaSource.Factory? = null): ExoPlayer =
-    ExoPlayer.Builder(context.applicationContext, DefaultRenderersFactory(context.applicationContext).setEnableDecoderFallback(true))
+fun picturePlayer(context: Context, least: Int, most: Int, sources: MediaSource.Factory? = null, plain: Boolean = false): ExoPlayer =
+    ExoPlayer.Builder(context.applicationContext, DefaultRenderersFactory(context.applicationContext).setEnableDecoderFallback(true).apply { if (plain) setMediaCodecSelector(MediaCodecSelector.PREFER_SOFTWARE) })
         .apply { if (sources != null) setMediaSourceFactory(sources) }
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(least, most, 500, 500).build()).build().apply {
             trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()

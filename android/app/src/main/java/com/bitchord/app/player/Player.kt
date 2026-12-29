@@ -464,9 +464,18 @@ object Player {
     private fun loaded(entry: QueueEntry, index: Int, info: TrackInfoRec, at: Double, headers: Map<String, String>) {
         // For a report: how long the output keeps the sound, by its own word and as the lyrics count it.
         if (engine != null && dolby == null) scope.launch {
-            delay(8_000)
-            val engine = engine
-            if (engine != null && loadedId == entry.id && isPlaying) Log.note("output: ${Route.name} holds ${(engine.statedOutputDelaySeconds() * 1000).toInt()} ms, counted as ${(engine.outputDelaySeconds() * 1000).toInt()} ms", entry.id)
+            var counted = -1
+            val route = Route.key
+            // Early for what the song began with, later for what it settled on.
+            for (wait in listOf(2_000L, 8_000L, 20_000L)) {
+                delay(wait)
+                val engine = engine
+                if (engine == null || loadedId != entry.id || !isPlaying || Route.key != route) return@launch
+                val now = (engine.outputDelaySeconds() * 1000).toInt()
+                if (kotlin.math.abs(now - counted) > 15) Log.note("output: ${Route.name} holds ${(engine.statedOutputDelaySeconds() * 1000).toInt()} ms, counted as $now ms", entry.id)
+                counted = now
+                if (wait > 2_000) Route.remember(now / 1000.0)
+            }
         }
         loadingGeneration = null
         playingIndex = index

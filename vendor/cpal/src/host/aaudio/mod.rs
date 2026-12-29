@@ -740,9 +740,9 @@ impl DeviceTrait for Device {
             .channel_count(config.channels as i32)
             .format(format);
 
-        // Keep `playback` monotonic: a transient getTimestamp() failure falls back to `now()`
-        // (no latency offset), pulling `playback` backward.
-        let data_callback = crate::host::monotonic_output_callback(data_callback);
+        // BitChord: `playback` is passed on as the device says it. Held at the highest it ever was,
+        // one wrong reading stood in for the right ones after it; native-core/src/heard.rs sorts
+        // them out.
         build_output_stream(
             self,
             config,

@@ -19,6 +19,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.bitchord.app.App
 import com.bitchord.app.data.Files
@@ -99,7 +100,8 @@ object MusicVideo {
     var height by mutableStateOf<Int?>(null); private set
     var chosen by mutableStateOf((Prefs.get("video_quality_height") as? Int)?.takeIf { it > 0 }); private set
     private var picked: Pick? = null
-    fun choose(to: Int?) { chosen = to; Prefs.put("video_quality_height", to ?: 0); picked?.let { pick -> clock?.cancel(); val old = player; player = null; old?.release(); show(pick) } }
+    fun choose(to: Int?) { chosen = to; ceiling = Int.MAX_VALUE; Prefs.put("video_quality_height", to ?: 0); picked?.let(::reshow) }
+    private fun reshow(pick: Pick) { val old = player; player = null; shown = false; clock?.cancel(); Player.scope.launch { old?.release(); if (picked === pick && player == null) show(pick) } }
     /** Over the whole screen. */
     var large by mutableStateOf(false)
     /** A card of the videos shelf was opened: its picture is wanted whatever the switch says. */
@@ -114,7 +116,11 @@ object MusicVideo {
     private var retried: String? = null
 
     fun start() { Player.hooks.songChanged += { reconcile() } }
-    fun change(to: Boolean) { on = to; if (!to) asked = null; Prefs.put("show_music_videos", to); of = null; reconcile(tell = true) }
+    fun change(to: Boolean) {
+        on = to; if (!to) asked = null; Prefs.put("show_music_videos", to); of = null
+        if (to) { without.clear(); plain = false; if (NetworkState.metered && !Prefs.bool("video_over_cellular")) Toast.show(tr("Stream Videos over Cellular") + ": " + tr("Off")) }
+        reconcile(tell = true)
+    }
     fun open(entry: QueueEntry) { asked = entry.videoId }
     val wanted: Boolean get() = on || asked != null && asked == Player.current?.videoId
     /** Somewhere on the screen there is a place for the picture. */
@@ -127,7 +133,16 @@ object MusicVideo {
 
     private val allowed: Boolean get() = NetworkState.connected && !NetworkState.offline && (!NetworkState.metered || Prefs.bool("video_over_cellular")) && !Cast.casting
 
-    private fun reconcile(tell: Boolean = false) {
+    /** The song whose video YouTube would not give, and how often: that is no answer, so it is asked again while the song plays. */
+    private var refused: String? = null
+    private var refusals = 0
+    private var again: Job? = null
+    /** The hardware's decoder gave no picture here. */
+    private var plain = false
+    /** No finer than this, once the phone was seen not to keep up. */
+    private var ceiling = Int.MAX_VALUE
+
+    private fun reconcile(tell: Boolean = false, fresh: Boolean = false) {
         val entry = Player.current
         val id = entry?.videoId?.takeIf { wanted && watched > 0 && allowed && !entry.isLocal }
         if (id == null) { of = null; return stop() }
@@ -137,21 +152,34 @@ object MusicVideo {
         preparing = true
         job = Player.scope.launch {
             try {
-                val pick = prepared?.takeIf { it.first == id }?.second ?: find(entry, true)
+                val began = System.nanoTime()
+                val answer = prepared?.takeIf { it.first == id && !fresh }?.let { Answer(it.second, true) } ?: find(entry, true, fresh)
                 prepared = null
-                if (pick == null) { if (tell || asked == id) Toast.show(tr("No music video for this song")) } else show(pick)
+                val pick = answer.pick
+                Log.note("video: " + (if (pick != null) "${pick.id} found" else if (answer.sure) "none for this song" else "not given") + " in %.1f s".format((System.nanoTime() - began) / 1e9), id)
+                if (pick != null) { show(pick); next() }
+                else if (answer.sure) { if (tell || asked == id) Toast.show(tr("No music video for this song")) }
+                else { if (tell || asked == id) Toast.show(tr("The music video couldn’t be loaded")); later(id) }
                 preparing = false
-                if (pick != null) next()
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 Log.note("video: ${e.message}", id)
                 preparing = false
-                if (tell) Toast.show(tr("The music video couldn’t be loaded"))
+                if (tell || asked == id) Toast.show(tr("The music video couldn’t be loaded"))
+                later(id)
             }
         }
     }
 
+    /** A refused request is often over within a minute or two. */
+    private fun later(id: String) {
+        if (refused != id) { refused = id; refusals = 0 }
+        val wait = listOf(20_000L, 60_000L, 120_000L).getOrNull(refusals++) ?: return
+        again?.cancel()
+        again = Player.scope.launch { delay(wait); if (of == id && player == null && job?.isActive != true) { of = null; reconcile() } }
+    }
+
     private fun stop() {
-        job?.cancel(); clock?.cancel(); ahead?.cancel()
+        job?.cancel(); clock?.cancel(); ahead?.cancel(); again?.cancel()
         // Let go of first: a slow goodbye is reported as a failure.
         val old = player; player = null; old?.release()
         map = null; picked = null; heights = emptyList(); height = null; preparing = false; shown = false; framed = false
@@ -164,9 +192,11 @@ object MusicVideo {
     private class Pick(val id: String, val side: PlayerBridge.VideoSidePayload, val map: PictureMap?)
     private var prepared: Pair<String, Pick>? = null
     private val without = HashMap<String, Long>()
+    /** [sure] is false where a request failed on the way: no video then says nothing about the song. */
+    private class Answer(val pick: Pick?, val sure: Boolean)
 
-    private suspend fun side(id: String): PlayerBridge.VideoSidePayload? = suspendCancellableCoroutine { wait ->
-        val request = PlayerBridge.resolveVideoRequest(id, false) { json, message ->
+    private suspend fun side(id: String, fresh: Boolean): PlayerBridge.VideoSidePayload? = suspendCancellableCoroutine { wait ->
+        val request = PlayerBridge.resolveVideoRequest(id, fresh) { json, message ->
             if (!wait.isActive) return@resolveVideoRequest
             if (json == null) wait.resumeWith(Result.failure(IOException(message ?: "no video")))
             else wait.resume(runCatching { Files.json.decodeFromString(PlayerBridge.VideoSidePayload.serializer(), json) }.getOrNull()?.takeIf { !it.url.isNullOrEmpty() })
@@ -189,23 +219,26 @@ object MusicVideo {
         return dense >= if (official) 50 else 700
     }
 
-    private suspend fun find(entry: QueueEntry, urgent: Boolean): Pick? {
-        val id = entry.videoId ?: return null
-        if ((without[id] ?: 0) > System.currentTimeMillis()) return null
-        side(id)?.let { own -> if (moves(own, own.musicVideoType == "MUSIC_VIDEO_TYPE_OMV")) return Pick(id, own, null) }
+    private suspend fun find(entry: QueueEntry, urgent: Boolean, fresh: Boolean = false): Answer {
+        val id = entry.videoId ?: return Answer(null, true)
+        if ((without[id] ?: 0) > System.currentTimeMillis()) return Answer(null, true)
+        var sure = true
+        suspend fun ask(video: String) = try { side(video, fresh) } catch (e: CancellationException) { throw e } catch (e: Exception) { sure = false; Log.note("video: $video was refused: ${e.message}", id); null }
+        ask(id)?.let { own -> if (moves(own, own.musicVideoType == "MUSIC_VIDEO_TYPE_OMV")) return Answer(Pick(id, own, null), true) }
         for (beyond in listOf(false, true)) {
-            val all = versions(entry, id, beyond)
+            val all = try { versions(entry, id, beyond) } catch (e: CancellationException) { throw e } catch (e: Exception) { sure = false; Log.note("video: nobody said which there are: ${e.message}", id); break }
             for (one in all.take(4)) {
-                val side = try { side(one.videoId) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: continue
+                val side = ask(one.videoId) ?: continue
                 if (!moves(side, one.paired || one.type == "MUSIC_VIDEO_TYPE_OMV")) continue
-                val map = align(id, one, urgent) ?: continue
+                val map = align(id, one, urgent)
+                if (map == null) { sure = false; continue }
                 Log.note("video: picture of ${one.videoId} " + if (map.confident) "aligned in ${map.segments.size} parts" else "is not this recording", id)
-                if (map.confident) return Pick(one.videoId, side, map)
+                if (map.confident) return Answer(Pick(one.videoId, side, map), true)
             }
             if (all.firstOrNull()?.paired != true) break
         }
-        without[id] = System.currentTimeMillis() + 20 * 60_000
-        return null
+        if (sure) without[id] = System.currentTimeMillis() + 20 * 60_000
+        return Answer(null, sure)
     }
 
     /** The next song's, once this one's stands. */
@@ -216,7 +249,7 @@ object MusicVideo {
         if (id == of || prepared?.first == id || Power.low || Power.hot) return
         ahead = Player.scope.launch {
             delay(8_000)
-            runCatching { find(next, false) }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { prepared = id to it }
+            runCatching { find(next, false) }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.pick?.let { prepared = id to it }
         }
     }
 
@@ -276,7 +309,7 @@ object MusicVideo {
         val side = pick.side
         // As fine as the screen shows it, and no finer.
         val lines = minOf(App.instance.resources.displayMetrics.let { minOf(it.widthPixels, it.heightPixels) }, if (NetworkState.metered) 480 else 1080)
-        val wanted = chosen ?: lines
+        val wanted = chosen ?: minOf(lines, ceiling)
         val fit = side.renditions.sortedBy { it.height }.let { all -> all.lastOrNull { it.height <= wanted } ?: all.firstOrNull() }
         picked = pick
         heights = side.renditions.map { it.height }.distinct().sortedDescending().takeIf { it.size >= 2 }.orEmpty()
@@ -285,20 +318,50 @@ object MusicVideo {
         map = pick.map
         framed = false; settling = false; waits = 0
         share = VideoBars.known(pick.id) ?: 1f
-        val made = picturePlayer(App.instance, 8_000, 20_000).apply { setSeekParameters(SeekParameters.EXACT) }
+        val began = System.nanoTime()
+        val made = picturePlayer(App.instance, 8_000, 20_000, plain = plain).apply { setSeekParameters(SeekParameters.EXACT) }
         made.addListener(object : Media3Player.Listener {
-            override fun onRenderedFirstFrame() { if (player === made) { framed = true; follow() } }
+            override fun onRenderedFirstFrame() { if (player === made) { if (!framed) Log.note("video: ${height}p after ${(System.nanoTime() - began) / 1_000_000} ms", of); framed = true; follow() } }
             // How long a jump takes, so that the next one lands where the song will be by then.
             override fun onPlaybackStateChanged(state: Int) { if (player === made && state == Media3Player.STATE_READY && settling) { settling = false; val took = (System.nanoTime() / 1_000_000 - lastSeek) / 1000.0; lead = (if (took > lead) took * 1.25 else (lead + took) / 2).coerceIn(0.05, 6.0); step() } }
-            override fun onPlayerError(error: PlaybackException) { if (player === made) { Log.note("video: the player failed: ${error.errorCodeName}", of); val failed = of; stop(); if (retried != failed) { retried = failed; of = null; reconcile() } } }
+            override fun onPlayerError(error: PlaybackException) {
+                if (player !== made) return
+                Log.note("video: the player failed: ${error.errorCodeName}", of)
+                val failed = of
+                // The decoder's fault is not the link's: the same picture, without the hardware.
+                if (error.errorCode in 4_000..4_999 && !plain) { plain = true; return reshow(pick) }
+                stop()
+                if (retried != failed) { retried = failed; of = null; reconcile(fresh = true) }
+            }
+        })
+        made.addAnalyticsListener(object : AnalyticsListener {
+            private var heavy = 0
+            // Dozens of pictures left out within a few seconds, and again: too fine for this phone.
+            override fun onDroppedVideoFrames(at: AnalyticsListener.EventTime, count: Int, ms: Long) {
+                if (player !== made || !made.isPlaying || count * 1000L < ms * 8 || ++heavy < 2 || chosen != null) return
+                val less = side.renditions.map { it.height }.filter { it < (height ?: 0) && it >= 240 }.maxOrNull() ?: return
+                Log.note("video: ${height}p is too much here, ${less}p instead", of)
+                ceiling = less
+                reshow(pick)
+            }
         })
         made.setMediaSource(ProgressiveMediaSource.Factory { PieceSource(side.headers) }.createMediaSource(MediaItem.fromUri(fit?.url ?: side.url!!)), ((videoTime() + if (Player.isPlaying) lead + MARGIN else 0.0) * 1000).toLong())
         lastSeek = System.nanoTime() / 1_000_000; settling = true
         made.prepare()
         player = made
         clock = Player.scope.launch {
+            var told = false
             launch { VideoBars.of(pick.id, aspect)?.let { if (picked === pick) share = it } }
-            while (true) { if (!allowed) { reconcile(); break }; follow(); delay(250) }
+            while (true) {
+                if (!allowed) { reconcile(); break }
+                if (!told && !framed && Player.isPlaying && System.nanoTime() - began > 15_000_000_000) {
+                    told = true
+                    Log.note("video: no picture after 15 s, state ${made.playbackState}", of)
+                    // Loaded and still nothing to see is the decoder; otherwise it is the network, and that goes on.
+                    if (made.playbackState == Media3Player.STATE_READY && !plain) { plain = true; reshow(pick); break }
+                }
+                follow(); delay(250)
+            }
         }
     }
 
