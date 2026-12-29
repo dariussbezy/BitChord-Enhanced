@@ -56,6 +56,22 @@ fn current_proxy() -> Option<String> {
     proxy_cell().lock().ok()?.clone()
 }
 
+/// A client for a service's API: the same way out as the streams, the proxy
+/// included, with every answer read, also the ones that say no.
+pub(crate) fn agent(timeout: std::time::Duration) -> Result<ureq::Agent, String> {
+    let mut config = ureq::Agent::config_builder()
+        .tls_config(ureq::tls::TlsConfig::builder().provider(TLS).root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+        .http_status_as_error(false)
+        // A key goes nowhere but where it was meant to.
+        .max_redirects(0)
+        .timeout_connect(Some(std::time::Duration::from_secs(15)))
+        .timeout_global(Some(timeout));
+    if let Some(proxy) = current_proxy() {
+        config = config.proxy(Some(ureq::Proxy::new(&proxy).map_err(|e| format!("proxy URL invalid: {e}"))?));
+    }
+    Ok(config.build().into())
+}
+
 pub(super) struct StreamBuffer {
     pub(super) data: Vec<u8>,
     /// File offset of `data[0]`.

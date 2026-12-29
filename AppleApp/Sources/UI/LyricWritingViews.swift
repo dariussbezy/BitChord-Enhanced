@@ -15,7 +15,8 @@ struct LyricWritingOffer: View {
                 ProgressView(value: done)
                     .tint(.white)
                     .frame(width: 180)
-                Text("Listening to the song… \(done.formatted(.percent.precision(.fractionLength(0))))")
+                (writing.reading ? Text("Checking the words… \(done.formatted(.percent.precision(.fractionLength(0))))")
+                    : Text("Listening to the song… \(done.formatted(.percent.precision(.fractionLength(0))))"))
                     .font(.footnote)
                     .monospacedDigit()
                     .foregroundStyle(.white.opacity(0.6))
@@ -24,7 +25,10 @@ struct LyricWritingOffer: View {
                 Text("Nobody was heard singing.").font(.footnote).foregroundStyle(.white.opacity(0.6))
             case .failed(let why):
                 Text(why).font(.footnote).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center)
-                start
+                HStack(spacing: 10) {
+                    button("Try Again", write)
+                    button("Settings") { showsSettings = true }
+                }
             case .idle:
                 start
             }
@@ -39,10 +43,12 @@ struct LyricWritingOffer: View {
     }
 
     private var start: some View {
-        button("Write Them from the Song") {
-            guard let entry = controller.current else { return }
-            if LyricWriting.Size.chosen.ready { LyricWriting.shared.write(entry, controller: controller) } else { showsSettings = true }
-        }
+        button("Write Them from the Song", write)
+    }
+
+    private func write() {
+        guard let entry = controller.current else { return }
+        if LyricWriting.ready { LyricWriting.shared.write(entry, controller: controller) } else { showsSettings = true }
     }
 
     private func button(_ title: LocalizedStringKey, _ act: @escaping () -> Void) -> some View {
@@ -75,24 +81,36 @@ struct LyricWritingSection: View {
                 if written != nil { Button("Correct the Words…") { corrects = true } }
                 switch writing.state(for: entry.id) {
                 case .writing(let done):
-                    ProgressView(value: done) { Text("Listening to the song…").font(.footnote) }
+                    ProgressView(value: done) { Text(writing.reading ? "Checking the words…" : "Listening to the song…").font(.footnote) }
                     Button("Stop", role: .cancel) { writing.stop() }
+                case .failed(let why):
+                    Text(why).font(.footnote).foregroundStyle(.secondary)
+                    if LyricWriting.ready { again(entry, written: written != nil) }
+                    NavigationLink("Write Missing Lyrics") { LyricWritingView() }
                 default:
-                    if LyricWriting.Size.chosen.ready {
-                        Button(written == nil ? "Write Lyrics from the Song" : "Write Them Again") {
-                            WrittenLyrics.shared.remove(entry.id)
-                            writing.write(entry, controller: controller)
-                        }
+                    if LyricWriting.ready {
+                        again(entry, written: written != nil)
                     } else {
                         NavigationLink("Write Lyrics from the Song") { LyricWritingView() }
                     }
                 }
             } footer: {
-                Text("Written on this device, with a mistake here and there.")
+                switch LyricWriting.author {
+                case .device: Text("Written on this device, with a mistake here and there.")
+                case .service(let kind): Text("Written by \(kind.name), with a mistake here and there. The song is sent to it.")
+                }
             }
             .sheet(isPresented: $corrects) {
                 if let written { LyricCorrections(song: written, entry: entry) }
             }
+        }
+    }
+
+    private func again(_ entry: QueueEntry, written: Bool) -> some View {
+        let title: LocalizedStringKey = written ? "Write Them Again" : "Write Lyrics from the Song"
+        return Button(title) {
+            WrittenLyrics.shared.remove(entry.id)
+            LyricWriting.shared.write(entry, controller: controller)
         }
     }
 }
@@ -101,33 +119,71 @@ struct LyricWritingSection: View {
 struct LyricWritingView: View {
     @AppStorage(LyricWriting.automaticKey) private var automatic = false
     @AppStorage(LyricWriting.sizeKey) private var size = LyricWriting.Size.chosen.rawValue
+    @AppStorage(LyricWriting.authorKey) private var chosenAuthor = ""
+    @AppStorage(LyricWriting.readerKey) private var chosenReader = ""
     private let store = AutomixModelStore.shared
+    private let keys = AiKeys.shared
 
     static var summary: String {
-        guard LyricWriting.Size.chosen.ready else { return String(localized: "Not Installed") }
+        guard LyricWriting.ready else { return String(localized: "Set Up") }
         return UserDefaults.standard.bool(forKey: LyricWriting.automaticKey) ? String(localized: "On") : String(localized: "When Asked")
     }
 
     private var chosen: LyricWriting.Size { LyricWriting.Size(rawValue: size) ?? .usual }
 
     var body: some View {
+        // Read here, so that the page follows them.
+        let _ = (chosenAuthor, chosenReader)
+        let author = LyricWriting.author
         Form {
             Section {
-                Picker("Quality", selection: $size) {
-                    ForEach(LyricWriting.Size.allCases) { size in
-                        Text(verbatim: "\(size.title) · \(AutomixModelStore.bytes(ModelDownload(ids: size.models).totalBytes))").tag(size.rawValue)
-                    }
+                ForEach(AiKind.everyone, id: \.id) { kind in
+                    SettingsLink(LocalizedStringKey(kind.name), value: keys.has(kind) ? String(localized: "Key Added") : String(localized: "Add Key")) { AiKeyView(kind: kind) }
                 }
-                .pickerStyle(.inline)
-                .labelsHidden()
-                ModelDownloadRows(download: ModelDownload(ids: chosen.models))
+            } header: {
+                Text("AI Services")
             } footer: {
-                Text("Listens to a song nobody has the lyrics of, and writes down what is sung, a second voice under the line it answers. The larger one gets about one word in six wrong, the smaller about one in four, more in a dense mix or a rarer language. You can put them right afterwards, under Lyrics Source.")
+                Text("With a key of your own, a service in the cloud writes the lyrics: far more accurately than this device, in seconds, and without heating it up. The song is sent to the service you choose, and what it costs is between you and them. Keys stay in the Keychain of this device.")
             }
             Section {
-                Toggle("Write Them without Asking", isOn: $automatic).disabled(!chosen.ready)
+                Picker("Written By", selection: Binding(get: { author.id }, set: { chosenAuthor = $0 })) {
+                    ForEach(LyricWriting.authors, id: \.self) { one in
+                        Text(verbatim: one.name).tag(one.id)
+                    }
+                }
+                if author != .device {
+                    Picker("Words Checked By", selection: Binding(get: { LyricWriting.reader?.id ?? "nobody" }, set: { chosenReader = $0 })) {
+                        Text("Nobody").tag("nobody")
+                        ForEach(LyricWriting.readers, id: \.id) { Text(verbatim: $0.name).tag($0.id) }
+                    }
+                }
             } footer: {
-                Text("Off, there is a button where the lyrics would be. A song takes a minute or so of work for the processor, once.")
+                if author != .device {
+                    Text("A second look puts misheard words right. Gemini listens to the song again for it, the others go by the text alone.")
+                }
+            }
+            if author == .device {
+                Section {
+                    Picker("Quality", selection: $size) {
+                        ForEach(LyricWriting.Size.allCases) { size in
+                            Text(verbatim: "\(size.title) · \(AutomixModelStore.bytes(ModelDownload(ids: size.models).totalBytes))").tag(size.rawValue)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                    ModelDownloadRows(download: ModelDownload(ids: chosen.models))
+                } footer: {
+                    Text("Listens to a song nobody has the lyrics of, and writes down what is sung, a second voice under the line it answers. The larger one gets about one word in six wrong, the smaller about one in four, more in a dense mix or a rarer language. You can put them right afterwards, under Lyrics Source.")
+                }
+            }
+            Section {
+                Toggle("Write Them without Asking", isOn: $automatic).disabled(author == .device && !chosen.ready)
+            } footer: {
+                if author == .device {
+                    Text("Off, there is a button where the lyrics would be. A song takes a minute or so of work for the processor, once.")
+                } else {
+                    Text("Off, there is a button where the lyrics would be. On, every song you play that nobody has lyrics for is sent, once.")
+                }
             }
             let songs = WrittenLyrics.shared.all()
             if !songs.isEmpty {
@@ -156,6 +212,72 @@ struct LyricWritingView: View {
         #endif
         .animation(.default, value: size)
         .task { await store.refresh() }
+    }
+}
+
+/// The key for one service.
+struct AiKeyView: View {
+    let kind: AiKind
+    @State private var key: String
+    @State private var checking = false
+    /// What the service said of the key: nothing yet, fine, or what is wrong.
+    @State private var answer: Answer?
+
+    private enum Answer: Equatable { case fine, wrong(String) }
+
+    init(kind: AiKind) {
+        self.kind = kind
+        _key = State(initialValue: AiKeys.shared.key(kind))
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                SettingsField("API Key", text: $key, prompt: String(localized: "Required"), kind: .secret)
+                Button(action: check) {
+                    HStack {
+                        Text("Check Key")
+                        Spacer()
+                        if checking { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(key.isEmpty || checking)
+                Link("Get a Key", destination: kind.keyPage)
+            } footer: {
+                VStack(alignment: .leading, spacing: 8) {
+                    switch answer {
+                    case .fine: Label("The key works.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    case .wrong(let why): Text(why).foregroundStyle(.red)
+                    case nil: EmptyView()
+                    }
+                    Text(kind.about)
+                }
+            }
+            if !key.isEmpty {
+                Section { Button("Remove Key", role: .destructive) { key = "" } }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle(Text(verbatim: kind.name))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .onChange(of: key) { _, value in
+            AiKeys.shared.set(kind, value)
+            answer = nil
+        }
+    }
+
+    private func check() {
+        guard let service = AiKeys.shared.service(kind) else { return }
+        checking = true
+        Task {
+            let wrong = await AiKeys.check(service)
+            checking = false
+            // Another key may have been typed meanwhile.
+            guard AiKeys.shared.key(kind) == service.key else { return }
+            answer = wrong.map { .wrong($0.said(by: kind)) } ?? .fine
+        }
     }
 }
 

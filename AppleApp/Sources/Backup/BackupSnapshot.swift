@@ -52,6 +52,7 @@ enum BackupSecrets {
         "discord_token", "lastfm_session", "lastfm_secret", "lastfm_api_key",
         "listenbrainz_token", "resonance_api_key", "spotify_spdc_token", "paxsenix_api_key", "spicylyrics_api_key",
         "webdav_password", "proxy_password", "install_id",
+        "ai_key_gemini", "ai_key_groq", "ai_key_openai", "ai_key_claude",
     ]
 
     /// Splits a preferences object into what may be written or applied and the

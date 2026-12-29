@@ -325,7 +325,7 @@ fn stuck(said: &[usize]) -> bool {
 }
 
 /// Sentences it has learned from the ends of videos, and writes into silence.
-fn said_of_music(text: &str) -> bool {
+pub(crate) fn said_of_music(text: &str) -> bool {
     let plain = text.to_lowercase();
     ["♪", "subtitle", "amara.org", "thanks for watching", "thank you for watching", "untertitel", "subtitr", "sous-titr", "legendas"]
         .iter().any(|mark| plain.contains(mark))
@@ -338,7 +338,7 @@ fn repeated(lines: &[WrittenLine], line: &WrittenLine) -> bool {
     lines.len() >= 6 && lines[lines.len() - 6..].iter().all(|l| l.text == line.text)
 }
 
-fn quiet(sound: &[f32]) -> bool {
+pub(crate) fn quiet(sound: &[f32]) -> bool {
     sound.len() < RATE / 2 || sound.iter().map(|v| v * v).sum::<f32>() / (sound.len() as f32) < 1e-7
 }
 
@@ -360,7 +360,7 @@ fn text_of(tokens: &[usize]) -> String {
 
 /// Lines as they are read on a screen, with the second voice in brackets behind
 /// the line it answers, which is how a lyric says so.
-fn finished(before: &[WrittenLine], after: &[WrittenLine]) -> Vec<WrittenLine> {
+pub(crate) fn finished(before: &[WrittenLine], after: &[WrittenLine]) -> Vec<WrittenLine> {
     let mut lines: Vec<WrittenLine> = before.iter().chain(after).cloned().collect();
     refrain(&mut lines);
     let mut out: Vec<WrittenLine> = Vec::new();
@@ -373,7 +373,7 @@ fn finished(before: &[WrittenLine], after: &[WrittenLine]) -> Vec<WrittenLine> {
     out
 }
 
-fn words_of(text: &str) -> Vec<String> {
+pub(crate) fn words_of(text: &str) -> Vec<String> {
     text.split_whitespace()
         .map(|w| w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>())
         .filter(|w| !w.is_empty()).collect()
@@ -409,8 +409,7 @@ fn refrain(lines: &mut [WrittenLine]) {
 }
 
 /// Breaks a long line where it breathes, or else near its middle.
-
-fn split(line: WrittenLine, out: &mut Vec<WrittenLine>) {
+pub(crate) fn split(line: WrittenLine, out: &mut Vec<WrittenLine>) {
     let letters = line.text.chars().count();
     if letters <= LINE_LETTERS || line.text.contains('(') { return out.push(line) }
     let middle = letters as f64 / 2.0;
@@ -508,6 +507,10 @@ pub struct SongWriter {
     stopped: AtomicBool,
     done: AtomicU32,
     lines: Mutex<Vec<WrittenLineRec>>,
+    /// Where the work in the cloud stands: from, until, since when, and about
+    /// how many seconds it takes. A service does not say how far it is.
+    stage: Mutex<Option<(f64, f64, std::time::Instant, f64)>>,
+    reading: AtomicBool,
 }
 
 #[derive(uniffi::Record, Clone, Debug)]
@@ -515,6 +518,10 @@ pub struct WrittenLineRec {
     pub start_ms: i64,
     pub end_ms: i64,
     pub text: String,
+}
+
+fn recs(lines: &[WrittenLine]) -> Vec<WrittenLineRec> {
+    lines.iter().map(|l| WrittenLineRec { start_ms: l.start_ms, end_ms: l.end_ms, text: l.text.clone() }).collect()
 }
 
 #[uniffi::export]
@@ -529,9 +536,6 @@ impl SongWriter {
         &self, encoder: String, decoder: String, source: String, headers: std::collections::HashMap<String, String>,
         seconds: f64, from: f64, languages: Vec<String>,
     ) -> Result<Vec<WrittenLineRec>, crate::EngineError> {
-        let rec = |lines: &[WrittenLine]| -> Vec<WrittenLineRec> {
-            lines.iter().map(|l| WrittenLineRec { start_ms: l.start_ms, end_ms: l.end_ms, text: l.text.clone() }).collect()
-        };
         let began = std::time::Instant::now();
         let failed = crate::EngineError::LoadFailed;
         let writer = Writer::load(encoder.as_ref(), decoder.as_ref()).map_err(failed)?;
@@ -540,14 +544,50 @@ impl SongWriter {
             Some(pcm.pcm.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
         }, |done, lines| {
             self.done.store((done * 1000.0) as u32, Ordering::Relaxed);
-            *self.lines.lock().unwrap_or_else(|p| p.into_inner()) = rec(lines);
+            *self.lines.lock().unwrap_or_else(|p| p.into_inner()) = recs(lines);
             !self.stopped.load(Ordering::Relaxed)
         }).map_err(failed)?;
         log::info!("lyrics written: {} lines in {:.1} s", lines.len(), began.elapsed().as_secs_f64());
-        Ok(rec(&lines))
+        Ok(recs(&lines))
     }
 
-    pub fn progress(&self) -> f64 { f64::from(self.done.load(Ordering::Relaxed)) / 1000.0 }
+    /// The same by a service in the cloud, and read over by another or the same
+    /// one where `reads` names it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn write_with(
+        &self, hears: crate::cloud::AiService, reads: Option<crate::cloud::AiService>, title: String, artist: String,
+        source: String, headers: std::collections::HashMap<String, String>, seconds: f64,
+    ) -> Result<Vec<WrittenLineRec>, crate::cloud::AiError> {
+        use crate::cloud::{sound_of, Caller, Named, Part};
+        let began = std::time::Instant::now();
+        let step = |until: f64, seconds: f64| {
+            let from = self.progress();
+            *self.stage.lock().unwrap_or_else(|p| p.into_inner()) = Some((from, until, std::time::Instant::now(), seconds));
+        };
+        step(0.1, 1.5);
+        let sound = sound_of(&source, seconds, &headers, &self.stopped)?;
+        let caller = Caller { stop: &self.stopped, base: None };
+        let lines = caller.write(&hears, reads.as_ref(), &Named { title: &title, artist: &artist }, &sound, |lines, part| {
+            *self.lines.lock().unwrap_or_else(|p| p.into_inner()) = recs(lines);
+            match part {
+                Part::Listening { until, seconds } => step(until, seconds),
+                Part::Reading { seconds } => { self.reading.store(true, Ordering::Relaxed); step(1.0, seconds) }
+            }
+        })?;
+        log::info!("lyrics written by {:?}, read by {:?}: {} lines in {:.1} s", hears.kind, reads.map(|r| r.kind), lines.len(), began.elapsed().as_secs_f64());
+        Ok(recs(&lines))
+    }
+
+    pub fn progress(&self) -> f64 {
+        match *self.stage.lock().unwrap_or_else(|p| p.into_inner()) {
+            // Slower the longer it takes, and never there before it is.
+            Some((from, until, since, seconds)) => from + (until - from) * (1.0 - (-1.5 * since.elapsed().as_secs_f64() / seconds).exp()),
+            None => f64::from(self.done.load(Ordering::Relaxed)) / 1000.0,
+        }
+    }
+
+    /// The song has been heard, and the words are being read over.
+    pub fn reading(&self) -> bool { self.reading.load(Ordering::Relaxed) }
 
     pub fn so_far(&self) -> Vec<WrittenLineRec> { self.lines.lock().unwrap_or_else(|p| p.into_inner()).clone() }
 

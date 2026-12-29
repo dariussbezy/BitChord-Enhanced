@@ -637,7 +637,7 @@ fn decode_region_at_rate(
 /// Decode a stretch to mono and hand it to `sink` a chunk at a time, resampled
 /// to `target_rate` when that is lower than the source rate. Returns the rate
 /// the sink received and where the decode really began.
-fn stream_mono(
+pub(super) fn stream_mono(
     source: &str,
     start_seconds: f64,
     duration_seconds: f64,

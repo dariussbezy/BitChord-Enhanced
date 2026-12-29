@@ -17,6 +17,7 @@ pub mod align;
 #[cfg(target_os = "android")]
 mod android;
 pub mod analyzer;
+pub mod cloud;
 pub mod decode;
 pub mod diagnostics;
 // On the iPhone Core ML listens.

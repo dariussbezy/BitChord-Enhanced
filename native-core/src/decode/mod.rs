@@ -25,6 +25,7 @@ pub(crate) mod dsd;
 pub(crate) mod growing_file;
 mod http_source;
 pub use http_source::set_http_proxy;
+pub(crate) use http_source::agent;
 mod opus;
 mod pcm;
 pub mod resampler;
