@@ -4,3 +4,5 @@ It was encoded from signed 16-bit PCM using macOS `afconvert -f m4af -d aac
 -b 64000`. It contains no sampled or copyrighted recording.
 
 Used to check compressed preroll, silence-boundary seeks and region cuts.
+
+`mono-tone.mp3` is a second of a synthesized 330 Hz sine in one channel.

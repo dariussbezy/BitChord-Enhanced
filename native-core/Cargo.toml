@@ -114,3 +114,8 @@ ndk-context = "0.1"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 ureq = { version = "3", default-features = false, features = ["native-tls", "gzip", "socks-proxy"] }
+
+# cpal 0.18.2 with one change: on Android it reads a system property without
+# going through Java (vendor/cpal/src/host/aaudio/java_interface/audio_manager.rs).
+[patch.crates-io]
+cpal = { path = "../vendor/cpal" }

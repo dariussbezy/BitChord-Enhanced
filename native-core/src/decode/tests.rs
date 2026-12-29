@@ -8,6 +8,26 @@ use symphonia::core::audio::{Channels, Position};
 use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
 
 #[test]
+fn a_mono_mp3_is_one_format_from_end_to_end() {
+    let source = SourceKind::parse(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/mono-tone.mp3"
+    ));
+    let mut decoder = SymphoniaDecoder::open(&source, &Default::default()).unwrap();
+    let mut pcm = Vec::new();
+    loop {
+        let more = decoder.read_stereo(4096).unwrap();
+        if more.is_empty() {
+            break;
+        }
+        pcm.extend(more);
+    }
+    assert!((pcm.len() / 2).abs_diff(44_100) < 3_000, "{} frames", pcm.len() / 2);
+    assert!(pcm.chunks_exact(2).all(|f| f[0] == f[1]));
+    assert!(pcm.iter().any(|s| s.abs() > 0.05));
+}
+
+#[test]
 fn alac_source_depth_handles_raw_and_wrapped_cookies() {
     let mut raw = vec![0u8; 24];
     raw[5] = 24;

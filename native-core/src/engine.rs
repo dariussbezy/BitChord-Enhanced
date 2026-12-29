@@ -195,7 +195,12 @@ impl PlayerEngine {
             })
             .try_init();
         if self.started.swap(true, Ordering::SeqCst) {
-            return Ok(());
+            // The mixer runs, but its output did not open the last time.
+            let control = self.control.lock().unwrap().clone();
+            return match control {
+                Some(control) if self.stream.lock().unwrap().is_none() => control.rebuild(true),
+                _ => Ok(()),
+            };
         }
         let host = cpal::default_host();
         let Some(device) = pick_output_device(&host, self.prefer_usb.load(Ordering::Relaxed))
@@ -312,7 +317,7 @@ impl PlayerEngine {
             bit_perfect_reason: self.bit_perfect_reason.clone(),
             prefer_usb: self.prefer_usb.clone(),
         };
-        let stream = open_output_stream(
+        let opened = open_output_stream(
             &device,
             sample_rate,
             channels,
@@ -320,10 +325,21 @@ impl PlayerEngine {
             selected.bit_perfect_depth,
             consumer,
             &control,
-        )?;
-        stream
-            .play()
-            .map_err(|e| EngineError::StreamInit(e.to_string()))?;
+        )
+        .and_then(|stream| {
+            stream
+                .play()
+                .map_err(|e| EngineError::StreamInit(e.to_string()))?;
+            Ok(stream)
+        });
+        let stream = match opened {
+            Ok(stream) => stream,
+            Err(error) => {
+                // The mixer runs already: the next start opens an output for it.
+                *self.control.lock().unwrap() = Some(control);
+                return Err(error);
+            }
+        };
         self.active_pcm_mode
             .store(if selected.pcm16 { 0 } else { 1 }, Ordering::Relaxed);
         self.active_bit_perfect_depth

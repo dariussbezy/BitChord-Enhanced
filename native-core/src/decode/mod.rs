@@ -648,7 +648,7 @@ impl SymphoniaState {
                     interleaved.clear();
                     copy_interleaved_f32(&decoded, &mut interleaved);
                     if decoded.spec().rate() != self.sample_rate
-                        || decoded.spec().channels() != &self.expected_layout
+                        || !same_layout(decoded.spec().channels(), &self.expected_layout)
                     {
                         return Err(DecodeError(
                             "decoded format changed during AAC drain".into(),
@@ -719,7 +719,7 @@ impl SymphoniaState {
                 }
             }
             let spec = decoded.spec();
-            if spec.rate() != self.sample_rate || spec.channels() != &self.expected_layout {
+            if spec.rate() != self.sample_rate || !same_layout(spec.channels(), &self.expected_layout) {
                 return Err(DecodeError(format!(
                     "decoded format changed: {} Hz / {:?}, expected {} Hz / {:?}",
                     spec.rate(),
@@ -753,4 +753,10 @@ impl SymphoniaState {
         }
         Ok(out)
     }
+}
+
+/// One channel is one channel: the file of a mono MP3 calls it the left one, and
+/// its decoder the middle one.
+fn same_layout(decoded: &Channels, expected: &Channels) -> bool {
+    decoded == expected || (decoded.count() == 1 && expected.count() == 1)
 }

@@ -417,6 +417,12 @@ object Player {
             try {
                 if (settling) { delay(280); if (playGeneration != generation) return@launch; Autoplay.fill(force = true) }
                 starting?.join()
+                // Without an output the song would run on unheard: once more, and then it waits.
+                if (!started && engine != null) { startEngine(); this@Player.starting?.join() }
+                if (!started && engine != null) {
+                    if (playGeneration == generation) { loadingGeneration = null; holdAfterLoad = false; restored = entry.id to at; state = PlaybackState.PAUSED; announce() }
+                    return@launch
+                }
                 val source = reuse ?: withContext(Dispatchers.IO) { Streams.resolve(entry, fresh) }
                 if (playGeneration != generation) return@launch
                 origins[entry.id] = source

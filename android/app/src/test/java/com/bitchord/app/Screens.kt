@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -69,6 +71,7 @@ class Screens {
         assumeTrue("Only when pictures are asked for", folder.isNotEmpty())
         // What the test before left open.
         com.bitchord.app.ui.kit.Sheets.open.clear(); com.bitchord.app.ui.kit.Menus.open = null; com.bitchord.app.ui.kit.Alerts.open = null
+        for (kind in com.bitchord.app.player.AiKeys.everyone) com.bitchord.app.player.AiKeys.set(kind, "")
         Navigation.player = false; Navigation.settings = false; Navigation.settingsStack.pages.clear(); com.bitchord.app.ui.root.Bars.small = false
         rule.mainClock.autoAdvance = false
         rule.setContent(content)
@@ -199,6 +202,19 @@ class Screens {
         fun settle(name: String) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(900); Thread.sleep(700); after(900); shoot(name) }
         after(500)
         for ((name, open) in listOf<Pair<String, () -> Unit>>("s_source" to PlayerSheets::lyricsSource, "s_timing" to PlayerSheets::lyricsTiming, "s_speed" to PlayerSheets::speedPitch, "s_karaoke" to PlayerSheets::karaoke, "s_mix" to PlayerSheets::mix, "s_share" to { PlayerSheets.shareLyrics(LyricPage(Lyrics.lines).rows.subList(1, 4)) })) { open(); settle(name); Sheets.closeAll(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(1200) }
+    }
+
+    /** A switch shows what it was set to at once, not when the page is opened again. */
+    @Test fun switches() {
+        assumeTrue(folder.isNotEmpty())
+        Prefs.put("write_missing_lyrics", false)
+        show { com.bitchord.app.ui.settings.SettingsForm("Test") { com.bitchord.app.ui.player.WritingRows() } }
+        com.bitchord.app.player.AiKeys.set(com.bitchord.nativecore.AiKind.GEMINI, "k1"); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        after(500)
+        fun press() { rule.onNode(androidx.compose.ui.test.isToggleable()).performClick(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(600) }
+        rule.onNode(androidx.compose.ui.test.isToggleable()).assertIsOff()
+        press(); assertEquals(true, Prefs.bool("write_missing_lyrics")); rule.onNode(androidx.compose.ui.test.isToggleable()).assertIsOn()
+        press(); assertEquals(false, Prefs.bool("write_missing_lyrics")); rule.onNode(androidx.compose.ui.test.isToggleable()).assertIsOff()
     }
 
     /** The bars fold away and come back on a spring, which goes a little too far both ways. */

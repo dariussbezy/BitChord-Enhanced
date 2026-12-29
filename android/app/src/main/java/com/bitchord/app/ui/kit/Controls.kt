@@ -55,6 +55,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -104,7 +106,7 @@ fun Toggle(on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val fill by animateColorAsState(if (on) colors.accent else colors.switchOff, Motion.easeInOut(0.22), label = "fill")
     Box(
         Modifier.size(64.dp, 28.dp).graphicsLayer { alpha = if (enabled) 1f else 0.4f }.clip(CapsuleShape).background(fill)
-            .semantics { role = Role.Switch }.tap(enabled) { Haptics.play(if (on) Haptic.ToggleOff else Haptic.ToggleOn); onChange(!on) },
+            .semantics { role = Role.Switch; toggleableState = ToggleableState(on) }.tap(enabled) { Haptics.play(if (on) Haptic.ToggleOff else Haptic.ToggleOn); onChange(!on) },
     ) { Box(Modifier.offset(x = 2.dp + 21.dp * by, y = 2.dp).size(39.dp, 24.dp).shadow(2.dp, CapsuleShape).background(Color.White, CapsuleShape)) }
 }
 

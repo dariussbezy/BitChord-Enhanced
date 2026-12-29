@@ -29,10 +29,20 @@ object Prefs : PlatformSettings.Store {
     /** Read by a page, it draws that page again when a setting changes. */
     val epoch: Int get() = changes.intValue
 
-    override fun get(key: String): Any? = now[key]
+    /**
+     * What a row shows of a setting is drawn again when that setting changes, by reading it alone. There
+     * are as many of these as it takes for one that is written while a song plays not to redraw the
+     * others; and they are there from the start, since one made on the way cannot be read by a page
+     * that is being drawn already.
+     */
+    private val marks = Array(256) { androidx.compose.runtime.mutableIntStateOf(0) }
+    private fun mark(key: String) = marks[key.hashCode() and 255]
+    private fun changed(key: String) { mark(key).intValue++; if (key != "last_position") changes.intValue++ }
+
+    override fun get(key: String): Any? { mark(key).intValue; return now[key] }
 
     override fun put(key: String, value: Any) = file.edit().run {
-        if (now.put(key, value) != value) changes.intValue++
+        if (now.put(key, value) != value) changed(key)
         when (value) {
             is String -> putString(key, value)
             is Int -> putInt(key, value)
@@ -44,8 +54,8 @@ object Prefs : PlatformSettings.Store {
         apply()
     }
 
-    fun has(key: String) = now.containsKey(key)
-    fun remove(key: String) { if (now.remove(key) != null) changes.intValue++; file.edit().remove(key).apply() }
+    fun has(key: String): Boolean { mark(key).intValue; return now.containsKey(key) }
+    fun remove(key: String) { if (now.remove(key) != null) changed(key); file.edit().remove(key).apply() }
     fun bool(key: String, default: Boolean = false) = PlatformSettings.getBoolean(key, default)
     fun string(key: String, default: String = "") = PlatformSettings.getString(key, default)
     fun float(key: String, default: Float) = PlatformSettings.getFloat(key, default)
