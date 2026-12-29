@@ -92,7 +92,7 @@ extension AiKind {
         case .gemini:
             String(localized: "Google’s models listen to the song twice: once to write it down and once to put right what was misheard. There is a free tier, on which Google may use what is sent to improve its products.")
         case .groq:
-            String(localized: "Runs Whisper, a larger version of what works on this device, in seconds. There is a free tier.")
+            String(localized: "Runs OpenAI’s Whisper, which hears most languages, in seconds. There is a free tier.")
         case .openAi:
             String(localized: "OpenAI’s models. An API key is billed separately from a ChatGPT subscription.")
         case .claude:
@@ -102,6 +102,14 @@ extension AiKind {
 }
 
 extension AiError {
+    /// It would be the same for the next song.
+    var lasts: Bool {
+        switch self {
+        case .Key, .Limit: true
+        default: false
+        }
+    }
+
     /// What went wrong, for the listener.
     func said(by kind: AiKind) -> String {
         switch self {

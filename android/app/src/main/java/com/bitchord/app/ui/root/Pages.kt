@@ -38,6 +38,7 @@ import com.bitchord.app.ui.kit.Text
 import com.bitchord.app.ui.kit.Toast
 import com.bitchord.app.ui.kit.Type
 import com.bitchord.app.ui.kit.colors
+import com.bitchord.app.ui.kit.keyed
 import com.bitchord.app.ui.kit.rounded
 import com.bitchord.app.ui.kit.tap
 import com.bitchord.app.ui.kit.tr
@@ -90,7 +91,7 @@ object PlaylistSheets {
                 item { Line({ PlaylistSheets.create(ids, close) }) { Box(Modifier.size(48.dp).background(colors.fill, rounded(8.dp)), contentAlignment = Alignment.Center) { SymbolIcon("plus", 20.dp, tint = colors.accent) }; Text(tr("New Playlist…"), Type.body, colors.accent) } }
                 val all = lists
                 if (error != null) item { EmptyState("music.note.list", tr("Couldn't load"), error!!) } else if (all == null) items(5) { SkeletonRow() }
-                else items(all, key = { it.playlistId }) { list ->
+                else items(all.keyed { it.playlistId }, key = { it.first }) { (_, list) ->
                     Line({ close(); Player.scope.launch { YouTube.add(list.playlistId, ids)?.let { Toast.failure(tr("Couldn't add it — %@", it)) } ?: Toast.show(tr("Added to %@", list.title)) } }) {
                         Cover(list.thumbnailUrl, 48.dp, radius = 8.dp)
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { Text(list.title, Type.body, lines = 1); if (list.subtitle.isNotEmpty()) Text(list.subtitle, Type.footnote, colors.secondary, lines = 1) }

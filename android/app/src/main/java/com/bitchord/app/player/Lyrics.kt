@@ -13,6 +13,8 @@ import com.bitchord.app.data.PlayerFeature
 import com.bitchord.app.data.Prefs
 import com.bitchord.app.ui.kit.tr
 import com.bitchord.nativecore.PlaybackState
+import com.bitchord.nativecore.AiException
+import com.bitchord.nativecore.AiKind
 import com.bitchord.nativecore.SongWriter
 import com.music.bitchord.data.bestpart.BestPartBridge
 import com.music.bitchord.data.lyrics.LyricFocus
@@ -501,7 +503,7 @@ object BestPart {
     fun jump() { val at = ms ?: return; Player.current?.videoId?.let(heard::add); ms = null; Player.seek(at / 1000.0) }
 }
 
-/** Lyrics made on this phone: a file a song. */
+/** Lyrics that were written from a song: a file each. */
 object WrittenLyrics {
     const val LABEL = "BitChord"
     @Serializable data class Line(val start: Long, val end: Long, val text: String)
@@ -525,54 +527,62 @@ object WrittenLyrics {
     fun remove(id: String) { Files.file(name(id)).delete(); epoch++; Lyrics.writing(id, emptyList()) }
 }
 
-/** Writes down what is sung in a song nobody has the words of. */
+/**
+ * Has what is sung in a song nobody has the words of written down, by a service in the cloud the
+ * listener has a key for. Only when it is asked to: the song is sent there, and it is their bill.
+ */
 object LyricWriting {
-    enum class Size(val key: String, private val word: String, val models: List<Models.Model>) {
-        Small("small", "Smaller", listOf(Models.Model.WriterEarSmall, Models.Model.WriterHandSmall)),
-        Large("large", "More Accurate", listOf(Models.Model.WriterEar, Models.Model.WriterHand));
-        val title: String get() = tr(word)
-        val ready: Boolean get() = models.all(Models::installed)
-        val bytes: Long get() = models.sumOf { it.bytes }
-    }
     sealed interface State {
         data object Idle : State
-        class Writing(val progress: Float) : State
+        class Writing(val progress: Float, val reading: Boolean = false) : State
         data object NothingSung : State
         class Failed(val reason: String) : State
     }
 
-    /** The larger one needs a gigabyte to work in. */
-    val usual: Size get() = if (Runtime.getRuntime().maxMemory() > 500L shl 20) Size.Large else Size.Small
-    var size: Size
-        get() = Size.entries.firstOrNull { it.key == Prefs.string("lyric_writer_size") } ?: usual
-        set(value) = Prefs.put("lyric_writer_size", value.key)
+    private const val WRITER = "lyric_writer_by"
+    private const val READER = "lyric_writer_checked_by"
+
+    /** Those that listen, and have a key. */
+    val writers: List<AiKind> get() = AiKeys.everyone.filter { it.hears && AiKeys.has(it) }
+    /** The one that was chosen, or else the first there is. */
+    var writer: AiKind?
+        get() { Prefs.epoch; val all = writers; return all.firstOrNull { it.id == Prefs.string(WRITER) } ?: all.firstOrNull() }
+        set(value) = Prefs.put(WRITER, value?.id.orEmpty())
+    val readers: List<AiKind> get() = listOf(AiKind.GEMINI, AiKind.CLAUDE, AiKind.OPEN_AI, AiKind.GROQ).filter(AiKeys::has)
+    /** Who reads over what a service heard. Nobody, if the listener wants it so. */
+    var reader: AiKind?
+        get() { Prefs.epoch; val chosen = Prefs.string(READER); val all = readers; return if (chosen == "nobody") null else all.firstOrNull { it.id == chosen } ?: all.firstOrNull() }
+        set(value) = Prefs.put(READER, value?.id ?: "nobody")
+    val ready: Boolean get() = writers.isNotEmpty()
     var automatic: Boolean get() = Prefs.bool("write_missing_lyrics"); set(value) = Prefs.put("write_missing_lyrics", value)
 
     private var song by mutableStateOf<String?>(null)
     private var state by mutableStateOf<State>(State.Idle)
-    private var writer: SongWriter? = null
+    private var work: SongWriter? = null
     private var job: Job? = null
     private var unasked = false
+    /** A key that is not taken, or a limit, is the same for every song after. */
+    private var halted = false
 
     fun state(id: String?): State = if (id != null && id == song) state else State.Idle
 
     internal fun nothingFound(entry: QueueEntry) {
-        if (automatic && size.ready && state(entry.id) == State.Idle && song != entry.id && !Power.hot && Player.loadedId == entry.id) write(entry, unasked = true)
+        if (automatic && ready && !halted && state(entry.id) == State.Idle && song != entry.id && Player.loadedId == entry.id) write(entry, unasked = true)
     }
     internal fun songChanged(id: String?) { if (unasked && song != id) stop() }
+    internal fun keysChanged() { halted = false }
 
     fun write(entry: QueueEntry, unasked: Boolean = false) {
-        val size = size
         val source = Player.loadedPath ?: return
-        val ear = Models.path(size.models[0]) ?: return
-        val hand = Models.path(size.models[1]) ?: return
+        val kind = writer ?: return
+        val hears = AiKeys.service(kind) ?: return
+        val reads = reader?.let(AiKeys::service)
         stop()
         val seconds = if (Player.duration > 0) Player.duration else entry.durationSeconds
         if (seconds <= 5) return
-        val from = Player.now()
         val headers = Player.loadedHeadersNow
-        val writer = SongWriter()
-        this.writer = writer
+        val work = SongWriter()
+        this.work = work
         this.unasked = unasked
         song = entry.id
         state = State.Writing(0f)
@@ -582,26 +592,31 @@ object LyricWriting {
                 var shown = 0
                 while (true) {
                     delay(700)
-                    state = State.Writing(writer.progress().toFloat())
-                    val soFar = writer.soFar()
+                    state = State.Writing(work.progress().toFloat(), work.reading())
+                    val soFar = work.soFar()
                     if (soFar.size != shown) { shown = soFar.size; Lyrics.writing(entry.id, WrittenLyrics.lyric(soFar.map { WrittenLyrics.Line(it.startMs, it.endMs, it.text) })) }
                 }
             }
-            val result = withContext(Dispatchers.Default) { runCatching { writer.write(ear, hand, source, headers, seconds, from, MusicLanguages.chosen + "en") } }
+            val result = withContext(Dispatchers.IO) { runCatching { work.write(hears, reads, entry.title, entry.artist, source, headers, seconds) } }
             watch.cancel()
-            if (this@LyricWriting.writer !== writer) return@launch
-            this@LyricWriting.writer = null
+            if (this@LyricWriting.work !== work) return@launch
+            this@LyricWriting.work = null
             result.onSuccess { lines ->
                 state = if (lines.isEmpty()) State.NothingSung else State.Idle
                 if (lines.isNotEmpty()) WrittenLyrics.keep(WrittenLyrics.Song(entry.id, entry.title, entry.artist, entry.thumbnailUrl,
                     lines.map { WrittenLyrics.Line(it.startMs, it.endMs, it.text) }, System.currentTimeMillis()))
-            }.onFailure { state = State.Failed(it.message ?: "$it"); Log.note("lyrics not written: $it", entry.id) }
+            }.onFailure {
+                val why = (it as? AiException)?.said(kind) ?: it.message ?: "$it"
+                state = State.Failed(why)
+                if (unasked && (it as? AiException)?.lasts == true) halted = true
+                Log.note("lyrics not written: $why", entry.id)
+            }
         }
     }
 
     fun stop() {
-        writer?.stop()
-        writer = null
+        work?.stop()
+        work = null
         job?.cancel()
         job = null
         if (state is State.Writing) state = State.Idle

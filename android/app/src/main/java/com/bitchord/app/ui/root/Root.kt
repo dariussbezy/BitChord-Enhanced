@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.bitchord.app.data.Prefs
+import com.bitchord.app.player.Models
 import com.bitchord.app.player.Player
 import com.bitchord.app.ui.kit.AlertHost
 import com.bitchord.app.ui.kit.ColorScheme
@@ -33,7 +34,9 @@ import com.bitchord.app.ui.kit.colors
 import com.bitchord.app.ui.kit.rememberReduceMotion
 import com.bitchord.app.ui.kit.systemBottom
 import com.bitchord.app.ui.player.PlayerOverlay
+import com.bitchord.app.ui.welcome.ModelsOffer
 import com.bitchord.app.ui.welcome.Welcome
+import kotlinx.coroutines.delay
 
 /** How the app looks, as chosen in Settings; read again when something there changes. */
 object Appearance {
@@ -49,6 +52,9 @@ fun Root() {
     ColorScheme(dark) {
         CompositionLocalProvider(LocalReduceMotion provides (rememberReduceMotion() || Appearance.calm), LocalReduceTransparency provides Appearance.plain) {
             var welcomed by remember { mutableStateOf(Prefs.bool("onboarding_done")) }
+            LaunchedEffect(Unit) { Models.clearOld() }
+            // The one question asked before the app has been used: after the welcome, and after Customize where that was wanted.
+            LaunchedEffect(welcomed, Navigation.settings, Navigation.player) { if (welcomed && !Navigation.settings && !Navigation.player) { delay(900); ModelsOffer.ifNeeded() } }
             LaunchedEffect(Player.lastError) { Player.lastError?.takeIf { it.isNotEmpty() && !Navigation.player }?.let(Toast::failure) }
             Box(Modifier.fillMaxSize().background(colors.background)) {
                 GlassStage(Modifier.fillMaxSize(), page = {
@@ -64,7 +70,10 @@ fun Root() {
                     MenuHost()
                     AlertHost()
                 }
-                AnimatedVisibility(!welcomed, exit = fadeOut()) { Welcome { welcomed = true; Prefs.put("onboarding_done", true) } }
+                AnimatedVisibility(!welcomed, exit = fadeOut()) { Welcome { customize ->
+                    welcomed = true; Prefs.put("onboarding_done", true)
+                    if (customize) { Navigation.settings = true; Navigation.settingsStack.push { com.bitchord.app.ui.settings.CustomizePage() } }
+                } }
             }
         }
     }

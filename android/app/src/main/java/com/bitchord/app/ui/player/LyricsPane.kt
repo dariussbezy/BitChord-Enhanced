@@ -294,7 +294,7 @@ private fun Gap(row: LyricRow, page: LyricPage, focus: LyricFocusState, clock: S
     val step = if (still || !Look.on(PlayerSwitch.Cascade)) 0 else (row.id - focus.lead).coerceIn(0, 6)
     val alpha by delayed(if (playing || reading) 1f else alphas[distance.coerceIn(1, alphas.size - 1)], step * 45L)
     val drop by delayed(step * 10f, step * 45L)
-    Box(Modifier.fillMaxWidth().height(height).clipToBounds().tap(onTap = onTap).padding(horizontal = 10.dp).graphicsLayer { this.alpha = alpha; translationY = drop.dp.toPx() }, contentAlignment = Alignment.CenterStart) {
+    Box(Modifier.fillMaxWidth().height(height.coerceAtLeast(0.dp)).clipToBounds().tap(onTap = onTap).padding(horizontal = 10.dp).graphicsLayer { this.alpha = alpha; translationY = drop.dp.toPx() }, contentAlignment = Alignment.CenterStart) {
         AnimatedVisibility(open && !playing, enter = fadeIn(), exit = fadeOut()) { Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { repeat(3) { Box(Modifier.size(13.dp).background(Color.White.copy(alpha = 0.7f), CapsuleShape)) } } }
         AnimatedVisibility(playing, enter = fadeIn(), exit = fadeOut()) { SungDots(row.timeMs, row.untilMs, clock) }
     }
@@ -333,15 +333,15 @@ private fun NoLyrics() {
         GlassPill(tr("Choose a Source…")) { PlayerSheets.lyricsSource() }
         val state = LyricWriting.state(Player.current?.id)
         val faint = Color.White.copy(alpha = 0.6f)
-        val write = { val song = Player.current; if (song != null) { if (LyricWriting.size.ready) LyricWriting.write(song) else PlayerSheets.lyricWriting() } }
+        val write = { val song = Player.current; if (song != null) { if (LyricWriting.ready) LyricWriting.write(song) else PlayerSheets.lyricWriting() } }
         when (state) {
             is LyricWriting.State.Writing -> {
                 Box(Modifier.width(180.dp).height(4.dp).clip(CapsuleShape).background(Color.White.copy(alpha = 0.2f))) { Box(Modifier.fillMaxWidth(state.progress.coerceIn(0f, 1f)).height(4.dp).background(Color.White)) }
-                Text(tr("Listening to the song… %@", "${(state.progress * 100).toInt()}%"), Type.footnote, faint)
+                Text(tr(if (state.reading) "Checking the words… %@" else "Listening to the song… %@", "${(state.progress * 100).toInt()}%"), Type.footnote, faint)
                 GlassPill(tr("Stop"), onTap = LyricWriting::stop)
             }
             LyricWriting.State.NothingSung -> Text(tr("Nobody was heard singing."), Type.footnote, faint)
-            is LyricWriting.State.Failed -> { Text(state.reason, Type.footnote, faint, align = TextAlign.Center); GlassPill(tr("Write Them from the Song"), onTap = write) }
+            is LyricWriting.State.Failed -> { Text(state.reason, Type.footnote, faint, align = TextAlign.Center); Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { GlassPill(tr("Try Again"), onTap = write); GlassPill(tr("Settings")) { PlayerSheets.lyricWriting() } } }
             LyricWriting.State.Idle -> GlassPill(tr("Write Them from the Song"), onTap = write)
         }
     }

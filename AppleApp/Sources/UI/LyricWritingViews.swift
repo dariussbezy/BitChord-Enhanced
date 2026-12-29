@@ -1,8 +1,8 @@
 import BitChordShared
 import SwiftUI
 
-/// Under "No lyrics for this track": writes them from the song, or offers what
-/// that takes.
+/// Under "No lyrics for this track": has them written from the song, or offers
+/// what that takes, a key.
 struct LyricWritingOffer: View {
     @Environment(PlaybackController.self) private var controller
     @State private var showsSettings = false
@@ -95,9 +95,10 @@ struct LyricWritingSection: View {
                     }
                 }
             } footer: {
-                switch LyricWriting.author {
-                case .device: Text("Written on this device, with a mistake here and there.")
-                case .service(let kind): Text("Written by \(kind.name), with a mistake here and there. The song is sent to it.")
+                if let kind = LyricWriting.writer {
+                    Text("Written by \(kind.name), with a mistake here and there. The song is sent to it.")
+                } else {
+                    Text("Gemini, Groq or ChatGPT can write them, with a key of your own.")
                 }
             }
             .sheet(isPresented: $corrects) {
@@ -118,10 +119,8 @@ struct LyricWritingSection: View {
 /// Settings ▸ Lyrics ▸ Write Missing Lyrics.
 struct LyricWritingView: View {
     @AppStorage(LyricWriting.automaticKey) private var automatic = false
-    @AppStorage(LyricWriting.sizeKey) private var size = LyricWriting.Size.chosen.rawValue
-    @AppStorage(LyricWriting.authorKey) private var chosenAuthor = ""
+    @AppStorage(LyricWriting.writerKey) private var chosenWriter = ""
     @AppStorage(LyricWriting.readerKey) private var chosenReader = ""
-    private let store = AutomixModelStore.shared
     private let keys = AiKeys.shared
 
     static var summary: String {
@@ -129,12 +128,10 @@ struct LyricWritingView: View {
         return UserDefaults.standard.bool(forKey: LyricWriting.automaticKey) ? String(localized: "On") : String(localized: "When Asked")
     }
 
-    private var chosen: LyricWriting.Size { LyricWriting.Size(rawValue: size) ?? .usual }
-
     var body: some View {
         // Read here, so that the page follows them.
-        let _ = (chosenAuthor, chosenReader)
-        let author = LyricWriting.author
+        let _ = (chosenWriter, chosenReader)
+        let writer = LyricWriting.writer
         Form {
             Section {
                 ForEach(AiKind.everyone, id: \.id) { kind in
@@ -143,45 +140,23 @@ struct LyricWritingView: View {
             } header: {
                 Text("AI Services")
             } footer: {
-                Text("With a key of your own, a service in the cloud writes the lyrics: far more accurately than this device, in seconds, and without heating it up. The song is sent to the service you choose, and what it costs is between you and them. Keys stay in the Keychain of this device.")
+                Text("Songs nobody has the lyrics of can have them written by an AI, a second voice under the line it answers. It takes a key of your own from one of these; Gemini and Groq have a free tier. The song is sent to the service you choose, and what it costs is between you and them. Keys stay in the Keychain of this device.")
             }
-            Section {
-                Picker("Written By", selection: Binding(get: { author.id }, set: { chosenAuthor = $0 })) {
-                    ForEach(LyricWriting.authors, id: \.self) { one in
-                        Text(verbatim: one.name).tag(one.id)
+            if let writer {
+                Section {
+                    Picker("Written By", selection: Binding(get: { writer.id }, set: { chosenWriter = $0 })) {
+                        ForEach(LyricWriting.writers, id: \.id) { Text(verbatim: $0.name).tag($0.id) }
                     }
-                }
-                if author != .device {
                     Picker("Words Checked By", selection: Binding(get: { LyricWriting.reader?.id ?? "nobody" }, set: { chosenReader = $0 })) {
                         Text("Nobody").tag("nobody")
                         ForEach(LyricWriting.readers, id: \.id) { Text(verbatim: $0.name).tag($0.id) }
                     }
-                }
-            } footer: {
-                if author != .device {
-                    Text("A second look puts misheard words right. Gemini listens to the song again for it, the others go by the text alone.")
-                }
-            }
-            if author == .device {
-                Section {
-                    Picker("Quality", selection: $size) {
-                        ForEach(LyricWriting.Size.allCases) { size in
-                            Text(verbatim: "\(size.title) · \(AutomixModelStore.bytes(ModelDownload(ids: size.models).totalBytes))").tag(size.rawValue)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                    ModelDownloadRows(download: ModelDownload(ids: chosen.models))
                 } footer: {
-                    Text("Listens to a song nobody has the lyrics of, and writes down what is sung, a second voice under the line it answers. The larger one gets about one word in six wrong, the smaller about one in four, more in a dense mix or a rarer language. You can put them right afterwards, under Lyrics Source.")
+                    Text("A second look puts misheard words right. Gemini listens to the song again for it, the others go by the text alone. What is still wrong you can correct under Lyrics Source.")
                 }
-            }
-            Section {
-                Toggle("Write Them without Asking", isOn: $automatic).disabled(author == .device && !chosen.ready)
-            } footer: {
-                if author == .device {
-                    Text("Off, there is a button where the lyrics would be. A song takes a minute or so of work for the processor, once.")
-                } else {
+                Section {
+                    Toggle("Write Them without Asking", isOn: $automatic)
+                } footer: {
                     Text("Off, there is a button where the lyrics would be. On, every song you play that nobody has lyrics for is sent, once.")
                 }
             }
@@ -210,8 +185,7 @@ struct LyricWritingView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .animation(.default, value: size)
-        .task { await store.refresh() }
+        .animation(.default, value: writer)
     }
 }
 

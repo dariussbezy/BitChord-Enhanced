@@ -237,6 +237,7 @@ struct AutomixModelsSheet: View {
     @AppStorage(LyricModelFile.switchKey) private var wordTiming = false
     /// Asked for here, and switched on once the download is.
     @State private var wantsWordTiming = false
+    @State private var showsWriting = false
 
     /// What this download is made of. Word timing is left out until it is asked
     /// for: it is the largest model and the most work for the device.
@@ -369,6 +370,45 @@ struct AutomixModelsSheet: View {
                 .background(.primary.opacity(0.05), in: .rect(cornerRadius: 14, style: .continuous))
                 .transition(.opacity)
             }
+            missingLyrics
+        }
+    }
+
+    /// Nothing to download: a key does it, now or later in Settings.
+    private var missingLyrics: some View {
+        Button { showsWriting = true } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Missing Lyrics").font(.headline)
+                    Text("Songs nobody has the lyrics of can have them written by Gemini, Groq or ChatGPT, with a key of your own. Only those songs are sent, and only when you ask. Also in Settings, under Lyrics.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(LyricWriting.ready ? "Key Added" : "Add Key")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.tint)
+                        .padding(.top, 4)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(14)
+            .background(.primary.opacity(0.05), in: .rect(cornerRadius: 14, style: .continuous))
+            .contentShape(.rect(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .sheet(isPresented: $showsWriting) {
+            NavigationStack {
+                LyricWritingView()
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showsWriting = false } } }
+            }
+            #if os(macOS)
+            .frame(minWidth: 480, minHeight: 520)
+            #endif
         }
     }
 

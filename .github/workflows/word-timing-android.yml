@@ -1,11 +1,11 @@
-# Makes the model that writes lyrics and puts it in a release of this repository.
+# Makes the model Android times words with and puts it in a release of this repository.
 # Started by hand, once: the files only go up if they are exactly the ones the
 # app asks for.
-name: Lyrics writer
+name: Word timing for Android
 on:
   workflow_dispatch:
 concurrency:
-  group: lyrics-writer
+  group: word-timing-android
   cancel-in-progress: false
 permissions:
   contents: write
@@ -22,14 +22,15 @@ jobs:
           python-version: "3.13"
       - name: Make and check
         run: |
-          pip install -r scripts/lyrics-writer/requirements.txt
-          scripts/lyrics-writer/make.sh out
+          pip install -r scripts/lyrics-ear/requirements.txt
+          scripts/lyrics-ear/make.sh out
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          # Named for what it was first made for; the app knows it by this name.
           tag=lyrics-writer-v1
           draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)"
           if [ "$draft" = "false" ]; then
@@ -40,5 +41,5 @@ jobs:
           if [ "$draft" = "true" ]; then gh release delete "$tag" --yes; fi
           # A pre-release, so that it is never offered as a version of the app.
           gh release create "$tag" --draft --prerelease --latest=false --target "$GITHUB_SHA" \
-            --title "Lyrics writer v1" --notes "What BitChord Enhanced writes missing lyrics with: Whisper, by OpenAI (MIT). The app downloads it when it is asked to." out/*
+            --title "Word timing for Android v1" --notes "What BitChord Enhanced for Android times the words of a lyric with: Omnilingual ASR, by Meta (Apache-2.0). The app downloads it when it is asked to." out/*
           gh release edit "$tag" --draft=false --prerelease

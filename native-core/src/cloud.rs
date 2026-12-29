@@ -1,12 +1,12 @@
 //! Has a song written down by a service in the cloud the listener has a key for.
 //!
-//! A phone has room for a model that gets one word in six wrong and takes most
-//! of a minute. What these services run is a hundred times that and answers in
-//! seconds. The song goes up as 16 kHz mono, which is all that any of them
-//! listens to, and comes back as lines with when they are sung. A second
-//! service may then read the lines over, as somebody would who knows the
-//! language and sees the chorus come round again; Gemini hears the song while
-//! it does. The words' own times are found afterwards by [`crate::lyric_fit`].
+//! What a phone has room for got one word in six wrong and took most of a
+//! minute. What these services run is many times that and answers in seconds.
+//! The song goes up as 16 kHz mono, which is all that any of them listens to,
+//! and comes back as lines with when they are sung. A second service may then
+//! read the lines over, as somebody would who knows the language and sees the
+//! chorus come round again; Gemini hears the song while it does. The words' own
+//! times are found afterwards by [`crate::lyric_fit`].
 //!
 //! Keys are handed in with every call, kept nowhere and written to no log.
 
@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::writer::{finished, quiet, said_of_music, split, words_of, WrittenLine, RATE};
+use crate::writer::{finished, said_of_music, split, words_of, WrittenLine, LINE_LETTERS, RATE};
 
 /// A service and the listener's key for it.
 #[derive(uniffi::Record, Clone)]
@@ -79,8 +79,6 @@ const PIECE_SECONDS: usize = 360;
 /// A service that does not say when it heard a word gets the song in pieces
 /// short enough to tell by the piece.
 const SHORT_SECONDS: (usize, usize) = (7, 16);
-/// Past this many letters a line is broken.
-const LINE_LETTERS: usize = 44;
 
 /// A request on its way, and what may cut it short.
 pub(crate) struct Caller<'a> {
@@ -239,7 +237,7 @@ impl Caller<'_> {
             if listens { packed.push((base, seconds, sound)) }
             lines.extend(new.into_iter().map(|l| WrittenLine { start_ms: l.start_ms + base, end_ms: l.end_ms + base, text: l.text }));
         }
-        let mut lines = finished(&[], &lines);
+        let mut lines = finished(&lines);
         let Some(reads) = reads else { return Ok(lines) };
         if lines.is_empty() && !listens { return Ok(lines) }
         heard(&lines, Part::Reading { seconds: 12.0 });
@@ -325,7 +323,7 @@ impl Caller<'_> {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 let Some(&(from, until)) = parts.get(i) else { return Ok(out) };
                 let part = &sound[from..until];
-                if quiet(&part.iter().map(|v| f32::from(*v) / 32768.0).collect::<Vec<_>>()) { continue }
+                if quiet(part) { continue }
                 let sound = flac(part);
                 let answer = self.with_any(OPENAI_HEARS, |model| {
                     let (kind, body) = form(&[("model", model), ("response_format", "json"), ("prompt", &prompt)], &sound);
@@ -560,6 +558,10 @@ fn spread(text: &str, from: i64, until: i64, out: &mut Vec<WrittenLine>) {
         split(WrittenLine { start_ms: ms(at), end_ms: ms(at + long), text: part.to_string() }, out);
         at += long;
     }
+}
+
+fn quiet(sound: &[i16]) -> bool {
+    sound.len() < RATE / 2 || sound.iter().map(|v| f64::from(*v) * f64::from(*v)).sum::<f64>() / (sound.len() as f64) < 100.0
 }
 
 /// Where to part a song so that no word is cut: at the quietest moment between

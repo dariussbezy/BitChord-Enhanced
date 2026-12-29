@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.bitchord.app.ui.kit.keyed
 import com.bitchord.app.ui.root.said
 import com.bitchord.app.data.Auth
 import com.bitchord.app.data.Files
@@ -103,11 +104,11 @@ fun ExplorePage() {
     LaunchedEffect(Auth.sessionEpoch) { ExploreModel.load(); Moods.load() }
     ListPage(tr("Explore"), trailing = { AccountButton() }, spacing = 28.dp) {
         val shelves = ExploreModel.shelves
-        if (shelves != null) items(shelves, key = { it.title }) { Shelf(it) }
+        if (shelves != null) items(shelves.keyed { it.title }, key = { it.first }) { Shelf(it.second) }
         else if (ExploreModel.error != null) item { EmptyState("square.grid.2x2", tr("Couldn't load"), ExploreModel.error!!, button = tr("Retry")) { ExploreModel.load(true) } }
         else items(2) { SkeletonShelf() }
-        for (section in Moods.sections.orEmpty()) {
-            item("m:${section.title}") { Heading(section.title, Modifier.padding(horizontal = 20.dp)) }
+        for ((id, section) in Moods.sections.orEmpty().keyed { "m:${it.title}" }) {
+            item(id) { Heading(section.title, Modifier.padding(horizontal = 20.dp)) }
             grid(section.items, 2, 12.dp) { mood, side -> MoodCard(mood, side) }
         }
     }
@@ -139,7 +140,7 @@ fun MoodPage(mood: MoodGenre) {
     ListPage(tr(mood.title), spacing = 28.dp) {
         val all = shelves
         if (error != null) item { EmptyState("bch-music-note", tr("Couldn't load"), error!!, button = tr("Retry")) { again++ } }
-        else if (all == null) items(3) { SkeletonShelf() } else if (all.size == 1) cards(all[0].items) else items(all, key = { it.title }) { Shelf(it) }
+        else if (all == null) items(3) { SkeletonShelf() } else if (all.size == 1) cards(all[0].items) else items(all.keyed { it.title }, key = { it.first }) { Shelf(it.second) }
     }
 }
 
@@ -187,7 +188,7 @@ fun RadioPage() {
         else {
             if (mixes.stations.isNotEmpty()) item("stations") { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { for (row in mixes.stations.chunked(3)) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.padding(horizontal = 16.dp)) { val side = (maxWidth - 24.dp) / 3; androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { for (mix in row) Station(mix, side) } } } }
             if (mixes.yours.isNotEmpty()) item("yours") { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Text(tr("Your Mixes"), Type.sectionTitle, modifier = Modifier.padding(horizontal = 16.dp)); Sideways(16.dp) { items(mixes.yours) { MixCard(it) } } } }
-            items(mixes.moods, key = { "m:${it.title}" }) { Shelf(it, inset = 16.dp) }
+            items(mixes.moods.keyed { "m:${it.title}" }, key = { it.first }) { Shelf(it.second, inset = 16.dp) }
         }
     }
 }

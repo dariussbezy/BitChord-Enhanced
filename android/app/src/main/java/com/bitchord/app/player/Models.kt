@@ -34,15 +34,7 @@ object Models {
             "2b7ea1b451dc18a4c51d25ffbd4e4b3d4570bd9a1798425ba421f05b29abede5", "models-v1", "model_stems_scnet_q8.onnx",
             "https://github.com/kushagrasinghx/BitChord/releases/download/v1.11.1/model_stems_scnet_q8.onnx"),
         Lyrics("lyric-ear.rten", "Word Timing", "Lights each word as it is sung.", 365_142_192,
-            "d12d384a2129215727047061ee63d042175228037cad71f7627632cb8486d52e", "lyrics-writer-v1", "lyric-ear.rten"),
-        WriterEarSmall("writer-small-encoder.rten", "Lyrics Writer", "Writes down what is sung.", 112_381_056,
-            "939db46c125d9f514f5a4cb612edc4b439fa0d66afa0cc40f4441f99f266d582", "lyrics-writer-v1", "writer-small-encoder.rten"),
-        WriterHandSmall("writer-small-decoder.rten", "Lyrics Writer", "Writes down what is sung.", 141_370_112,
-            "7e2107e2c49b0f80be1f6091fbc8e5b3e0a5040abdf57fdb5f3e68062aea427a", "lyrics-writer-v1", "writer-small-decoder.rten"),
-        WriterEar("writer-turbo-encoder.rten", "Lyrics Writer", "Writes down what is sung.", 674_492_352,
-            "aa20b70daa42c9f338c1c11e87d1ed9caee91d8eaee8841b5395563bc2483c4b", "lyrics-writer-v1", "writer-turbo-encoder.rten"),
-        WriterHand("writer-turbo-decoder.rten", "Lyrics Writer", "Writes down what is sung.", 161_104_512,
-            "5ac1c3341d3cae5d66a93b12325380fcdba88635f7cc6a9a0b234877c689e22f", "lyrics-writer-v1", "writer-turbo-decoder.rten");
+            "d12d384a2129215727047061ee63d042175228037cad71f7627632cb8486d52e", "lyrics-writer-v1", "lyric-ear.rten");
 
         val url = "$HOME$tag/$name"
         val title: String get() = tr(word)
@@ -139,6 +131,9 @@ object Models {
     }
 
     private val client: OkHttpClient by lazy { OkHttpClient() }
+
+    /** What wrote lyrics on the phone, up to 836 MB of it. Services in the cloud do now. */
+    suspend fun clearOld() = withContext(Dispatchers.IO) { folder.listFiles { file -> file.name.startsWith("writer-") }.orEmpty().forEach { it.delete() } }
 
     /** Tells the engine which files there are to listen with. */
     suspend fun load() {

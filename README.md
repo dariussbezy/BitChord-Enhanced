@@ -25,7 +25,7 @@ BitChord does a lot, but its screens were crowded. This version starts clean, wi
 
 **Lyrics**
 - Word Timing listens to the song on the phone and lights each word as it is sung, in most languages. It is an optional download.
-- Songs nobody has the lyrics of can have them written down on the phone, a second voice under the line it answers. It is an optional download. On the iPhone, Gemini, Groq or ChatGPT can write them instead, with a key of your own, and Claude can check the words.
+- Songs nobody has the lyrics of can have them written by Gemini, Groq or ChatGPT, with a key of your own, a second voice under the line it answers. Claude can check the words.
 - Lyrics in the Dynamic Island and in a floating window, following the song in other apps.
 - Three dots count out the breaks, and holding a line repeats it.
 

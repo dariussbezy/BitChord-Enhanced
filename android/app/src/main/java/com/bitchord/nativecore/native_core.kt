@@ -855,6 +855,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_native_core_checksum_func_write_track_tags_with_lyrics(
     ): Int
+    external fun uniffi_native_core_checksum_func_try_ai_key(
+    ): Int
     external fun uniffi_native_core_checksum_func_drain_technical_events(
     ): Int
     external fun uniffi_native_core_checksum_func_source_has_playback_readers(
@@ -1026,6 +1028,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_native_core_checksum_method_playerengine_write_analysis_wav(
     ): Int
     external fun uniffi_native_core_checksum_method_songwriter_progress(
+    ): Int
+    external fun uniffi_native_core_checksum_method_songwriter_reading(
     ): Int
     external fun uniffi_native_core_checksum_method_songwriter_so_far(
     ): Int
@@ -1258,11 +1262,13 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_native_core_fn_method_songwriter_progress(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Double
+    external fun uniffi_native_core_fn_method_songwriter_reading(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Byte
     external fun uniffi_native_core_fn_method_songwriter_so_far(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_native_core_fn_method_songwriter_stop(`ptr`: Long,uniffi_out_err: Pointer, 
     ): Unit
-    external fun uniffi_native_core_fn_method_songwriter_write(`ptr`: Long,`encoder`: RustBuffer.ByValue,`decoder`: RustBuffer.ByValue,`source`: RustBuffer.ByValue,`headers`: RustBuffer.ByValue,`seconds`: Double,`from`: Double,`languages`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_native_core_fn_method_songwriter_write(`ptr`: Long,`hears`: RustBuffer.ByValue,`reads`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`artist`: RustBuffer.ByValue,`source`: RustBuffer.ByValue,`headers`: RustBuffer.ByValue,`seconds`: Double,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_native_core_fn_init_callback_vtable_beataccelerator(`vtable`: UniffiVTableCallbackInterfaceBeatAccelerator,
     ): Unit
@@ -1320,6 +1326,8 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_native_core_fn_func_write_track_tags_with_lyrics(`path`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`artist`: RustBuffer.ByValue,`album`: RustBuffer.ByValue,`artwork`: RustBuffer.ByValue,`plainLyrics`: RustBuffer.ByValue,`syncedLyrics`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
+    external fun uniffi_native_core_fn_func_try_ai_key(`service`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun uniffi_native_core_fn_func_drain_technical_events(uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_native_core_fn_func_source_has_playback_readers(`source`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1521,6 +1529,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_native_core_checksum_func_write_track_tags_with_lyrics() and 0xFFFF) != 20949) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_native_core_checksum_func_try_ai_key() and 0xFFFF) != 48966) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_native_core_checksum_func_drain_technical_events() and 0xFFFF) != 54307) {
@@ -1781,13 +1792,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_native_core_checksum_method_songwriter_progress() and 0xFFFF) != 246) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_native_core_checksum_method_songwriter_reading() and 0xFFFF) != 56534) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_native_core_checksum_method_songwriter_so_far() and 0xFFFF) != 10658) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_native_core_checksum_method_songwriter_stop() and 0xFFFF) != 27306) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_native_core_checksum_method_songwriter_write() and 0xFFFF) != 43526) {
+    if ((lib.uniffi_native_core_checksum_method_songwriter_write() and 0xFFFF) != 52724) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_native_core_checksum_constructor_lyricear_open() and 0xFFFF) != 12031) {
@@ -4733,15 +4747,20 @@ public interface SongWriterInterface {
     
     fun `progress`(): kotlin.Double
     
+    /**
+     * The song has been heard, and the words are being read over.
+     */
+    fun `reading`(): kotlin.Boolean
+    
     fun `soFar`(): List<WrittenLineRec>
     
     fun `stop`()
     
     /**
-     * Blocks until the song is written, given up or stopped. `languages` are the
-     * listener's, by their two letters.
+     * Blocks until the song is written, given up or stopped: by a service that
+     * listens, and read over by another or the same one where `reads` names it.
      */
-    fun `write`(`encoder`: kotlin.String, `decoder`: kotlin.String, `source`: kotlin.String, `headers`: Map<kotlin.String, kotlin.String>, `seconds`: kotlin.Double, `from`: kotlin.Double, `languages`: List<kotlin.String>): List<WrittenLineRec>
+    fun `write`(`hears`: AiService, `reads`: AiService?, `title`: kotlin.String, `artist`: kotlin.String, `source`: kotlin.String, `headers`: Map<kotlin.String, kotlin.String>, `seconds`: kotlin.Double): List<WrittenLineRec>
     
     companion object
 }
@@ -4876,6 +4895,22 @@ open class SongWriter: Disposable, AutoCloseable, SongWriterInterface
     }
     
 
+    
+    /**
+     * The song has been heard, and the words are being read over.
+     */override fun `reading`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_native_core_fn_method_songwriter_reading(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
     override fun `soFar`(): List<WrittenLineRec> {
             return FfiConverterSequenceTypeWrittenLineRec.lift(
     callWithHandle {
@@ -4903,23 +4938,23 @@ open class SongWriter: Disposable, AutoCloseable, SongWriterInterface
 
     
     /**
-     * Blocks until the song is written, given up or stopped. `languages` are the
-     * listener's, by their two letters.
+     * Blocks until the song is written, given up or stopped: by a service that
+     * listens, and read over by another or the same one where `reads` names it.
      */
-    @Throws(EngineException::class)override fun `write`(`encoder`: kotlin.String, `decoder`: kotlin.String, `source`: kotlin.String, `headers`: Map<kotlin.String, kotlin.String>, `seconds`: kotlin.Double, `from`: kotlin.Double, `languages`: List<kotlin.String>): List<WrittenLineRec> {
+    @Throws(AiException::class)override fun `write`(`hears`: AiService, `reads`: AiService?, `title`: kotlin.String, `artist`: kotlin.String, `source`: kotlin.String, `headers`: Map<kotlin.String, kotlin.String>, `seconds`: kotlin.Double): List<WrittenLineRec> {
             return FfiConverterSequenceTypeWrittenLineRec.lift(
     callWithHandle {
-    uniffiRustCallWithError(EngineException) { _status ->
+    uniffiRustCallWithError(AiException) { _status ->
     UniffiLib.uniffi_native_core_fn_method_songwriter_write(
         it,
         
-        FfiConverterString.lower(`encoder`),
-        FfiConverterString.lower(`decoder`),
+        FfiConverterTypeAiService.lower(`hears`),
+        FfiConverterOptionalTypeAiService.lower(`reads`),
+        FfiConverterString.lower(`title`),
+        FfiConverterString.lower(`artist`),
         FfiConverterString.lower(`source`),
         FfiConverterMapStringString.lower(`headers`),
-        FfiConverterDouble.lower(`seconds`),
-        FfiConverterDouble.lower(`from`),
-        FfiConverterSequenceString.lower(`languages`),_status)
+        FfiConverterDouble.lower(`seconds`),_status)
 }
     }
     )
@@ -4961,6 +4996,47 @@ public object FfiConverterTypeSongWriter: FfiConverter<SongWriter, Long> {
 
     override fun write(value: SongWriter, buf: ByteBuffer) {
         buf.putLong(lower(value))
+    }
+}
+
+
+
+/**
+ * A service and the listener's key for it.
+ */
+data class AiService (
+    var `kind`: AiKind
+    , 
+    var `key`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAiService: FfiConverterRustBuffer<AiService> {
+    override fun read(buf: ByteBuffer): AiService {
+        return AiService(
+            FfiConverterTypeAiKind.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AiService) = (
+            FfiConverterTypeAiKind.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`key`)
+    )
+
+    override fun write(value: AiService, buf: ByteBuffer) {
+            FfiConverterTypeAiKind.write(value.`kind`, buf)
+            FfiConverterString.write(value.`key`, buf)
     }
 }
 
@@ -7399,6 +7475,182 @@ public object FfiConverterTypeWrittenLineRec: FfiConverterRustBuffer<WrittenLine
 
 
 
+
+sealed class AiException: kotlin.Exception() {
+    
+    /**
+     * The key is wrong, or was withdrawn.
+     */
+    class Key(
+        ) : AiException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * Too many requests for now, or nothing left to pay them with.
+     */
+    class Limit(
+        
+        val `why`: kotlin.String
+        ) : AiException() {
+        override val message
+            get() = "why=${ `why` }"
+    }
+    
+    /**
+     * The service would not do it.
+     */
+    class Refused(
+        ) : AiException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * No connection to it.
+     */
+    class Unreachable(
+        ) : AiException() {
+        override val message
+            get() = ""
+    }
+    
+    class Failed(
+        
+        val `why`: kotlin.String
+        ) : AiException() {
+        override val message
+            get() = "why=${ `why` }"
+    }
+    
+
+    
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<AiException> {
+        override fun lift(error_buf: RustBuffer.ByValue): AiException = FfiConverterTypeAiError.lift(error_buf)
+    }
+
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAiError : FfiConverterRustBuffer<AiException> {
+    override fun read(buf: ByteBuffer): AiException {
+        
+
+        return when(buf.getInt()) {
+            1 -> AiException.Key()
+            2 -> AiException.Limit(
+                FfiConverterString.read(buf),
+                )
+            3 -> AiException.Refused()
+            4 -> AiException.Unreachable()
+            5 -> AiException.Failed(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: AiException): ULong {
+        return when(value) {
+            is AiException.Key -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is AiException.Limit -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`why`)
+            )
+            is AiException.Refused -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is AiException.Unreachable -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is AiException.Failed -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`why`)
+            )
+        }
+    }
+
+    override fun write(value: AiException, buf: ByteBuffer) {
+        when(value) {
+            is AiException.Key -> {
+                buf.putInt(1)
+                Unit
+            }
+            is AiException.Limit -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`why`, buf)
+                Unit
+            }
+            is AiException.Refused -> {
+                buf.putInt(3)
+                Unit
+            }
+            is AiException.Unreachable -> {
+                buf.putInt(4)
+                Unit
+            }
+            is AiException.Failed -> {
+                buf.putInt(5)
+                FfiConverterString.write(value.`why`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
+
+enum class AiKind {
+    
+    GEMINI,
+    GROQ,
+    OPEN_AI,
+    CLAUDE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAiKind: FfiConverterRustBuffer<AiKind> {
+    override fun read(buf: ByteBuffer) = try {
+        AiKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: AiKind) = 4UL
+
+    override fun write(value: AiKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 enum class ClarityPreset {
     
     REFERENCE,
@@ -8236,6 +8488,38 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
         } else {
             buf.put(1)
             FfiConverterByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeAiService: FfiConverterRustBuffer<AiService?> {
+    override fun read(buf: ByteBuffer): AiService? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeAiService.read(buf)
+    }
+
+    override fun allocationSize(value: AiService?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeAiService.allocationSize(value)
+        }
+    }
+
+    override fun write(value: AiService?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeAiService.write(value, buf)
         }
     }
 }
@@ -9607,6 +9891,20 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 }
     )
     }
+    
+
+        /**
+         * Whether a service takes the key.
+         */
+    @Throws(AiException::class) fun `tryAiKey`(`service`: AiService)
+        = 
+    uniffiRustCallWithError(AiException) { _status ->
+    UniffiLib.uniffi_native_core_fn_func_try_ai_key(
+    
+        
+        FfiConverterTypeAiService.lower(`service`),_status)
+}
+    
     
  fun `drainTechnicalEvents`(): List<kotlin.String> {
             return FfiConverterSequenceString.lift(

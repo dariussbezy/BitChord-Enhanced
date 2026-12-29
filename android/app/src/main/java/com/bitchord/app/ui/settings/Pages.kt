@@ -54,7 +54,6 @@ import com.bitchord.app.data.activeProfile
 import com.bitchord.app.data.displayName
 import com.bitchord.app.player.Equalizer
 import com.bitchord.app.player.Log
-import com.bitchord.app.player.LyricWriting
 import com.bitchord.app.player.Lyrics
 import com.bitchord.app.player.LyricTimes
 import com.bitchord.app.player.Models
@@ -202,7 +201,7 @@ private fun TonePad(enabled: Boolean) = Column(verticalArrangement = Arrangement
 fun ModelsPage() = SettingsForm(tr("Models")) {
     Section(tr("Automix"), tr("BitChord finds beats and keys by itself. This one hears where somebody sings, so two voices never meet in a mix.")) { ModelRow(Models.Model.Vocals.title, Models.Model.Vocals.detail, listOf(Models.Model.Vocals)) }
     Section(tr("Karaoke")) { ModelRow(Models.Model.Stems.title, Models.Model.Stems.detail, listOf(Models.Model.Stems)) }
-    Section(tr("Lyrics")) { ModelRow(Models.Model.Lyrics.title, Models.Model.Lyrics.detail, listOf(Models.Model.Lyrics)); for (size in LyricWriting.Size.entries) ModelRow("${tr("Lyrics Writer")} · ${size.title}", null, size.models) }
+    Section(tr("Lyrics")) { ModelRow(Models.Model.Lyrics.title, Models.Model.Lyrics.detail, listOf(Models.Model.Lyrics)) }
 }
 
 @Composable

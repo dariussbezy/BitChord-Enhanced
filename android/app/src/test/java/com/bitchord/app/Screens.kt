@@ -67,6 +67,9 @@ class Screens {
 
     private fun show(content: @Composable () -> Unit) {
         assumeTrue("Only when pictures are asked for", folder.isNotEmpty())
+        // What the test before left open.
+        com.bitchord.app.ui.kit.Sheets.open.clear(); com.bitchord.app.ui.kit.Menus.open = null; com.bitchord.app.ui.kit.Alerts.open = null
+        Navigation.player = false; Navigation.settings = false; Navigation.settingsStack.pages.clear(); com.bitchord.app.ui.root.Bars.small = false
         rule.mainClock.autoAdvance = false
         rule.setContent(content)
     }
@@ -102,6 +105,7 @@ class Screens {
 
     private fun playing() {
         Prefs.put("onboarding_done", true)
+        Prefs.put("automix_models_prompt_dismissed_v2", true)
         put(Player, "queue", songs); put(Player, "current", songs[0]); put(Player, "playingIndex", 0); put(Player, "context", "Late Night Drive")
         put(Player, "duration", 221.0); put(Player, "positionSecond", 74.0); put(Player, "state", PlaybackState.PLAYING)
         Player.javaClass.getDeclaredField("position").apply { isAccessible = true }.set(Player, 74.0)
@@ -195,6 +199,37 @@ class Screens {
         fun settle(name: String) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(900); Thread.sleep(700); after(900); shoot(name) }
         after(500)
         for ((name, open) in listOf<Pair<String, () -> Unit>>("s_source" to PlayerSheets::lyricsSource, "s_timing" to PlayerSheets::lyricsTiming, "s_speed" to PlayerSheets::speedPitch, "s_karaoke" to PlayerSheets::karaoke, "s_mix" to PlayerSheets::mix, "s_share" to { PlayerSheets.shareLyrics(LyricPage(Lyrics.lines).rows.subList(1, 4)) })) { open(); settle(name); Sheets.closeAll(); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(1200) }
+    }
+
+    /** The bars fold away and come back on a spring, which goes a little too far both ways. */
+    @Test fun bars() {
+        assumeTrue(folder.isNotEmpty())
+        playing(); show { Root() }
+        after(1500)
+        repeat(3) {
+            com.bitchord.app.ui.root.Bars.small = true; after(1500); if (it == 0) shoot("bars_small")
+            com.bitchord.app.ui.root.Bars.small = false; after(1500); if (it == 0) shoot("bars_open")
+        }
+    }
+
+    /** What the setup offers, and where the keys for missing lyrics go. */
+    @Test fun writing() {
+        assumeTrue(folder.isNotEmpty())
+        Prefs.put("onboarding_done", true); Prefs.put("automix_models_prompt_dismissed_v2", true)
+        show { Root() }
+        after(1500); com.bitchord.app.ui.welcome.ModelsOffer.show(); after(1500); shoot("a_offer")
+        rule.onNodeWithText("Missing Lyrics").performClick(); after(1200); shoot("a_services")
+        rule.onNodeWithText("Gemini").performClick(); after(1200); shoot("a_key")
+        // As if a key had been saved: the test has no Keystore to seal one with.
+        com.bitchord.app.player.AiKeys.set(com.bitchord.nativecore.AiKind.GEMINI, "k 1\n"); com.bitchord.app.player.AiKeys.set(com.bitchord.nativecore.AiKind.CLAUDE, "k2")
+        assertEquals("k1", com.bitchord.app.player.AiKeys.key(com.bitchord.nativecore.AiKind.GEMINI))
+        com.bitchord.app.ui.kit.Sheets.close(); after(1500); shoot("a_chosen")
+        assertEquals(com.bitchord.nativecore.AiKind.GEMINI, com.bitchord.app.player.LyricWriting.writer)
+        com.bitchord.app.player.LyricWriting.reader = com.bitchord.nativecore.AiKind.CLAUDE
+        assertEquals(com.bitchord.nativecore.AiKind.CLAUDE, com.bitchord.app.player.LyricWriting.reader)
+        com.bitchord.app.player.LyricWriting.reader = null
+        assertEquals(null, com.bitchord.app.player.LyricWriting.reader)
+        com.bitchord.app.ui.kit.Sheets.close(); after(1500); shoot("a_back")
     }
 
     @Test fun network() {

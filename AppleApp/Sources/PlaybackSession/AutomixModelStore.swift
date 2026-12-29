@@ -55,8 +55,6 @@ final class AutomixModelStore {
         case stems
         /// Fits lyric words to the singing. Offered in Lyrics settings.
         case lyrics
-        /// The two halves of what writes lyrics, in two sizes.
-        case writerEarSmall, writerHandSmall, writerEar, writerHand
 
         var id: String { rawValue }
 
@@ -80,7 +78,7 @@ final class AutomixModelStore {
 
         /// Every model, including the on-demand stems graph. Used where the
         /// store reconciles or accounts for what is on disk.
-        static var everyCase: [ModelID] { [.beat, .beatCoreML, .vocals, .stems, .lyrics, .writerEarSmall, .writerHandSmall, .writerEar, .writerHand] }
+        static var everyCase: [ModelID] { [.beat, .beatCoreML, .vocals, .stems, .lyrics] }
     }
 
     /// One pinned graph: where it comes from, how big it is, and what it must hash to.
@@ -193,37 +191,7 @@ final class AutomixModelStore {
         )
         static let lyricsCompiledName = "LyricTiming.mlmodelc"
 
-        // OpenAI Whisper (MIT), small and large-v3-turbo, 8-bit by k2-fsa
-        // (sherpa-onnx, Apache-2.0), with the decoder's graph rebuilt by
-        // scripts/lyrics-writer/rebuild.py. `.github/workflows/lyrics-writer.yml`
-        // makes them and puts them up. On songs with known words the small one
-        // gets about one word in four wrong, and the large one about one in six.
-        private static func writer(_ id: ModelID, _ name: String, _ bytes: Int64, _ sha256: String) -> ModelSpec {
-            ModelSpec(
-                id: id, fileName: name, displayName: String(localized: "Lyrics Writer"),
-                detail: String(localized: "Writes down what is sung."), byteCount: bytes, sha256: sha256,
-                url: URL(string: HomeRepository.page + "/releases/download/lyrics-writer-v1/" + name)!
-            )
-        }
-        static let writerEarSmall = writer(
-            .writerEarSmall, "writer-small-encoder.rten", 112_381_056,
-            "939db46c125d9f514f5a4cb612edc4b439fa0d66afa0cc40f4441f99f266d582"
-        )
-        static let writerHandSmall = writer(
-            .writerHandSmall, "writer-small-decoder.rten", 141_370_112,
-            "7e2107e2c49b0f80be1f6091fbc8e5b3e0a5040abdf57fdb5f3e68062aea427a"
-        )
-        static let writerEar = writer(
-            .writerEar, "writer-turbo-encoder.rten", 674_492_352,
-            "aa20b70daa42c9f338c1c11e87d1ed9caee91d8eaee8841b5395563bc2483c4b"
-        )
-        static let writerHand = writer(
-            .writerHand, "writer-turbo-decoder.rten", 161_104_512,
-            "5ac1c3341d3cae5d66a93b12325380fcdba88635f7cc6a9a0b234877c689e22f"
-        )
-        static let all: [ModelSpec] = [
-            .beat, .beatCoreML, .vocals, .stems, .lyrics, .writerEarSmall, .writerHandSmall, .writerEar, .writerHand,
-        ]
+        static let all: [ModelSpec] = [.beat, .beatCoreML, .vocals, .stems, .lyrics]
     }
 
     struct Record: Codable {
@@ -452,7 +420,7 @@ final class AutomixModelStore {
         // Removing its file, resume and fallback is the migration; it runs before
         // the reconcile so a launch after the update frees the space even when a
         // current graph is missing.
-        var changed = removeLegacyVocals()
+        var changed = removeLegacyFiles()
         #if os(iOS)
         // Used on a phone no longer, and not listed there to be removed by hand.
         for id in [ModelID.beat, .beatCoreML] where FileManager.default.fileExists(atPath: fileURL(for: spec(id)).path) {
@@ -1063,12 +1031,16 @@ final class AutomixModelStore {
     /// touch it. The old download, its resume file, its fallback and its record
     /// are removed once, freeing the space.
     static let legacyVocalsFileName = "vocals_umxhq.onnx"
+    /// What wrote lyrics on the device, up to 836 MB of it. Services in the cloud do now.
+    private static let legacyWriterFileNames = [
+        "writer-small-encoder.rten", "writer-small-decoder.rten", "writer-turbo-encoder.rten", "writer-turbo-decoder.rten",
+    ]
 
     @discardableResult
-    private func removeLegacyVocals() -> Bool {
+    private func removeLegacyFiles() -> Bool {
         var changed = false
-        for suffix in ["", ".part", ".prev"] {
-            let name = Self.legacyVocalsFileName + suffix
+        let files = [Self.legacyVocalsFileName] + Self.legacyWriterFileNames
+        for name in files.flatMap({ file in ["", ".part", ".prev"].map { file + $0 } }) {
             let url = directory.appendingPathComponent(name, isDirectory: false)
             if FileManager.default.fileExists(atPath: url.path) {
                 try? FileManager.default.removeItem(at: url)

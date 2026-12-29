@@ -126,7 +126,8 @@ fun BoxScope.BottomBars() {
         Pressable({ Haptics.play(Haptic.Tick); Bars.small = false; Navigation.choose(Tab.Search) }, Modifier.align(Alignment.BottomEnd).size(height).glass(CapsuleShape, blur = 14.dp), scale = 1.12f, fade = 0.9f, label = tr("Search")) {
             SymbolIcon("magnifyingglass", 21.dp, tint = if (search) colors.accent else colors.label)
         }
-        val side = (low + 8.dp) * fold
+        // The spring goes a little past both ends, and there is no such thing as a negative padding.
+        val side = ((low + 8.dp) * fold).coerceAtLeast(0.dp)
         Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = side).offset(y = -(height + 8.dp) * (1 - fold)).fillMaxWidth().height(pillTall + (low - pillTall) * fold)) { Pill(fold > 0.5f) }
     }
 }
@@ -140,6 +141,8 @@ private fun Tabs(fold: Float) {
     val at = remember { Animatable(chosen.coerceAtLeast(0).toFloat()) }
     val press = remember { Animatable(0f) }
     val pull = remember { Animatable(0f) }
+    // How far the drop is lifted, without what its spring goes too far.
+    fun lit() = press.value.coerceIn(0f, 1f)
     val shown by animateFloatAsState(if (chosen >= 0) 1f else 0f, Motion.easeInOut(0.2), label = "chosen")
     LaunchedEffect(chosen, tabs.size) { if (chosen >= 0) at.animateTo(chosen.toFloat(), Motion.spring(0.38, 0.8)) }
     if (fold > 0.6f) {
@@ -181,9 +184,9 @@ private fun Tabs(fold: Float) {
             Box(Modifier.padding(4.dp).fillMaxHeight().width(with(LocalDensity.current) { ((width - 8.dp.toPx()) / tabs.size).toDp() }).graphicsLayer { translationX = at.value * size.width; alpha = shown }.drawBackdrop(
                 backdrop = rememberCombinedBackdrop(page!!, tinted), shape = { Capsule() },
                 effects = { val p = press.value; if (p > 0.01f) lens(10.dp.toPx() * p, 14.dp.toPx() * p, chromaticAberration = true) },
-                highlight = { Highlight.Default.copy(alpha = press.value) }, shadow = { Shadow(alpha = press.value) }, innerShadow = { InnerShadow(radius = 8.dp * press.value, alpha = press.value) },
+                highlight = { Highlight.Default.copy(alpha = lit()) }, shadow = { Shadow(alpha = lit()) }, innerShadow = { InnerShadow(radius = 8.dp * lit(), alpha = lit()) },
                 layerBlock = { val p = press.value; val s = 1 + 0.3f * p; scaleX = s / (1f - pull.value * 0.75f); scaleY = s * (1f - abs(pull.value) * 0.25f) },
-                onDrawSurface = { drawRect(if (dark) Color(0xFF1A1A1C) else Color(0xFFFAFAFA), alpha = 0.0f); drawRect(if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f), alpha = 1 - press.value) },
+                onDrawSurface = { drawRect(if (dark) Color(0xFF1A1A1C) else Color(0xFFFAFAFA), alpha = 0.0f); drawRect(if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f), alpha = 1 - lit()) },
             ))
         } else Box(Modifier.padding(4.dp).fillMaxHeight().width(with(LocalDensity.current) { ((width - 8.dp.toPx()) / tabs.size).toDp() }).graphicsLayer { translationX = at.value * size.width; alpha = shown }.background(if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f), CapsuleShape))
     }

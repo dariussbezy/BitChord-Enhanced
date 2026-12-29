@@ -150,7 +150,7 @@ extension SettingsView {
             .buttonStyle(.plain)
             .sheet(isPresented: $lyricsTimingShown) { LyricsOffsetSheet() }
         }
-        rows.row("Write Missing Lyrics", "transcribe", "whisper", "no lyrics", "make", "create", "second voice", "download", when: syncedLyrics) {
+        rows.row("Write Missing Lyrics", "transcribe", "no lyrics", "make", "create", "second voice", "ai", "api key", "gemini", "groq", "chatgpt", "claude", when: syncedLyrics) {
             SettingsLink("Write Missing Lyrics", value: LyricWritingView.summary) { LyricWritingView() }
         }
         rows.row("Timed Lyrics", "cache", "delete", "saved", "word timing", "storage", when: syncedLyrics) {

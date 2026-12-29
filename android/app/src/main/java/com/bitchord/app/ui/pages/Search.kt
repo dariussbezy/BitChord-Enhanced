@@ -59,6 +59,7 @@ import com.bitchord.app.ui.kit.Type
 import com.bitchord.app.ui.kit.bold
 import com.bitchord.app.ui.kit.colors
 import com.bitchord.app.ui.kit.held
+import com.bitchord.app.ui.kit.keyed
 import com.bitchord.app.ui.kit.medium
 import com.bitchord.app.ui.kit.rounded
 import com.bitchord.app.ui.kit.semibold
@@ -226,7 +227,7 @@ private fun LazyListScope.typing(go: (String) -> Unit) {
         if (songs.isNotEmpty()) { header("Songs"); items(songs, key = { "t:${it.key}" }) { Hit(it, Modifier.animateItem()) { Player.playRadio(it.entry()) } } }
         else if (model.typing && model.typed.isEmpty()) { header("Songs"); items(6) { Box(Modifier.padding(horizontal = 24.dp)) { SkeletonRow() } } }
     }
-    fun words() { header("Suggestions"); item("q") { Suggestion(tr("Search “%@”", model.term), null) { go(model.term) } }; items(model.completions.filterNot { it.trim().equals(model.term, true) }, key = { "c:$it" }) { text -> Suggestion(text, { model.write(text) }) { go(text) } } }
+    fun words() { header("Suggestions"); item("q") { Suggestion(tr("Search “%@”", model.term), null) { go(model.term) } }; items(model.completions.filterNot { it.trim().equals(model.term, true) }.keyed { "c:$it" }, key = { it.first }) { (_, text) -> Suggestion(text, { model.write(text) }) { go(text) } } }
     if (Look.on(PlayerSwitch.SongsFirst)) { songs(); words() } else { words(); songs() }
     items(others, key = { "o:${it.key}" }) { Hit(it, Modifier.animateItem()) { Player.playRadio(it.entry()) } }
     val recent = Recents.all.filter { it.title.contains(model.term, true) }.ifEmpty { Recents.all }.take(3)
@@ -261,8 +262,8 @@ private fun LazyListScope.found() {
     fun play(hit: SearchHit) { val all = tracks.map { it.entry() }; if (model.scope == "songs") Player.playRadio(hit.entry()) else Player.play(all, tracks.indexOf(hit).coerceAtLeast(0), tr("Search")) }
     if (model.scope == "all" && model.source == SearchModel.Source.YouTube) {
         val kinds = listOf("Songs" to tracks) + listOf("ARTIST" to "Artists", "ALBUM" to "Albums", "PLAYLIST" to "Playlists").map { (type, name) -> name to rest.filter { it.isBrowse && it.browseType.equals(type, true) } } + ("More" to rest.filter { it.isBrowse && it.browseType?.uppercase() !in setOf("ARTIST", "ALBUM", "PLAYLIST") })
-        for ((name, hits) in kinds) if (hits.isNotEmpty()) { item("s:$name") { Text(tr(name), Type.title3.bold, modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 6.dp)) }; items(hits, key = { "$name:${it.key}" }) { Hit(it) { play(it) } } }
-    } else { item("gap") { Box(Modifier.height(10.dp)) }; items(rest, key = { "a:${it.key}" }) { Hit(it) { play(it) } } }
+        for ((name, hits) in kinds) if (hits.isNotEmpty()) { item("s:$name") { Text(tr(name), Type.title3.bold, modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 6.dp)) }; items(hits.keyed { "$name:${it.key}" }, key = { it.first }) { (_, hit) -> Hit(hit) { play(hit) } } }
+    } else { item("gap") { Box(Modifier.height(10.dp)) }; items(rest.keyed { "a:${it.key}" }, key = { it.first }) { (_, hit) -> Hit(hit) { play(hit) } } }
     if (model.next != null) item("more:${model.hits.size}") { LaunchedEffect(Unit) { model.more() }; Box(Modifier.padding(horizontal = 24.dp)) { SkeletonRow() } }
 }
 
@@ -299,5 +300,5 @@ private fun LazyListScope.library(term: String) {
     if (songs.isEmpty() && device.isEmpty() && cards.isEmpty()) { item { EmptyState("bch-search", tr("No results"), tr("Nothing found for “%@”.", term)) }; return }
     if (songs.isNotEmpty()) { header("Songs"); songs(songs, tr("Library"), "search:library") }
     if (device.isNotEmpty()) { header("On Device"); items(device, key = { "d:${it.id}" }) { song -> SongRow(song, Modifier.padding(horizontal = 16.dp)) { Player.play(device, device.indexOf(song), tr("On Device")) } } }
-    for ((name, all) in cards) { header(name); items(all, key = { "$name:${it.browseId}" }) { Hit(SearchHit("browse", null, it.title, it.subtitle, it.thumbnailUrl, browseId = it.browseId, browseType = name.dropLast(1).uppercase())) { } } }
+    for ((name, all) in cards) { header(name); items(all.keyed { "$name:${it.browseId}" }, key = { it.first }) { (_, it) -> Hit(SearchHit("browse", null, it.title, it.subtitle, it.thumbnailUrl, browseId = it.browseId, browseType = name.dropLast(1).uppercase())) { } } }
 }

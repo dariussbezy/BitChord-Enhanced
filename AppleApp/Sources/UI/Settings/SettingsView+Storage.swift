@@ -85,9 +85,6 @@ extension SettingsView {
                 WordTimingView(isOn: $lyricWordTiming, changed: controller.lyricsTimingChanged)
             }
         }
-        rows.row("Write Missing Lyrics", "download models", "whisper", "install") {
-            SettingsLink("Write Missing Lyrics", value: LyricWritingView.summary) { LyricWritingView() }
-        }
         #endif
 
         rows.group("Cache", footer: "Songs you play are kept so they start at once next time.")

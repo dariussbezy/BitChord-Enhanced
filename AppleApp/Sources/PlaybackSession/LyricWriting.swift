@@ -3,8 +3,8 @@ import CryptoKit
 import Foundation
 import Observation
 
-/// The lyrics written on this device, corrected ones included. A file a song:
-/// they took a listen to make, and nobody else has them.
+/// The lyrics that were written from a song, corrected ones included. A file a
+/// song: they took a listen to make, and nobody else has them.
 @MainActor
 @Observable
 final class WrittenLyrics {
@@ -81,62 +81,25 @@ final class WrittenLyrics {
     }
 }
 
-/// Writes down what is sung in a song that no source has a lyric for: by a
-/// service in the cloud where the listener has a key for one, or else on this
-/// device.
+/// Has what is sung in a song written down, where no source has a lyric for it,
+/// by a service in the cloud the listener has a key for.
 ///
 /// Only when it is asked to, by the button where the lyrics would be or by the
-/// switch in Settings: here it is most of a minute of work for the processor,
-/// and there it is somebody's bill.
+/// switch in Settings: the song is sent there, and it is the listener's bill.
 @MainActor
 @Observable
 final class LyricWriting {
     static let shared = LyricWriting()
     static let automaticKey = "write_missing_lyrics"
-    nonisolated static let sizeKey = "lyric_writer_size"
-
-    enum Size: String, CaseIterable, Identifiable {
-        case small, large
-        var id: String { rawValue }
-        var title: String {
-            switch self {
-            case .small: String(localized: "Smaller")
-            case .large: String(localized: "More Accurate")
-            }
-        }
-        var models: [AutomixModelStore.ModelID] {
-            switch self {
-            case .small: [.writerEarSmall, .writerHandSmall]
-            case .large: [.writerEar, .writerHand]
-            }
-        }
-        /// The large one wants a gigabyte to work in.
-        static var usual: Size { ProcessInfo.processInfo.physicalMemory > 7_000_000_000 ? .large : .small }
-        static var chosen: Size { Size(rawValue: UserDefaults.standard.string(forKey: sizeKey) ?? "") ?? usual }
-        /// Whether its halves are on the phone. The store answers on the main actor only.
-        @MainActor var ready: Bool { models.allSatisfy { AutomixModelStore.shared.status(of: $0).isInstalled } }
-    }
-
-    /// Who listens and writes.
-    enum Author: Hashable, Sendable {
-        case device, service(AiKind)
-
-        var id: String { if case .service(let kind) = self { kind.id } else { "device" } }
-        var name: String { if case .service(let kind) = self { kind.name } else { String(localized: "This Device") } }
-        init?(id: String) {
-            if id == "device" { self = .device } else if let kind = AiKind(id: id), kind.hears { self = .service(kind) } else { return nil }
-        }
-    }
-
-    static let authorKey = "lyric_writer_by"
+    static let writerKey = "lyric_writer_by"
     static let readerKey = "lyric_writer_checked_by"
 
-    /// Those that can be chosen: a service needs its key.
-    static var authors: [Author] { AiKind.everyone.filter { $0.hears && AiKeys.shared.has($0) }.map(Author.service) + [.device] }
-    /// The one that was chosen, or else the first that can be.
-    static var author: Author {
-        let all = authors
-        return Author(id: UserDefaults.standard.string(forKey: authorKey) ?? "").flatMap { all.contains($0) ? $0 : nil } ?? all[0]
+    /// Those that listen, and have a key.
+    static var writers: [AiKind] { AiKind.everyone.filter { $0.hears && AiKeys.shared.has($0) } }
+    /// The one that was chosen, or else the first there is.
+    static var writer: AiKind? {
+        let all = writers
+        return AiKind(id: UserDefaults.standard.string(forKey: writerKey) ?? "").flatMap { all.contains($0) ? $0 : nil } ?? all.first
     }
 
     static var readers: [AiKind] { [.gemini, .claude, .openAi, .groq].filter { AiKeys.shared.has($0) } }
@@ -148,7 +111,7 @@ final class LyricWriting {
     }
 
     /// Whether there is anything to write with.
-    static var ready: Bool { author == .device ? Size.chosen.ready : true }
+    static var ready: Bool { writer != nil }
 
     enum State: Equatable { case idle, writing(Double), nothingSung, failed(String) }
 
@@ -167,25 +130,26 @@ final class LyricWriting {
 
     /// The search for `entry`'s lyric came back with none.
     func nothingFound(for entry: QueueEntry, controller: PlaybackController) {
-        guard UserDefaults.standard.bool(forKey: Self.automaticKey), Self.ready, state(for: entry.id) == .idle, !halted,
-              Self.author != .device || !ThermalRelief.shared.hot else { return }
+        guard UserDefaults.standard.bool(forKey: Self.automaticKey), Self.ready, state(for: entry.id) == .idle, !halted
+        else { return }
         write(entry, controller: controller, unasked: true)
     }
 
     func write(_ entry: QueueEntry, controller: PlaybackController, unasked: Bool = false) {
-        guard let source = controller.loadedSourcePath, !source.isEmpty, let write = work(for: entry) else { return }
+        guard let source = controller.loadedSourcePath, !source.isEmpty, let kind = Self.writer,
+              let hears = AiKeys.shared.service(kind) else { return }
+        let reads = Self.reader.flatMap { AiKeys.shared.service($0) }
         stop()
         let seconds = controller.duration > 0 ? controller.duration : entry.durationSeconds
         guard seconds > 5 else { return }
         let headers = controller.loadedSourceHeaders
-        let from = controller.position
         let writer = SongWriter()
         self.writer = writer
         self.unasked = unasked
         songID = entry.id
         state = .writing(0)
         reading = false
-        PlaybackDebugLog.shared.record("lyrics: writing them down, \(Self.author == .device ? Size.chosen.rawValue : Self.author.id)", about: entry.id)
+        PlaybackDebugLog.shared.record("lyrics: writing them down, \(kind.id)", about: entry.id)
         task = Task { [weak self, weak controller] in
             // All of the song first, where it still arrives.
             for _ in 0..<120 where !PlaybackController.fileSettled(source) {
@@ -206,7 +170,14 @@ final class LyricWriting {
                     controller.showWriting(WrittenLyrics.lyric(lines.map(Self.line)))
                 }
             }
-            let result = await write(writer, source, headers, seconds, from)
+            let title = entry.title, artist = entry.artist
+            let result = await AiKeys.offTheMainThread {
+                Result {
+                    try writer.write(
+                        hears: hears, reads: reads, title: title, artist: artist, source: source, headers: headers, seconds: seconds
+                    )
+                }
+            }
             watch.cancel()
             MemoryRelief.soon()
             guard let self, self.writer === writer, !Task.isCancelled else { return }
@@ -221,55 +192,10 @@ final class LyricWriting {
                 ))
                 controller?.writtenLyricsChanged(for: entry)
             case .failure(let error):
-                self.state = .failed(error.said)
+                let error = error as? AiError ?? .Failed(why: error.localizedDescription)
+                self.state = .failed(error.said(by: kind))
                 if unasked, error.lasts { self.halted = true }
-                PlaybackDebugLog.shared.record("lyrics: not written, \(error.said)", about: entry.id)
-            }
-        }
-    }
-
-    private typealias Work = @Sendable (_ writer: SongWriter, _ source: String, _ headers: [String: String], _ seconds: Double, _ from: Double) async
-        -> Result<[WrittenLineRec], Failure>
-
-    struct Failure: Error, Sendable {
-        let said: String
-        /// It would be the same for the next song.
-        var lasts = false
-    }
-
-    /// The writing itself, by who is to do it, or nothing if they can't.
-    private func work(for entry: QueueEntry) -> Work? {
-        switch Self.author {
-        case .device:
-            let size = Size.chosen
-            guard size.ready, let ear = AutomixModelStore.shared.installedPath(size.models[0]),
-                  let hand = AutomixModelStore.shared.installedPath(size.models[1]) else { return nil }
-            let languages = MusicLanguages.chosen + ["en"]
-            return { writer, source, headers, seconds, from in
-                await Task.detached(priority: .utility) {
-                    do {
-                        return .success(try writer.write(
-                            encoder: ear, decoder: hand, source: source, headers: headers, seconds: seconds, from: from,
-                            languages: languages
-                        ))
-                    } catch { return .failure(Failure(said: error.localizedDescription)) }
-                }.value
-            }
-        case .service(let kind):
-            guard let hears = AiKeys.shared.service(kind) else { return nil }
-            let reads = Self.reader.flatMap { AiKeys.shared.service($0) }
-            let title = entry.title, artist = entry.artist
-            return { writer, source, headers, seconds, _ in
-                await AiKeys.offTheMainThread {
-                    do {
-                        return .success(try writer.writeWith(
-                            hears: hears, reads: reads, title: title, artist: artist, source: source, headers: headers, seconds: seconds
-                        ))
-                    } catch let error as AiError {
-                        let lasts = switch error { case .Key, .Limit: true; default: false }
-                        return .failure(Failure(said: error.said(by: kind), lasts: lasts))
-                    } catch { return .failure(Failure(said: error.localizedDescription)) }
-                }
+                PlaybackDebugLog.shared.record("lyrics: not written, \(error.said(by: kind))", about: entry.id)
             }
         }
     }

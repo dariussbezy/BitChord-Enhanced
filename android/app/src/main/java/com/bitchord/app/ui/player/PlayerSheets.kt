@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,6 +66,7 @@ import com.bitchord.app.App
 import com.bitchord.app.data.Haptic
 import com.bitchord.app.data.Haptics
 import com.bitchord.app.data.Prefs
+import com.bitchord.app.player.AiKeys
 import com.bitchord.app.player.Cast
 import com.bitchord.app.player.LyricWriting
 import com.bitchord.app.player.Lyrics
@@ -76,6 +78,9 @@ import com.bitchord.app.player.QueueEntry
 import com.bitchord.app.player.Route
 import com.bitchord.app.player.Translator
 import com.bitchord.app.player.WrittenLyrics
+import com.bitchord.app.player.about
+import com.bitchord.app.player.keyPage
+import com.bitchord.app.player.title
 import com.bitchord.app.ui.kit.CapsuleButton
 import com.bitchord.app.ui.kit.CapsuleShape
 import com.bitchord.app.ui.kit.Cover
@@ -103,7 +108,9 @@ import com.bitchord.app.ui.kit.semibold
 import com.bitchord.app.ui.kit.tap
 import com.bitchord.app.ui.kit.tr
 import com.bitchord.app.ui.pages.SearchBox
+import com.bitchord.app.ui.root.Actions
 import com.bitchord.app.ui.settings.ButtonRow
+import com.bitchord.app.ui.settings.FieldRow
 import com.bitchord.app.ui.settings.FormSheet
 import com.bitchord.app.ui.settings.LinkRow
 import com.bitchord.app.ui.settings.ModelRow
@@ -113,6 +120,7 @@ import com.bitchord.app.ui.settings.Section
 import com.bitchord.app.ui.settings.SliderRow
 import com.bitchord.app.ui.settings.ToggleRow
 import com.bitchord.app.ui.settings.sizeOf
+import com.bitchord.nativecore.AiKind
 import com.bitchord.nativecore.KaraokeStatus
 import com.bitchord.nativecore.NerdStatsRec
 import com.music.bitchord.data.lyrics.LyricsBridge.LyricsProviderState
@@ -166,33 +174,64 @@ private fun SourceSheet() {
         }
         if (song != null) {
             val written = WrittenLyrics.song(song.id); val state = LyricWriting.state(song.id)
-            Section(footer = tr("Written on this device, with a mistake here and there.")) {
+            val by = LyricWriting.writer
+            Section(footer = if (by != null) tr("Written by %@, with a mistake here and there. The song is sent to it.", by.title) else tr("Gemini, Groq or ChatGPT can write them, with a key of your own.")) {
                 if (written != null && Lyrics.source != WrittenLyrics.LABEL) ButtonRow(tr("Use the One Written Here")) { Lyrics.choose(WrittenLyrics.LABEL); close() }
                 if (written != null) ButtonRow(tr("Correct the Words…")) { Sheets.show(Detent.Large) { Corrections(written) } }
-                if (state is LyricWriting.State.Writing) { RowBase(tr("Listening to the song…")) { Text("${(state.progress * 100).toInt()}%", Type.body.digits, colors.secondary) }; ButtonRow(tr("Stop"), colors.red) { LyricWriting.stop() } }
-                else if (LyricWriting.size.ready) ButtonRow(tr(if (written == null) "Write Lyrics from the Song" else "Write Them Again")) { WrittenLyrics.remove(song.id); LyricWriting.write(song) }
-                else LinkRow(tr("Write Lyrics from the Song")) { PlayerSheets.lyricWriting() }
+                if (state is LyricWriting.State.Failed) RowBase(state.reason, symbol = "exclamationmark.triangle", tint = colors.orange)
+                if (state is LyricWriting.State.Writing) { RowBase(tr(if (state.reading) "Checking the words…" else "Listening to the song…")) { Text("${(state.progress * 100).toInt()}%", Type.body.digits, colors.secondary) }; ButtonRow(tr("Stop"), colors.red) { LyricWriting.stop() } }
+                else if (by != null) ButtonRow(tr(if (written == null) "Write Lyrics from the Song" else "Write Them Again")) { WrittenLyrics.remove(song.id); LyricWriting.write(song) }
+                if (by == null || state is LyricWriting.State.Failed) LinkRow(tr("Write Missing Lyrics")) { PlayerSheets.lyricWriting() }
             }
         }
     }
 }
 
-/** Which files the writer uses, whether it asks, and what it has written. */
+/** Who writes, whether they are asked every time, and what they have written. */
 @Composable
 fun WritingRows() {
-    Prefs.epoch
-    val size = LyricWriting.size
-    Section(footer = tr("Listens to a song nobody has the lyrics of, and writes down what is sung, a second voice under the line it answers. The larger one gets about one word in six wrong, the smaller about one in four, more in a dense mix or a rarer language. You can put them right afterwards, under Lyrics Source.")) {
-        for (one in LyricWriting.Size.entries) PickRow("${one.title} · ${sizeOf(one.bytes)}", one == size) { LyricWriting.size = one }
-        ModelRow(tr("Lyrics Writer"), null, size.models)
+    val writer = LyricWriting.writer; val reader = LyricWriting.reader
+    Section(tr("AI Services"), tr("Songs nobody has the lyrics of can have them written by an AI, a second voice under the line it answers. It takes a key of your own from one of these; Gemini and Groq have a free tier. The song is sent to the service you choose, and what it costs is between you and them. Keys stay on this phone, encrypted.")) {
+        for (kind in AiKeys.everyone) LinkRow(kind.title, tr(if (AiKeys.has(kind)) "Key Added" else "Add Key")) { Sheets.show(Detent.Large) { FormSheet(kind.title) { KeyRows(kind) } } }
     }
-    Section(footer = tr("Off, there is a button where the lyrics would be. A song takes a minute or so of work for the processor, once.")) { ToggleRow(tr("Write Them without Asking"), LyricWriting.automatic, enabled = size.ready) { LyricWriting.automatic = it } }
+    if (writer != null) {
+        Section(tr("Written By")) { for (kind in LyricWriting.writers) PickRow(kind.title, kind == writer) { LyricWriting.writer = kind } }
+        Section(tr("Words Checked By"), tr("A second look puts misheard words right. Gemini listens to the song again for it, the others go by the text alone. What is still wrong you can correct under Lyrics Source.")) {
+            for (kind in LyricWriting.readers) PickRow(kind.title, kind == reader) { LyricWriting.reader = kind }
+            PickRow(tr("Nobody"), reader == null) { LyricWriting.reader = null }
+        }
+        Section(footer = tr("Off, there is a button where the lyrics would be. On, every song you play that nobody has lyrics for is sent, once.")) { ToggleRow(tr("Write Them without Asking"), LyricWriting.automatic) { LyricWriting.automatic = it } }
+    }
     val songs = WrittenLyrics.all()
     if (songs.isNotEmpty()) Section(tr("Written Here")) { for (song in songs) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Cover(song.art, 40.dp, radius = 6.dp)
         Column(Modifier.weight(1f)) { Text(song.title, Type.body, lines = 1); Text(song.artist, Type.caption, colors.secondary, lines = 1) }
         Pressable({ WrittenLyrics.remove(song.id) }, Modifier.size(36.dp), label = tr("Delete")) { SymbolIcon("trash", 17.dp, tint = colors.red) }
     } }
+}
+
+/** The key for one service. */
+@Composable
+private fun KeyRows(kind: AiKind) {
+    val scope = rememberCoroutineScope(); val focus = LocalFocusManager.current
+    var key by remember { mutableStateOf(AiKeys.key(kind)) }
+    var checking by remember { mutableStateOf(false) }
+    // What the service said of the key: whether it is fine, and what is wrong with it.
+    var answer by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Section {
+            FieldRow(tr("API Key"), key, tr("Required"), true) { key = it; AiKeys.set(kind, it); answer = null }
+            RowBase(tr("Check Key"), tint = colors.accent, enabled = AiKeys.has(kind) && !checking, onTap = {
+                focus.clearFocus()
+                val service = AiKeys.service(kind)
+                if (service != null) { checking = true; scope.launch { val wrong = AiKeys.check(service); checking = false; if (AiKeys.key(kind) == service.key) answer = (wrong == null) to (wrong ?: tr("The key works.")) } }
+            }) { if (checking) Spinner(18.dp) }
+            ButtonRow(tr("Get a Key")) { Actions.open(kind.keyPage) }
+        }
+        answer?.let { (fine, text) -> Text(text, Type.footnote, if (fine) colors.green else colors.red, Modifier.padding(horizontal = 16.dp)) }
+        Text(kind.about, Type.footnote, colors.secondary, Modifier.padding(horizontal = 16.dp))
+    }
+    if (AiKeys.has(kind)) Section { ButtonRow(tr("Remove Key"), colors.red) { key = ""; AiKeys.set(kind, ""); answer = null } }
 }
 
 @Composable

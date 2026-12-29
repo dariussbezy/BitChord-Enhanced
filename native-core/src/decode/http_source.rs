@@ -15,6 +15,11 @@ const TLS: ureq::tls::TlsProvider = ureq::tls::TlsProvider::NativeTls;
 #[cfg(target_os = "android")]
 const TLS: ureq::tls::TlsProvider = ureq::tls::TlsProvider::Rustls;
 
+/// Whom to trust: the system says, where native code can ask it.
+fn roots() -> ureq::tls::RootCerts {
+    if cfg!(target_os = "android") { ureq::tls::RootCerts::WebPki } else { ureq::tls::RootCerts::PlatformVerifier }
+}
+
 /// The app-wide HTTP proxy, set from the Swift/Kotlin layer via
 /// [`set_http_proxy`]. `None` means direct connections.
 ///
@@ -60,7 +65,7 @@ fn current_proxy() -> Option<String> {
 /// included, with every answer read, also the ones that say no.
 pub(crate) fn agent(timeout: std::time::Duration) -> Result<ureq::Agent, String> {
     let mut config = ureq::Agent::config_builder()
-        .tls_config(ureq::tls::TlsConfig::builder().provider(TLS).root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+        .tls_config(ureq::tls::TlsConfig::builder().provider(TLS).root_certs(roots()).build())
         .http_status_as_error(false)
         // A key goes nowhere but where it was meant to.
         .max_redirects(0)
@@ -209,7 +214,7 @@ pub(super) fn fetch_loop(
         let mut config_builder = ureq::Agent::config_builder()
             .tls_config(ureq::tls::TlsConfig::builder()
                 .provider(TLS)
-                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+                .root_certs(roots())
                 .build())
             .timeout_global(Some(std::time::Duration::from_secs(20)));
         // Honour the app-wide proxy setting: a configured proxy is routed

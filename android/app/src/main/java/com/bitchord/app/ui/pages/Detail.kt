@@ -47,6 +47,7 @@ import com.bitchord.app.data.Prefs
 import com.bitchord.app.player.MovingCovers
 import com.bitchord.app.player.NetworkState
 import com.bitchord.app.ui.kit.MovingPicture
+import com.bitchord.app.ui.kit.keyed
 import com.bitchord.app.ui.root.Navigation
 import com.bitchord.app.ui.root.said
 import com.bitchord.app.data.ArtistArt
@@ -265,7 +266,7 @@ fun DetailView(id: String, title: String, params: String? = null) {
             val more = model.suggested.filter { new -> page.songs.none { it.videoId == new.videoId } && (filter.isEmpty() || new.title.contains(filter, true)) }
             if (more.isNotEmpty()) {
                 item("suggested") { Text(tr("Suggested"), Type.headline, modifier = Modifier.padding(start = 28.dp, top = 20.dp, bottom = 6.dp)) }
-                items(more, key = { "g:${it.videoId}" }) { song ->
+                items(more.keyed { "g:${it.videoId}" }, key = { it.first }) { (_, song) ->
                     val entry = model.entry(song, page)
                     Row(Modifier.padding(horizontal = 16.dp).animateItem(), verticalAlignment = Alignment.CenterVertically) {
                         SongRow(entry, Modifier.weight(1f)) { Player.playRadio(entry) }
@@ -274,7 +275,7 @@ fun DetailView(id: String, title: String, params: String? = null) {
                 }
             }
             if (!artist) item("about") { About(page, false, accent) }
-            items(page.sections, key = { "x:${it.title}:${it.items.firstOrNull()?.browseId}" }) { shelf ->
+            items(page.sections.keyed { "x:${it.title}:${it.items.firstOrNull()?.browseId}" }, key = { it.first }) { (_, shelf) ->
                 val cards = if (latest?.second === shelf) shelf.items.drop(1) else shelf.items
                 if (cards.isNotEmpty()) Shelf(shelf.copy(items = if (artist) cards.take(5) else cards), Modifier.padding(top = 28.dp), 28.dp, onAll = if (artist && cards.size > 5) ({ stack?.push { GridPage(tr(shelf.title), cards) } }) else null)
             }

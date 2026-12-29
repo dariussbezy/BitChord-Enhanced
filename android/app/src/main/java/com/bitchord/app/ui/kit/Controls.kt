@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -184,7 +185,9 @@ fun Field(
     options: KeyboardOptions = KeyboardOptions.Default, onDone: (() -> Unit)? = null, align: TextAlign = TextAlign.Unspecified,
 ) = BasicTextField(
     value, onChange, modifier, textStyle = style.merge(color = colors.label, textAlign = align), singleLine = lines == 1, maxLines = lines, cursorBrush = SolidColor(colors.accent),
-    keyboardOptions = if (onDone != null && options.imeAction == ImeAction.Unspecified) options.copy(imeAction = ImeAction.Done) else options,
+    // What is secret is not for the keyboard to learn and suggest.
+    keyboardOptions = (if (secret) options.copy(keyboardType = KeyboardType.Password, autoCorrectEnabled = false) else options)
+        .let { if (onDone != null && it.imeAction == ImeAction.Unspecified) it.copy(imeAction = ImeAction.Done) else it },
     keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }, onSearch = { onDone?.invoke() }, onGo = { onDone?.invoke() }),
     visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
     decorationBox = { field -> Box(contentAlignment = if (align == TextAlign.End) Alignment.CenterEnd else Alignment.CenterStart) { if (value.isEmpty()) Text(hint, style, colors.tertiary, lines = 1); field() } },
