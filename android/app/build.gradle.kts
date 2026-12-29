@@ -71,8 +71,8 @@ android {
                 it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
                 it.systemProperty("screens", System.getProperty("screens") ?: "")
                 it.systemProperty("covers", System.getProperty("covers") ?: "")
-                for (name in listOf("smb", "cast", "dav")) it.systemProperty(name, System.getProperty(name) ?: "")
-                it.jvmArgs("--add-opens=java.base/jdk.internal.access=ALL-UNNAMED", "--add-opens=java.base/java.io=ALL-UNNAMED", "--add-opens=java.base/java.lang=ALL-UNNAMED")
+                for (name in listOf("smb", "cast", "dav", "ear", "uniffi.component.native_core.libraryOverride")) it.systemProperty(name, System.getProperty(name) ?: "")
+                it.jvmArgs("--add-opens=java.base/jdk.internal.access=ALL-UNNAMED", "--add-opens=java.base/jdk.internal.ref=ALL-UNNAMED", "--add-opens=java.base/java.io=ALL-UNNAMED", "--add-opens=java.base/java.lang=ALL-UNNAMED")
                 it.maxHeapSize = "3g"
             }
         }
@@ -117,6 +117,8 @@ dependencies {
     implementation("com.rapid7.client:dcerpc:0.12.13")
 
     testImplementation("junit:junit:4.13.2")
+    // The engine itself, where a test is given one built for this computer.
+    testImplementation("net.java.dev.jna:jna:5.19.1@jar")
     // Screens drawn on the machine that builds: see src/test/…/Screens.kt.
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("androidx.compose.ui:ui-test-junit4")
