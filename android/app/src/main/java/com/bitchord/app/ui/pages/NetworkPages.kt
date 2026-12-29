@@ -26,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.bitchord.app.App
@@ -115,7 +116,7 @@ private val link = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectE
 /** A server, a share on it, a folder in that: each a step of the same sheet. */
 @Composable
 private fun SignIn() {
-    val close = LocalCloseSheet.current; val scope = rememberCoroutineScope()
+    val close = LocalCloseSheet.current; val scope = rememberCoroutineScope(); val focus = LocalFocusManager.current
     var servers by remember { mutableStateOf<List<Shares.Server>>(emptyList()) }
     DisposableEffect(Unit) { val looking = Shares.servers(App.instance) { servers = it }.also { it.start() }; onDispose { looking.stop() } }
     var address by remember { mutableStateOf("") }; var user by remember { mutableStateOf("") }; var password by remember { mutableStateOf("") }; var domain by remember { mutableStateOf("") }
@@ -129,6 +130,8 @@ private fun SignIn() {
     fun enter(path: String) = go { val one = client ?: return@go; if (path !in folders) { val found = withContext(Dispatchers.IO) { one.list(path) }; folders = folders + (path to found.filter { it.folder }.map { it.path }.sortedWith(com.bitchord.app.data.Natural)) }; steps = steps + Step.Folder(path) }
     fun use(to: ShareAddress) { client?.close(); client = login(to); folders = emptyMap() }
     fun connect() {
+        // The answer stands under the button, where the keyboard is.
+        focus.clearFocus()
         val to = ShareAddress.parse(address) ?: run { problem = tr("Enter a server address."); return }
         use(to)
         if (to.share.isNotEmpty()) return enter(to.folder)
@@ -220,7 +223,7 @@ private fun TwiceSheet(all: List<WebDav.Twice>) {
 
 @Composable
 fun WebDavSheet() {
-    val close = LocalCloseSheet.current; val scope = rememberCoroutineScope()
+    val close = LocalCloseSheet.current; val scope = rememberCoroutineScope(); val focus = LocalFocusManager.current
     var url by remember { mutableStateOf(WebDavBridge.url()) }; var user by remember { mutableStateOf(WebDavBridge.username()) }; var password by remember { mutableStateOf("") }
     var testing by remember { mutableStateOf(false) }; var said by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     FormSheet("WebDAV", leading = { RoundButton("xmark", tr("Close"), close) }, trailing = { RoundButton("checkmark", tr("Save"), { WebDav.save(url.trim(), user.trim(), password.ifEmpty { null }); Toast.show(tr("WebDAV is now in your library")); close() }, enabled = url.isNotBlank()) }) {
@@ -230,7 +233,7 @@ fun WebDavSheet() {
             FieldRow(tr("Password"), password, tr(if (WebDavBridge.hasPassword()) "Saved" else "Optional"), true) { password = it; said = null }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Section { RowBase(tr("Test Connection"), tint = colors.accent, enabled = !testing && url.isNotBlank(), onTap = { testing = true; said = null; scope.launch { val wrong = WebDav.test(url.trim(), user.trim(), password.ifEmpty { null }); testing = false; said = (wrong == null) to (wrong ?: tr("Connected")) } }) { if (testing) Spinner(18.dp) } }
+            Section { RowBase(tr("Test Connection"), tint = colors.accent, enabled = !testing && url.isNotBlank(), onTap = { focus.clearFocus(); testing = true; said = null; scope.launch { val wrong = WebDav.test(url.trim(), user.trim(), password.ifEmpty { null }); testing = false; said = (wrong == null) to (wrong ?: tr("Connected")) } }) { if (testing) Spinner(18.dp) } }
             said?.let { (fine, text) -> Text(text, Type.footnote, if (fine) colors.green else colors.red, Modifier.padding(horizontal = 16.dp)) }
         }
         if (WebDav.configured) Section { ButtonRow(tr("Disconnect"), colors.red) { WebDav.forget(); close() } }

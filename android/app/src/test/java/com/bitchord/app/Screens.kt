@@ -44,6 +44,7 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -124,6 +125,10 @@ class Screens {
         Navigation.pane = null
         rule.onNodeWithContentDescription("Lyrics").performClick(); after(1800); Thread.sleep(300); after(400); shoot("player2")
         rule.onNodeWithContentDescription("Up Next").performClick(); after(1500); Thread.sleep(500); after(300); shoot("player3")
+        // The small cover beside the title goes back to the large one.
+        rule.onNodeWithContentDescription("Show Artwork").performClick(); after(1500); shoot("player5")
+        assertEquals("MAIN", Prefs.string("last_player_screen"))
+        rule.onNodeWithContentDescription("Up Next").performClick(); after(1500)
         rule.onNodeWithContentDescription("More").performClick(); after(900); shoot("player4")
     }
 

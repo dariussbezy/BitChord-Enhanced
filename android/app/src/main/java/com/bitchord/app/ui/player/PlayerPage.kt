@@ -348,7 +348,7 @@ private fun PlayerCover(song: QueueEntry?, rest: Rect, small: Rect, dock: () -> 
                     drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color.Black.copy(alpha = 0.14f * melt), 0.78f to Color.Black.copy(alpha = 0.32f * melt), 1f to Color.Black.copy(alpha = 0.5f * melt), startY = size.height * 0.62f, endY = size.height), Offset(0f, size.height * 0.62f), Size(size.width, size.height * 0.38f))
                 }
             }
-        }.tap(!clear && dock() > 0.5f) { Haptics.play(Haptic.Tap); Navigation.pane = null; PlayerPaneBack.tell() },
+        },
     ) {
         Box(Modifier.fillMaxSize().background(Color(0xFF2C2C2E)), contentAlignment = Alignment.Center) { Glyph("bch-music-note", sizeDp * 0.4f, tint = Color.White.copy(alpha = 0.4f)) }
         for (layer in layers.all) layer.item.second?.let { Image(it, null, Modifier.fillMaxSize().graphicsLayer { alpha = layer.alpha.value }, contentScale = ContentScale.Crop, filterQuality = FilterQuality.Medium) }
@@ -359,9 +359,6 @@ private fun PlayerCover(song: QueueEntry?, rest: Rect, small: Rect, dock: () -> 
     }
     if (hero) Crown(song, inset, rest.width) { (1 - smooth(0f, 0.25f, dock())) * smooth(0.9f, 1f, at.value) * (1 - up) }
 }
-
-/** The cover is in front of the page it goes back to. */
-object PlayerPaneBack { var tell: () -> Unit = {} }
 
 /** The top of the cover mirrored behind the status bar, out of focus, so that the picture has no edge. */
 @Composable
@@ -389,10 +386,10 @@ private fun Crown(song: QueueEntry?, inset: Float, width: Float, alpha: () -> Fl
 
 @Composable
 private fun PaneHeader(state: PlayerState, tools: PlayerTools) {
-    PlayerPaneBack.tell = { state.show(Pane.Main) }
     val song = Player.current
     Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 4.dp).height(56.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Spacer(Modifier.size(56.dp))
+        // The cover lies under this layer; the tap on it is taken here.
+        Box(Modifier.size(56.dp).tap(label = tr("Show Artwork")) { Haptics.play(Haptic.Tap); state.show(Pane.Main) })
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) { Text(song?.title ?: tr("Nothing playing"), Type.headline, Color.White, Modifier.weight(1f, false), lines = 1); if (song?.isExplicit == true) ExplicitMark(Color.White.copy(alpha = 0.65f), 13.dp) }
             Text(song?.artist.orEmpty(), Type.subheadline, Color.White.copy(alpha = 0.7f), Modifier.tap(song != null) { song?.let(::openArtist) }, lines = 1)
