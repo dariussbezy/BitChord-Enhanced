@@ -214,7 +214,7 @@ extension PlaybackController {
 
         lyricsAligning = true
         lyricsAlignmentState = .analyzing
-        if LyricModelFile.compiled != nil { lyrics = LyricFitter.filled(lines) }
+        if LyricModelFile.compiled != nil { lyrics = LyricFitter.filled(lines, unheard: true) }
         lyricsAlignmentTask = Task { @MainActor [weak self] in
             let coverage = await LyricsAudioAligner.align(
                 lines: lines,

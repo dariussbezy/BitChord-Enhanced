@@ -199,7 +199,7 @@ object Lyrics {
             Translator.lyricChanged()
             return
         }
-        lines = LyricFitter.filled(lyric)
+        lines = LyricFitter.filled(lyric, unheard = true)
         val path = Player.loadedPath?.takeIf { Player.loadedId == entry.id && it.isNotEmpty() } ?: return
         aligning?.cancel()
         timing = Timing.Analyzing

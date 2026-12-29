@@ -23,5 +23,9 @@ class PaceTest {
             .map { (at, text) -> LyricLineDto(timeMs = at, text = text) })
         assertTrue(lines.take(4).all { it.words.isNotEmpty() && it.words.first().startMs == it.timeMs })
         assertTrue(lines.take(3).zip(lines.drop(1)).all { (a, b) -> a.words.last().endMs <= b.timeMs })
+        // Not heard yet: a little later than it says, and still over before the next line.
+        val came = LyricFitter.filled(lines.map { it.copy(words = emptyList(), sungUntilMs = null) }, unheard = true)
+        assertTrue(came.take(4).all { it.words.first().startMs == it.timeMs + 180 })
+        assertTrue(came.take(3).zip(came.drop(1)).all { (a, b) -> a.words.last().endMs <= b.timeMs })
     }
 }

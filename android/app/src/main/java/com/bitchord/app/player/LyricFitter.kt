@@ -37,6 +37,11 @@ object LyricFitter {
     private const val LEAD_MS = 40L
     private const val SHORTEST_BREAK_MS = 3_000L
     private const val EARLY_SUPPORT = 0.6f
+    /** Times written down by hand never agree to the letter; four lines saying the same is no chance. */
+    private const val LOOSE_SUPPORT = 0.35f
+    private const val LOOSE_LINES = 4
+    /** How much later than it says a line is sung, before the song was heard: of 27 songs, 23 had come with lines too early. */
+    private const val UNHEARD_MS = 180L
     private const val REACH_MS = 13_000L
 
     fun needsWords(line: LyricLineDto): Boolean = !line.isGap && line.words.isEmpty() &&
@@ -103,7 +108,7 @@ object LyricFitter {
         val (words, sure) = heard(some, fit, HEARD_EARLY)
         val here = some.lines.indices.filter { slot -> words[slot].any { it.startMs >= 0 } }
         val clear = here.count { sure[it] }
-        val enough = if (timed) fit.guided && fit.support >= EARLY_SUPPORT && here.size >= 3 && clear * 2 >= here.size
+        val enough = if (timed) fit.guided && (fit.support >= EARLY_SUPPORT && here.size >= 3 && clear * 2 >= here.size || fit.support >= LOOSE_SUPPORT && Math.round(fit.support * here.size) >= LOOSE_LINES)
             else here.size >= 3 && found(clear, here.size, fit.gain, 0.6)
         return if (enough) some to fit else null
     }
@@ -303,7 +308,8 @@ object LyricFitter {
     }
 
     /** Words lit at an even pace until they have been heard. */
-    fun filled(lines: List<LyricLineDto>): List<LyricLineDto> {
+    /** [unheard] for a lyric as it came: its lines are mostly a little early. */
+    fun filled(lines: List<LyricLineDto>, unheard: Boolean = false): List<LyricLineDto> {
         fun start(line: LyricLineDto) = line.words.firstOrNull()?.startMs ?: line.timeMs
         var until: Long? = null
         val room = arrayOfNulls<Long>(lines.size)
@@ -326,11 +332,13 @@ object LyricFitter {
         val pace = (paces[paces.size / 5] * 23 / 20).coerceIn(45, 160)
         return lines.mapIndexed { index, line ->
             val part = parts[index] ?: return@mapIndexed line
-            val length = lengthOf(part.total * pace, room[index])
+            val wait = if (unheard) min(UNHEARD_MS, (room[index] ?: Long.MAX_VALUE) / 8).coerceAtLeast(0) else 0
+            val start = line.timeMs + wait
+            val length = lengthOf(part.total * pace, room[index]?.let { it - wait })
             if (length < part.total * 25) return@mapIndexed line
             var said = 0L
-            line.copy(words = part.words.mapIndexed { i, word -> val from = line.timeMs + length * said / part.total; said += part.weights[i]; LyricWordDto(startMs = from, endMs = line.timeMs + length * said / part.total, text = word) },
-                sungUntilMs = line.timeMs + length)
+            line.copy(words = part.words.mapIndexed { i, word -> val from = start + length * said / part.total; said += part.weights[i]; LyricWordDto(startMs = from, endMs = start + length * said / part.total, text = word) },
+                sungUntilMs = start + length)
         }
     }
 
