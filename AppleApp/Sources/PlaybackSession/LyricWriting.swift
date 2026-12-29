@@ -90,7 +90,7 @@ final class WrittenLyrics {
 final class LyricWriting {
     static let shared = LyricWriting()
     static let automaticKey = "write_missing_lyrics"
-    static let sizeKey = "lyric_writer_size"
+    nonisolated static let sizeKey = "lyric_writer_size"
 
     enum Size: String, CaseIterable, Identifiable {
         case small, large
@@ -110,7 +110,8 @@ final class LyricWriting {
         /// The large one wants a gigabyte to work in.
         static var usual: Size { ProcessInfo.processInfo.physicalMemory > 7_000_000_000 ? .large : .small }
         static var chosen: Size { Size(rawValue: UserDefaults.standard.string(forKey: sizeKey) ?? "") ?? usual }
-        var ready: Bool { models.allSatisfy { AutomixModelStore.shared.status(of: $0).isInstalled } }
+        /// Whether its halves are on the phone. The store answers on the main actor only.
+        @MainActor var ready: Bool { models.allSatisfy { AutomixModelStore.shared.status(of: $0).isInstalled } }
     }
 
     enum State: Equatable { case idle, writing(Double), nothingSung, failed(String) }
