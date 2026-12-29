@@ -292,6 +292,16 @@ object StreamResolver {
         rebuild(videoId)
         DebugLog.w("$videoId: every client refused; rebuilt the extraction session")
     }
+    /**
+     * The listener asks for [videoId] again by hand. What everything else gets
+     * from memory for a while is asked anew, on a rebuilt session if need be:
+     * Retry used to repeat the answer already given without asking anybody.
+     */
+    fun askAnew(videoId: String) {
+        failed.update { it.remove(videoId) }
+        rebuiltAt.store(null)
+        UpstreamPlaybackExtractor.forgiveClean(videoId)
+    }
     fun onFirstRangeRejected(url: String, responseCode: Int, excludeClient: Boolean) {
         forgetUrl(url)
         forgetSustainedTrust(url)

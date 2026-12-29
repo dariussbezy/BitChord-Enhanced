@@ -118,6 +118,9 @@ object PlayerBridge {
      */
     fun forgetPlaybackUrl(videoId: String) { StreamResolver.forgetPlaybackUrl(videoId) }
 
+    /** See [StreamResolver.askAnew]: for a tap on Retry or Play after a failure. */
+    fun askAnew(videoId: String) { StreamResolver.askAnew(videoId) }
+
     fun onPlaybackRefused(url: String, responseCode: Int) {
         StreamResolver.onPlaybackRefused(url, responseCode)
     }

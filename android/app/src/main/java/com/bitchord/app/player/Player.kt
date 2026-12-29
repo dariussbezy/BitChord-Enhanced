@@ -583,6 +583,8 @@ object Player {
         }
         if (song == null) { if (queue.isNotEmpty()) load(playingIndex.coerceIn(queue.indices), fill = false); return }
         if (loadedId != song.id) {
+            // It did not play and is asked for by hand: not from memory then.
+            if (!lastError.isNullOrEmpty()) song.videoId?.let(PlayerBridge::askAnew)
             val at = restored?.takeIf { it.first == song.id }?.second ?: position
             restored = null
             return load(playingIndex, at, fill = false, fresh = needsFresh)

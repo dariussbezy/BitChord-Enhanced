@@ -111,15 +111,26 @@ internal object UpstreamPlaybackExtractor {
     fun onRefused(url: String, excludeClient: Boolean = true, responseCode: Int? = null) {
         val origin = issued.load()[url] ?: return
         if (origin.generation != Innertube.sessionGeneration) return
-        // The URL was minted for a visitor googlevideo has now refused.
-        if (origin.profile == CleanVisionClient.PROFILE) CleanVisionClient.forgetVisitor()
+        // The URL was minted for a visitor googlevideo has now refused, which
+        // says little about the client: the next one is asked as somebody else.
+        val clean = origin.profile == CleanVisionClient.PROFILE
+        if (clean) {
+            CleanVisionClient.forgetVisitor()
+            CleanVisionClient.noteRefused(origin.id, "media:HTTP ${responseCode ?: "refused"}")
+        }
+        if (clean && excludeClient && !cleanSpent(origin)) {
+            DebugLog.w("media refused for ${origin.id} via the anonymous client${responseCode?.let { " (HTTP $it)" } ?: ""}; asking as a new visitor")
+            return
+        }
         if (excludeClient) while (true) {
             val old = excluded.load()
             val next = (if (old.size >= 64) emptyMap() else old) +
                 ("${origin.generation}:${origin.id}:${origin.profile}" to TimeSource.Monotonic.markNow())
             if (excluded.compareAndSet(old, next)) break
         }
-        if (excludeClient) noteCrossTrackRefusal(origin.generation, origin.profile, origin.id)
+        // Signed out it is the only client that plays most songs. Stood down for
+        // all of them, nothing played any more until the app was restarted.
+        if (excludeClient && !clean) noteCrossTrackRefusal(origin.generation, origin.profile, origin.id)
         DebugLog.w("media refused for ${origin.id} via profile ${origin.profile}" +
             "${responseCode?.let { " (HTTP $it)" } ?: ""}; profile set aside")
         refreshScope.launch {
@@ -128,12 +139,36 @@ internal object UpstreamPlaybackExtractor {
         }
     }
 
+    /** How often the anonymous client's links were refused for a track, a new visitor each time. */
+    private val cleanRefusals = AtomicReference<Map<String, Int>>(emptyMap())
+
+    /** Whether as many visitors as are worth asking for this track have been refused. */
+    private fun cleanSpent(origin: Issued): Boolean {
+        val key = "${origin.generation}:${origin.id}"
+        while (true) {
+            val old = cleanRefusals.load()
+            val count = (old[key] ?: 0) + 1
+            val spent = count >= CLEAN_VISITORS
+            val next = if (spent) old - key else (if (old.size >= 64) emptyMap() else old) + (key to count)
+            if (cleanRefusals.compareAndSet(old, next)) return spent
+        }
+    }
+
+    /** The anonymous client may be asked for this track again. */
+    internal fun forgiveClean(videoId: String) {
+        drop(cleanRefusals, "${Innertube.sessionGeneration}:$videoId")
+        drop(excluded, "${Innertube.sessionGeneration}:$videoId:${CleanVisionClient.PROFILE}")
+    }
+
     /** The upstream profile that minted [url], for diagnostics and exclusion. */
     internal fun issuedProfile(url: String): String? = issued.load()[url]?.profile
     /**
      * Starts extraction over for [videoId]: a new player config, cipher and
      * PoToken binding. Profiles that refused this track stay excluded for the
      * exclusion window, so a fresh load must choose a different one.
+     *
+     * The anonymous client is the exception: it is asked as a new visitor each
+     * time, so what the last one was refused is no verdict on the next.
      *
      * For when every client refused the same track within seconds. That is far
      * more often a session that has fallen out of favour (a stale player config,
@@ -155,6 +190,7 @@ internal object UpstreamPlaybackExtractor {
         }
         PlaybackTokenBridge.invalidate()
         CleanVisionClient.forgetVisitor()
+        forgiveClean(videoId)
     }
     private val lock = Mutex()
     private var session: Session? = null
@@ -308,7 +344,7 @@ internal object UpstreamPlaybackExtractor {
      * unless it already failed this track at the CDN. Null hands the track to the
      * extraction stack or returns its failure.
      */
-    private suspend fun cleanFirst(
+    internal suspend fun cleanFirst(
         videoId: String,
         maxKbps: Int,
         codecPreference: YtmCodecPreference,
@@ -324,7 +360,8 @@ internal object UpstreamPlaybackExtractor {
 
     private fun excludedProfiles(generation: Long, videoId: String): Set<String> {
         val perTrack = excluded.load().filter { (key, at) ->
-            key.startsWith("$generation:$videoId:") && at.elapsedNow() < EXCLUSION_WINDOW
+            key.startsWith("$generation:$videoId:") &&
+                at.elapsedNow() < if (key.endsWith(":${CleanVisionClient.PROFILE}")) CLEAN_EXCLUSION_WINDOW else EXCLUSION_WINDOW
         }.keys.map { it.substringAfterLast(":") }.toSet()
         val stoodDown = demotedUntil.load().filterValues { it.elapsedNow() < DEMOTION_WINDOW }.keys
         return perTrack + stoodDown
@@ -382,6 +419,8 @@ internal object UpstreamPlaybackExtractor {
     }
 
     private val EXCLUSION_WINDOW = 10.minutes
+    private val CLEAN_EXCLUSION_WINDOW = 1.minutes
+    private const val CLEAN_VISITORS = 3
     private val DEMOTION_WINDOW = 30.minutes
     private const val DEMOTION_THRESHOLD = 3
 
@@ -392,6 +431,7 @@ internal object UpstreamPlaybackExtractor {
 
     internal fun resetRefusalsForTest() {
         excluded.store(emptyMap())
+        cleanRefusals.store(emptyMap())
         issued.store(emptyMap())
         refusedTracks.store(emptyMap())
         demotedUntil.store(emptyMap())

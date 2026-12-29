@@ -57,7 +57,7 @@ internal object CleanVisionClient {
 
     private class Visitor(val id: String, val minted: TimeMark)
     private val visitor = AtomicReference<Visitor?>(null)
-    private val lastDeclined = AtomicReference<Pair<String, String>?>(null)
+    private val declined = AtomicReference<Map<String, String>>(emptyMap())
 
     internal var mintVisitor: suspend () -> String? = { Innertube.mintAnonymousVisitor() }
     internal var transport: suspend (body: String, visitor: String) -> String = { body, visitor ->
@@ -79,7 +79,19 @@ internal object CleanVisionClient {
     fun forgetVisitor() { visitor.store(null) }
 
     /** Why this client last declined [videoId], for the report on a track nothing would serve. */
-    fun declinedReason(videoId: String): String? = lastDeclined.load()?.takeIf { it.first == videoId }?.second
+    fun declinedReason(videoId: String): String? = declined.load()[videoId]
+
+    /** It served [videoId], and then googlevideo refused the link: for the same report. */
+    fun noteRefused(videoId: String, reason: String) = note(videoId, reason)
+
+    /** One for each track: looked up side by side, the last one's reason took the place of the one asked about. */
+    private fun note(videoId: String, reason: String?) {
+        while (true) {
+            val old = declined.load()
+            val next = if (reason == null) old - videoId else (if (old.size >= 32) emptyMap() else old) + (videoId to reason)
+            if (declined.compareAndSet(old, next)) return
+        }
+    }
 
     suspend fun resolve(
         videoId: String,
@@ -96,9 +108,9 @@ internal object CleanVisionClient {
         if (outcome is Outcome.Declined) {
             // A refusal may be a verdict on the visitor rather than the track.
             forgetVisitor()
-            lastDeclined.store(videoId to outcome.reason)
+            note(videoId, outcome.reason)
             DebugLog.d("$videoId: clean visionOS declined (${outcome.reason})")
-        }
+        } else note(videoId, null)
         return outcome
     }
 

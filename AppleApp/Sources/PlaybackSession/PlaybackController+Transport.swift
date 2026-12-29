@@ -58,6 +58,8 @@ extension PlaybackController {
             return
         }
         if engineLoadedId != current?.id {
+            // It did not play and is asked for by hand: not from memory then.
+            if lastError?.isEmpty == false, let id = current?.videoId { PlayerBridge.shared.askAnew(videoId: id) }
             // Only when it is still the track the position was saved for. Else
             // where the player shows it: a load given up half way, by a call or
             // another app, had used the saved place up and began the song anew.

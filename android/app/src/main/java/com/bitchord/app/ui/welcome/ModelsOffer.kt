@@ -93,7 +93,7 @@ private fun Offer(onDecline: () -> Unit) {
                 Card {
                     Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                         Text(tr("Missing Lyrics"), Type.headline)
-                        Text(tr("Songs nobody has the lyrics of can have them written by Gemini, Groq or ChatGPT, with a key of your own. Only those songs are sent, and only when you ask. Also in Settings, under Lyrics."), Type.subheadline, colors.secondary)
+                        Text(tr("Gemini, Groq or ChatGPT can write them, with a key of your own. Only songs you ask for are sent."), Type.subheadline, colors.secondary)
                         Text(tr(if (LyricWriting.ready) "Key Added" else "Add Key"), Type.subheadline.semibold, colors.accent, Modifier.padding(top = 4.dp))
                     }
                     SymbolIcon("chevron.forward", 13.dp, tint = colors.tertiary)

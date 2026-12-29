@@ -196,21 +196,6 @@ struct WordTimingView: View {
 }
 
 #if os(iOS)
-/// The sheet is glass from iOS 26 on, down to its foot: a bar's own background
-/// there was a grey slab across it.
-private struct SheetFoot: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) { content } else { content.background(.bar) }
-    }
-}
-
-/// What scrolls under the buttons fades instead of ending at an edge.
-private struct SoftFoot: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) { content.scrollEdgeEffectStyle(.soft, for: .bottom) } else { content }
-    }
-}
-
 struct ProminentGlassButton: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
@@ -287,17 +272,25 @@ struct AutomixModelsSheet: View {
     }
     #else
     private var content: some View {
-        ScrollView {
-            pitch
-                .frame(maxWidth: 420)
-                .padding(.horizontal, 32)
-                .padding(.top, 44)
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 14) {
+        // The buttons stand under what scrolls, not over it: the sheet is glass,
+        // and the text showed through between and behind them.
+        VStack(spacing: 0) {
+            ScrollView {
+                pitch
+                    .frame(maxWidth: 420)
+                    .padding(.horizontal, 32)
+                    .padding(.top, 40)
+                    .padding(.bottom, Self.fade)
+                    .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Self.fade)
+                }
+            }
+            VStack(spacing: 12) {
                 progress
                 primaryButton
                     .modifier(ProminentGlassButton())
@@ -308,21 +301,22 @@ struct AutomixModelsSheet: View {
             .controlSize(.large)
             .frame(maxWidth: 420)
             .padding(.horizontal, 28)
-            .padding(.top, 12)
+            .padding(.top, 8)
             .padding(.bottom, 8)
             .frame(maxWidth: .infinity)
-            .modifier(SheetFoot())
         }
-        .modifier(SoftFoot())
-        .presentationDetents([.fraction(0.85), .large])
+        .presentationDetents([.fraction(0.92), .large])
         .presentationDragIndicator(.visible)
     }
+
+    /// How far above the buttons the text fades out where there is more of it.
+    private static let fade: CGFloat = 20
     #endif
 
     // MARK: - What it is
 
     private var pitch: some View {
-        VStack(spacing: 28) {
+        VStack(spacing: 24) {
             VStack(spacing: 10) {
                 Group {
                     if stage == .ready {
@@ -380,7 +374,7 @@ struct AutomixModelsSheet: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Missing Lyrics").font(.headline)
-                    Text("Songs nobody has the lyrics of can have them written by Gemini, Groq or ChatGPT, with a key of your own. Only those songs are sent, and only when you ask. Also in Settings, under Lyrics.")
+                    Text("Gemini, Groq or ChatGPT can write them, with a key of your own. Only songs you ask for are sent.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.leading)
