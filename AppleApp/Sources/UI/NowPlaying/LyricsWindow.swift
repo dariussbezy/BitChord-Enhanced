@@ -14,7 +14,8 @@ import UIKit
 /// It is there while other apps are used, and not over BitChord, which has the
 /// lyrics itself.
 ///
-/// Frames are drawn while one line gives way to the next, and none in between.
+/// Frames are drawn while one line gives way to the next, and none in between,
+/// unless the words are asked for one by one: see ``FloatingWords``.
 /// All of it on the processor: iOS allows no work on the GPU in the background,
 /// which is where this runs.
 @MainActor
@@ -81,6 +82,9 @@ private final class LyricsWindowStage: NSObject {
         var song = ""
         var line = ""
         var next = ""
+        /// Which line of the lyric it is, where its words are lit one by one: the
+        /// same words twice in a row are sung twice. -1 where they are not.
+        var row = -1
     }
 
     /// The two lines of a face, drawn apart, and where each belongs. Heights
@@ -93,6 +97,8 @@ private final class LyricsWindowStage: NSObject {
         /// How large the coming line is beside the sung one.
         var small: CGFloat = 1
         var rightToLeft = false
+        /// The words of the line, from the top left corner of its picture.
+        var sung = FloatingWords()
     }
 
     /// One face giving way to another.
@@ -130,6 +136,12 @@ private final class LyricsWindowStage: NSObject {
     private var turn: Turn?
     private var frameTimer: (any DispatchSourceTimer)?
     private var soon: Task<Void, Never>?
+    /// Draws the words as they are sung, and sleeps between them.
+    private var lighting: Task<Void, Never>?
+    /// How far the light had come in the last picture; nil for all of the line.
+    private var reached: Int?
+    /// Which reading of the lyric the shown words have their times from.
+    private var edition = 0
     private var reported: (playing: Bool, duration: Double) = (false, -1)
 
     private var active = false
@@ -229,6 +241,8 @@ private final class LyricsWindowStage: NSObject {
     func finish() {
         settle()
         soon?.cancel()
+        lighting?.cancel()
+        lighting = nil
         pausing?.cancel()
         announcing?.cancel()
         soon = nil
@@ -257,6 +271,7 @@ private final class LyricsWindowStage: NSObject {
         }
         reportPlayback()
         follow()
+        light()
         // The system can drop what it was showing, above all around a lock.
         let renderer = layer.sampleBufferRenderer
         let lost = renderer.status == .failed || renderer.requiresFlushToResumeDecoding
@@ -272,6 +287,7 @@ private final class LyricsWindowStage: NSObject {
         var face = Face(song: song.id)
         face.line = reader.timed ? sung.line ?? "♪" : song.title
         face.next = reader.timed ? sung.next ?? "" : song.artist
+        if reader.timed, wordByWord { face.row = reader.row }
         if face != shown?.face { change(to: face) }
     }
 
@@ -284,6 +300,7 @@ private final class LyricsWindowStage: NSObject {
             let sung = reader.sung(by: player)
             face.line = sung.line ?? "♪"
             face.next = sung.next ?? ""
+            if wordByWord { face.row = reader.row }
         } else {
             face.line = song.title
             face.next = song.artist
@@ -291,7 +308,13 @@ private final class LyricsWindowStage: NSObject {
         // With BitChord itself on screen nobody sees the window: it is brought up
         // to date as the app is left.
         if !active, frames > 2, shown != nil, UIApplication.shared.applicationState == .active { return }
-        if face != shown?.face { change(to: face) }
+        if let now = shown?.face, now != face || face.row >= 0 && edition != reader.edition,
+           now.song == face.song, now.line == face.line, now.next == face.next, now.row < 0 || face.row < 0 || edition != reader.edition {
+            // The same line, with other times for its words or lit another way.
+            refresh(face)
+        } else if face != shown?.face {
+            change(to: face)
+        }
         // A line due before the next tick is not left waiting for it.
         soon?.cancel()
         soon = nil
@@ -306,9 +329,10 @@ private final class LyricsWindowStage: NSObject {
     /// The lyric moves up by a line: the sung one leaves, the coming one grows
     /// into its place, and the one after that comes in at the foot.
     private func change(to face: Face) {
-        let before = shown, new = Self.words(line: face.line, next: face.next)
+        let before = shown, new = words(of: face)
         shown = (face, new)
         settle()
+        defer { light() }
         guard active, pip?.isPictureInPictureSuspended == false, let old = before, !UIAccessibility.isReduceMotionEnabled else {
             draw()
             return
@@ -330,16 +354,76 @@ private final class LyricsWindowStage: NSObject {
         timer.resume()
     }
 
+    private func words(of face: Face) -> Words {
+        edition = reader.edition
+        return Self.words(line: face.line, next: face.next, sung: face.row >= 0 ? reader.words(of: face.row) : [])
+    }
+
+    private func refresh(_ face: Face) {
+        shown = (face, words(of: face))
+        settle()
+        draw()
+    }
+
+    // MARK: - Word by word
+
+    /// Asked for, and the phone has it to spare. Without it the line is lit as a
+    /// whole, as it always was.
+    private var wordByWord: Bool {
+        UserDefaults.standard.bool(forKey: FloatingWords.settingKey) && !ThermalRelief.shared.hot
+            && !ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
+    /// How far the light has come by the song's clock; nil for a line without
+    /// words of its own.
+    private var due: Int? {
+        guard let words = shown?.words.sung, !words.isEmpty else { return nil }
+        return words.reached(at: reader.clock(player))
+    }
+
+    /// Follows the words of the line while somebody sees them. It ends by itself
+    /// once the line is sung or the song rests, and the player's tick begins it
+    /// again when there is more to light, after a jump back too.
+    private func light() {
+        guard lighting == nil, turn == nil, active, pip?.isPictureInPictureSuspended == false, let due = self.due else { return }
+        guard player.isPlaying else {
+            if due != reached { draw() }
+            return
+        }
+        guard due != reached || shown?.words.sung.wait(after: reader.clock(player)) != nil else { return }
+        lighting = Task { [weak self] in
+            while !Task.isCancelled, let wait = self?.lightUp() {
+                try? await Task.sleep(for: .seconds(wait))
+            }
+            if !Task.isCancelled { self?.lighting = nil }
+        }
+    }
+
+    /// One picture if the light has moved, and how long until it moves again.
+    private func lightUp() -> Double? {
+        // Pushed off the edge of the screen it is not seen either.
+        guard turn == nil, active, pip?.isPictureInPictureSuspended == false, player.isPlaying,
+              let words = shown?.words.sung, !words.isEmpty else { return nil }
+        let now = reader.clock(player)
+        if words.reached(at: now) != reached { draw() }
+        // Never long asleep: the song may be moved meanwhile.
+        return words.wait(after: now).map { min($0 / max(0.25, Double(player.effectivePlaybackRate)), 0.5) }
+    }
+
     private func step() {
         guard let turn else { return }
-        if CACurrentMediaTime() - turn.began >= turn.long { settle() }
+        let over = CACurrentMediaTime() - turn.began >= turn.long
+        if over { settle() }
         draw()
+        if over { light() }
     }
 
     private func settle() {
         frameTimer?.cancel()
         frameTimer = nil
         turn = nil
+        lighting?.cancel()
+        lighting = nil
     }
 
     private func loadBackdrop(_ song: QueueEntry) {
@@ -360,14 +444,15 @@ private final class LyricsWindowStage: NSObject {
     // MARK: - Drawing
 
     /// Both lines, the sung one as large as fits.
-    private static func words(line: String, next: String) -> Words {
+    /// `sung` are its words where they are lit one by one.
+    private static func words(line: String, next: String, sung: [FloatingWords.Span]) -> Words {
         let size = CGSize(width: width, height: height), margin: CGFloat = 34
         let room = CGSize(width: size.width - margin * 2, height: 2000)
         let style = NSMutableParagraphStyle()
         style.alignment = .natural
         style.lineBreakMode = .byWordWrapping
 
-        var top = NSAttributedString(), topHeight: CGFloat = 0, points: CGFloat = 60
+        var top = NSAttributedString(), topHeight: CGFloat = 0, topRows = 2, points: CGFloat = 60
         for tried in [60, 54, 48, 42, 36] as [CGFloat] {
             points = tried
             let font = UIFont.systemFont(ofSize: points, weight: .heavy)
@@ -378,6 +463,7 @@ private final class LyricsWindowStage: NSObject {
             let most = ceil(font.lineHeight * rows) + 2
             let needed = ceil(top.boundingRect(with: room, options: drawing, context: nil).height)
             topHeight = min(needed, most)
+            topRows = Int(rows)
             if needed <= most { break }
         }
         let tail = NSMutableParagraphStyle()
@@ -390,13 +476,19 @@ private final class LyricsWindowStage: NSObject {
         let footHeight = next.isEmpty ? 0 : ceil(small.lineHeight), gap: CGFloat = next.isEmpty ? 0 : 14
         let start = max(12, (size.height - topHeight - gap - footHeight) / 2)
 
-        func drawn(_ text: NSAttributedString, from y: CGFloat, height: CGFloat) -> (CGImage?, CGRect) {
+        func drawn(
+            _ text: NSAttributedString, from y: CGFloat, height: CGFloat, by laid: NSLayoutManager? = nil
+        ) -> (CGImage?, CGRect) {
             let whole = CGSize(width: room.width + edge * 2, height: height + edge * 2)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             format.opaque = false
             format.preferredRange = .standard
             let image = UIGraphicsImageRenderer(size: whole, format: format).image { _ in
+                if let laid, let place = laid.textContainers.first {
+                    laid.drawGlyphs(forGlyphRange: laid.glyphRange(for: place), at: CGPoint(x: edge, y: edge))
+                    return
+                }
                 text.draw(
                     with: CGRect(x: edge, y: edge, width: room.width, height: height), options: drawing, context: nil
                 )
@@ -406,9 +498,48 @@ private final class LyricsWindowStage: NSObject {
             ))
         }
         var words = Words(small: 32 / points, rightToLeft: lyricTextIsRightToLeft(line))
-        (words.line, words.lineAt) = drawn(top, from: start, height: topHeight)
+        if sung.isEmpty {
+            (words.line, words.lineAt) = drawn(top, from: start, height: topHeight)
+        } else {
+            // Set by hand, to know where each word came to stand.
+            let text = NSTextStorage(attributedString: top), laid = NSLayoutManager()
+            let place = NSTextContainer(size: CGSize(width: room.width, height: topHeight + 2))
+            place.lineFragmentPadding = 0
+            place.maximumNumberOfLines = topRows
+            place.lineBreakMode = .byTruncatingTail
+            laid.addTextContainer(place)
+            text.addLayoutManager(laid)
+            // The text is the one that keeps the rest alive.
+            withExtendedLifetime(text) {
+                (words.line, words.lineAt) = drawn(top, from: start, height: topHeight, by: laid)
+                words.sung = stood(sung, in: laid, at: place, rightToLeft: words.rightToLeft)
+            }
+        }
         if !next.isEmpty { (words.next, words.nextAt) = drawn(foot, from: start + topHeight + gap, height: footHeight) }
         return words
+    }
+
+    /// Where the words of a line that has been set stand, row by row.
+    private static func stood(
+        _ spans: [FloatingWords.Span], in laid: NSLayoutManager, at place: NSTextContainer, rightToLeft: Bool
+    ) -> FloatingWords {
+        let all = laid.glyphRange(for: place)
+        var out = FloatingWords()
+        for span in spans {
+            let glyphs = NSIntersectionRange(laid.glyphRange(forCharacterRange: span.range, actualCharacterRange: nil), all)
+            var at = glyphs.location, rects: [CGRect] = []
+            while at < NSMaxRange(glyphs) {
+                var row = NSRange()
+                let line = laid.lineFragmentRect(forGlyphAt: at, effectiveRange: &row)
+                let part = NSIntersectionRange(row, glyphs)
+                guard part.length > 0 else { break }
+                let word = laid.boundingRect(forGlyphRange: part, in: place)
+                rects.append(CGRect(x: word.minX + edge, y: line.minY + edge, width: word.width, height: line.height))
+                at = NSMaxRange(part)
+            }
+            out.add(span, rects: rects, rightToLeft: rightToLeft)
+        }
+        return out
     }
 
     private static let drawing: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading, .truncatesLastVisibleLine]
@@ -440,10 +571,12 @@ private final class LyricsWindowStage: NSObject {
                 context.fill(whole)
             }
             context.interpolationQuality = .medium
+            let now = reader.clock(player)
+            reached = shown?.words.sung.isEmpty == false ? shown?.words.sung.reached(at: now) : nil
             if let turn {
-                Self.paint(turn, at: CACurrentMediaTime(), in: context)
+                Self.paint(turn, at: CACurrentMediaTime(), sungTo: now, in: context)
             } else if let words = shown?.words {
-                Self.paint(words.line, in: words.lineAt, alpha: 1, on: context)
+                Self.paint(words, in: words.lineAt, alpha: 1, sungTo: now, on: context)
                 Self.paint(words.next, in: words.nextAt, alpha: Self.dim, on: context)
             }
         }
@@ -458,7 +591,30 @@ private final class LyricsWindowStage: NSObject {
         context.draw(image, in: rect)
     }
 
-    private static func paint(_ turn: Turn, at time: CFTimeInterval, in context: CGContext) {
+    /// The line of `words` in `rect`, which may be smaller than its picture: dim,
+    /// and over that as bright as it is meant to be where it has been sung.
+    private static func paint(_ words: Words, in rect: CGRect, alpha: CGFloat, sungTo ms: Int64, on context: CGContext) {
+        guard let image = words.line, !words.sung.isEmpty, let lit = words.sung.lit(at: ms) else {
+            return paint(words.line, in: rect, alpha: alpha, on: context)
+        }
+        let under = min(alpha, dim)
+        paint(image, in: rect, alpha: under, on: context)
+        // White over dimmer white: this much more makes it `alpha`.
+        let more = (alpha - under) / (1 - under), scale = rect.width / max(1, words.lineAt.width)
+        guard more > 0.004 else { return }
+        for part in lit {
+            context.saveGState()
+            // Its rows count down from the top, the picture's height up from the foot.
+            context.clip(to: CGRect(
+                x: rect.minX + part.rect.minX * scale, y: rect.maxY - part.rect.maxY * scale,
+                width: part.rect.width * scale, height: part.rect.height * scale
+            ))
+            paint(image, in: rect, alpha: more * part.light, on: context)
+            context.restoreGState()
+        }
+    }
+
+    private static func paint(_ turn: Turn, at time: CFTimeInterval, sungTo ms: Int64, in context: CGContext) {
         let x = CGFloat(min(1, max(0, (time - turn.began) / turn.long)))
         // A spring without a bounce: away gently, and slower and slower to rest.
         func spring(_ x: CGFloat) -> CGFloat { 1 - (1 + 7 * x) * exp(-7 * x) }
@@ -469,7 +625,7 @@ private final class LyricsWindowStage: NSObject {
         // Where the coming line's top was, and how far up the lyric moves.
         let start = turn.follows ? old.nextAt.maxY : new.lineAt.maxY - 46
         let rise = new.lineAt.maxY - start
-        paint(old.line, in: old.lineAt.offsetBy(dx: 0, dy: rise * p), alpha: 1 - part(0, 0.6), on: context)
+        paint(old, in: old.lineAt.offsetBy(dx: 0, dy: rise * p), alpha: 1 - part(0, 0.6), sungTo: ms, on: context)
         // The sung line has rows where the coming one was cut to a single one,
         // so the two change places while they are the same size.
         let swap = part(0, 0.22)
@@ -479,10 +635,10 @@ private final class LyricsWindowStage: NSObject {
         let size = CGSize(width: new.lineAt.width * scale, height: new.lineAt.height * scale)
         // The letters keep their corner, not the picture with its edge.
         let inset = edge * (1 - scale), top = start + rise * p - inset
-        paint(new.line, in: CGRect(
+        paint(new, in: CGRect(
             x: new.rightToLeft ? new.lineAt.maxX - inset - size.width : new.lineAt.minX + inset, y: top - size.height,
             width: size.width, height: size.height
-        ), alpha: turn.follows ? swap * (dim + (1 - dim) * p) : part(0.1, 0.8), on: context)
+        ), alpha: turn.follows ? swap * (dim + (1 - dim) * p) : part(0.1, 0.8), sungTo: ms, on: context)
         paint(new.next, in: new.nextAt.offsetBy(dx: 0, dy: -34 * (1 - p)), alpha: dim * part(0.3, 1), on: context)
     }
 
@@ -534,7 +690,7 @@ private final class LyricsWindowStage: NSObject {
 extension LyricsWindowStage: @preconcurrency AVPictureInPictureControllerDelegate {
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
         active = true
-        report("opened")
+        report(wordByWord ? "opened, word by word" : "opened")
         announcing?.cancel()
         announcing = Task { [weak self] in
             for wait in [0.6, 1.6, 4] as [Double] {

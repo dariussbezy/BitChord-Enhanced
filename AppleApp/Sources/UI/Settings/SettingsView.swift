@@ -56,6 +56,9 @@ struct SettingsView: View {
     @State var reduceAnimation = PlatformSettings.shared.getBoolean(key: "reduce_animation", default: false)
     @State var fullBleed = PlatformSettings.shared.getBoolean(key: "full_bleed_artwork", default: true)
     @AppStorage("lyrics_blur") var lyricsBlur = true
+    #if os(iOS)
+    @AppStorage(FloatingWords.settingKey) var floatingWords = false
+    #endif
     @AppStorage("player_lyric_line") var playerLyricLine = true
     @AppStorage(Customize.islandAloneKey) var lyricsIslandAlone = true
     @AppStorage("show_music_videos") var showMusicVideos = false

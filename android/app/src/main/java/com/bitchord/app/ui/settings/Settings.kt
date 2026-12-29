@@ -270,6 +270,7 @@ private fun rowsOf(page: SettingsPage, query: String): List<RowList.Group> = Row
             row("Word Timing", "karaoke", "word by word", "model", shown = synced) { LinkRow(tr("Word Timing"), wordTimingState()) { open { WordTimingPage() } } }
             row("Timed Lyrics", "list", "saved", "delete", shown = synced && com.bitchord.app.player.WordTiming.wanted) { LinkRow(tr("Timed Lyrics")) { open { TimedLyricsPage() } } }
             row("Lyrics Timing", "offset", "delay", "bluetooth", "headphones", shown = synced) { LinkRow(tr("Lyrics Timing"), "%+.2f s".format(LyricsTiming.ms / 1000f)) { PlayerSheets.lyricsTiming() } }
+            switch("lyrics_window_words", "Word-by-Word Floating Lyrics", "Lights each word in the floating window as it is sung. Uses a little more battery, and rests in Low Power Mode and while the phone is hot.", false, "word timing", "karaoke", "window", "picture in picture", shown = synced)
             row("Write Missing Lyrics", "transcribe", "no lyrics", "second voice", "ai", "api key", "gemini", "groq", "chatgpt", "claude", shown = synced) { LinkRow(tr("Write Missing Lyrics"), tr(if (!LyricWriting.ready) "Set Up" else if (LyricWriting.automatic) "On" else "When Asked")) { open { SettingsForm(tr("Write Missing Lyrics")) { WritingRows() } } } }
             group()
             row("Lyrics Sources", "provider", "api key", "genius", "musixmatch") { LinkRow(tr("Lyrics Sources"), tr("%@ On", com.bitchord.app.ui.player.lyricSources().size)) { open { LyricsSourcesPage() } } }

@@ -326,6 +326,18 @@ class Screens {
         assumeTrue(folder.isNotEmpty())
         playing(); show { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.size(235.dp, 100.dp)) { com.bitchord.app.ui.player.LyricsWindowFace() } }
         repeat(6) { after(300); Thread.sleep(700) }; after(500); shoot("window")
+        // Word by word, in the middle of the line, then switched off again: the line whole.
+        Prefs.put("lyrics_window_words", true); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        repeat(6) { after(1000); Thread.sleep(50) }; shoot("window_words")
+        Prefs.put("lyrics_window_words", false); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        repeat(6) { after(1000); Thread.sleep(50) }; shoot("window_whole")
+    }
+
+    /** The floating window is only drawn while a word is sung. */
+    @Test fun windowRests() {
+        val words = listOf(com.bitchord.app.ui.player.SungWord(0, 4, 1000, 1400), com.bitchord.app.ui.player.SungWord(5, 9, 2500, 3000))
+        fun wait(ms: Long) = com.bitchord.app.ui.player.WindowWords.wait(words, ms)
+        assertEquals(listOf<Long?>(1000, 50, 1100, 50, 50, null), listOf(0L, 1200L, 1400L, 2490L, 2999L, 3000L).map(::wait))
     }
 
     @Test fun party() {

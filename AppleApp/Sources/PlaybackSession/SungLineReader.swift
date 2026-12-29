@@ -36,6 +36,8 @@ final class SungLineReader {
     private var cut: [Int: LyricPieces] = [:]
     /// Goes up with every new lyric, or new timing of one.
     private(set) var edition = 0
+    /// The row that was told of last.
+    private(set) var row = -1
 
     /// The lyric on hand says when its lines are sung.
     var timed: Bool { timeline != nil }
@@ -81,7 +83,15 @@ final class SungLineReader {
     func sung(by player: PlaybackController) -> Lines {
         guard timeline != nil else { return Lines() }
         let row = number(at: clock(player))
+        self.row = row
         return Lines(line: text(at: row), next: text(after: row))
+    }
+
+    /// Where the words of a line stand in it and when they are sung, for a place
+    /// that lights them one by one. Empty for a line that only has its own time.
+    func words(of row: Int) -> [FloatingWords.Span] {
+        guard let text = text(at: row) else { return [] }
+        return FloatingWords.spans(in: text, words: lines[row].words.map { ($0.text, $0.startMs, $0.endMs) })
     }
 
     /// The same for a place with one row for each, `room` wide: a longer line

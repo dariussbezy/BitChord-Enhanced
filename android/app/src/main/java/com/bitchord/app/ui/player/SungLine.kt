@@ -107,14 +107,14 @@ fun SungLine(
 }
 
 /** A word, or as much of it as stands in one row; [alone] is it set by itself, from [up] so that its letters stand on the line. */
-private class Placed(val startMs: Long, val endMs: Long, val left: Float, val top: Float, val right: Float, val bottom: Float, val rtl: Boolean, val alone: TextLayoutResult?, val up: Float)
+internal class Placed(val startMs: Long, val endMs: Long, val left: Float, val top: Float, val right: Float, val bottom: Float, val rtl: Boolean, val alone: TextLayoutResult?, val up: Float)
 
 /**
  * Where the words of a line are. Each is set by itself: cut out of the line, it
  * brings bits of the words and rows around it along as it rises, grows and glows.
  * One that goes on in the next row is lit row after row.
  */
-private fun place(sung: SungText, set: TextLayoutResult, style: TextStyle, measurer: TextMeasurer): List<Placed> = buildList {
+internal fun place(sung: SungText, set: TextLayoutResult, style: TextStyle, measurer: TextMeasurer): List<Placed> = buildList {
     val text = set.layoutInput.text.text
     for (word in sung.words) {
         if (word.to > text.length || word.to <= word.from) continue
@@ -140,7 +140,7 @@ private fun place(sung: SungText, set: TextLayoutResult, style: TextStyle, measu
     }
 }
 
-private fun DrawScope.word(set: TextLayoutResult, at: Placed, ms: Long, color: Color, dim: Float, rise: Float, look: SungLook, on: Float, under: Shadow?, still: Boolean) {
+internal fun DrawScope.word(set: TextLayoutResult, at: Placed, ms: Long, color: Color, dim: Float, rise: Float, look: SungLook, on: Float, under: Shadow?, still: Boolean) {
     val lasts = max(1L, at.endMs - at.startMs)
     val t = (ms - at.startMs) / lasts.toFloat()
     val lift = if (ms < at.startMs) 0f else rise * outCubic((ms - at.startMs) / max(lasts / 3f, 250f))

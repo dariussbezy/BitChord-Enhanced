@@ -159,6 +159,14 @@ extension SettingsView {
         #endif
 
         #if os(iOS)
+        rows.group("Floating Lyrics")
+        rows.row("Word by Word", "floating lyrics", "word timing", "karaoke", "window", "picture in picture", when: syncedLyrics && LyricsWindow.supported) {
+            SettingsToggle(
+                "Word by Word",
+                detail: "Lights each word in the floating window as it is sung. Uses a little more battery, and rests in Low Power Mode and while the phone is hot.",
+                isOn: $floatingWords
+            )
+        }
         rows.group("Dynamic Island", footer: "Lyrics show there and on the Lock Screen when you leave BitChord.")
         rows.row("Dynamic Island Lyrics", "live activity", "lyrics on lock screen", when: syncedLyrics) {
             SettingsPicker("Dynamic Island Lyrics", selection: Binding(
