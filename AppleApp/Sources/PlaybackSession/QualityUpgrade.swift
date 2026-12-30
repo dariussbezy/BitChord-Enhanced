@@ -18,7 +18,7 @@ enum QualityUpgrade {
     /// or hung on a network call that never returned. `isRacing` and
     /// `clearStaleRacing` treat such entries as no longer racing so the UI
     /// never shows "Checking for better audio…" forever.
-    static let raceTimeoutSeconds: TimeInterval = 20
+    static let raceTimeoutSeconds: TimeInterval = 45
     /// Upstream `swapCurrentToVersion`'s `swapCrossfadeMs`: the equal-power
     /// crossfade the engine runs between the old and the new source of the same
     /// recording. Long enough to hide a decoder swap, short enough that a

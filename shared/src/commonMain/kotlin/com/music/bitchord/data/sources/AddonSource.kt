@@ -49,9 +49,11 @@ class AddonSource(override val config: SourceConfig) : MusicSource, ConfigBacked
         return PlaybackCodecCapabilities.losslessOutput || !flags.requiresLosslessOutput
     }
 
+    private suspend fun refusal() = if (manifestFlags()?.requiresOfficialApp == true) AddonClient.OFFICIAL_ONLY else "This addon only plays on a lossless output"
+
     override val configId: String get() = config.id
     override val kind: SourceKind get() = config.kind
-    override val displayName: String get() = (SourceRegistry.configs.value.firstOrNull { it.id == config.id } ?: config).displayName
+    override val displayName: String get() = (runCatching { SourceRegistry.configs.value.firstOrNull { it.id == config.id } }.getOrNull() ?: config).displayName
 
     /**
      * Reachability, credentials, and whether this thing can stream at all.
@@ -95,7 +97,7 @@ class AddonSource(override val config: SourceConfig) : MusicSource, ConfigBacked
         request: StreamRequest?,
         target: TrackMatcher.Target?,
     ): List<Song> {
-        if (!admitted()) return emptyList()
+        if (!admitted()) { SourceActivity.Trouble.note(refusal()); return emptyList() }
         val result = client.search(
             query,
             request?.addonTier ?: AddonClient.TIER_LOSSLESS,
@@ -106,7 +108,7 @@ class AddonSource(override val config: SourceConfig) : MusicSource, ConfigBacked
         result.exceptionOrNull()?.let { failure ->
             // A miss is not worth a line; anything else is, because this is the
             // only place that knows why an addon did not answer.
-            if (failure !is AddonNotFound) DebugLog.w("${config.displayName} search failed: ${failure.message}")
+            if (failure !is AddonNotFound) { DebugLog.w("${config.displayName} search failed: ${failure.message}"); SourceActivity.Trouble.note(failure.message) }
             return emptyList()
         }
         val found = result.getOrDefault(emptyList()).filter { it.id.isNotBlank() && it.title.isNotBlank() }.take(limit)
@@ -121,16 +123,17 @@ class AddonSource(override val config: SourceConfig) : MusicSource, ConfigBacked
 
     /** [stereoOnly] for a stereo row the listener picked by hand. */
     suspend fun stream(trackId: String, request: StreamRequest, stereoOnly: Boolean): SourceStream? {
-        if (!admitted()) return null
+        if (!admitted()) { SourceActivity.Trouble.note(refusal()); return null }
         val row = rows.value[trackId]
         val result = client.stream(trackId, request.addonTier, stereoOnly)
         result.exceptionOrNull()?.let { failure ->
             if (failure !is AddonNotFound) DebugLog.w("${config.displayName} stream failed: ${failure.message}")
+            SourceActivity.Trouble.note(if (failure is AddonNotFound) "HTTP 404" else failure.message)
         }
         val answer = result.getOrNull()?.takeIf { it.url.isNotBlank() } ?: run {
             // Its own words, when it gave any: some are about a setting the
             // listener can go and fix on the addon's page.
-            result.getOrNull()?.error?.ifBlank { null }?.let { DebugLog.w("${config.displayName} had no stream: $it") }
+            result.getOrNull()?.error?.ifBlank { null }?.let { DebugLog.w("${config.displayName} had no stream: $it"); SourceActivity.Trouble.note(it) }
             // The row's own address, when the question had no answer. A null
             // return is a miss, and lets the resolver ask the next source.
             row?.streamURL?.ifBlank { null }?.let { AddonStream(url = it, format = row.format, audioQuality = row.audioQuality) } ?: return null

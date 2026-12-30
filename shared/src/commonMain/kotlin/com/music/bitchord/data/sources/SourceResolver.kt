@@ -9,6 +9,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
@@ -691,6 +692,11 @@ object SourceResolver {
         requireSharedArtist: Boolean = false,
         allowLossless: Boolean = true,
     ): SourceStream? {
+        val trouble = SourceActivity.Trouble()
+        var others = 0
+        var cut = false
+        fun note(outcome: SourceActivity.Outcome, detail: String = "") = SourceActivity.note(source, SourceActivity.Note(outcome, target.title, detail))
+        return withContext(trouble) {
         for (query in TrackMatcher.queries(target)) {
             val candidates = attempt(source) {
                 source.search(
@@ -706,7 +712,9 @@ object SourceResolver {
                     // question than the folded words alone.
                     target = target,
                 )
-            } ?: return null
+            }
+            if (candidates == null) { note(SourceActivity.Outcome.FAILED, trouble.said.orEmpty()); return@withContext null }
+            others = maxOf(others, candidates.size)
             var matches = TrackMatcher.ranked(candidates, target)
             if (requireSharedArtist) {
                 matches = matches.filter { TrackMatcher.sharesArtist(target.artist, it.artist) }
@@ -740,12 +748,36 @@ object SourceResolver {
             // listener's audio for — or filing on their device under the name of the
             // track they asked for.
             if (strictLength) {
+                cut = cut || matches.isNotEmpty()
                 matches = matches.filter { TrackMatcher.withinSeconds(it, target, upgradeLengthSlackSeconds()) }
             }
             if (matches.isEmpty()) continue
-            return streamBest(source, matches, target, request, allowLossless)
+            trouble.said = null
+            return@withContext streamBest(source, matches, target, request, allowLossless, patient = waitForAll, trouble)
         }
-        return null
+        when {
+            trouble.said != null -> note(SourceActivity.Outcome.FAILED, trouble.said.orEmpty())
+            cut -> note(SourceActivity.Outcome.OTHER_LENGTH)
+            else -> note(SourceActivity.Outcome.NOT_THERE, if (others > 0) "$others other results" else "")
+        }
+        null
+        }
+    }
+
+    /** One source asked for one song with all the time it needs, for a listener who wants to know whether it works. */
+    internal suspend fun tryOut(source: MusicSource, target: TrackMatcher.Target): SourceActivity.Note? {
+        val stream = matchAndStream(source, target, StreamRequest.Lossless, waitForAll = true, strictLength = target.durationSec != null)
+        if (stream != null) {
+            val opened = StreamVerification.open(stream)
+            val outcome = when (opened?.format?.isLossless) {
+                null -> if (opened == null) SourceActivity.Outcome.UNREADABLE else SourceActivity.Outcome.FOUND
+                true -> SourceActivity.Outcome.FOUND
+                false -> if (opened.format.isDolbyAtmos) SourceActivity.Outcome.FOUND else SourceActivity.Outcome.COMPRESSED
+            }
+            val told = SourceActivity.Note(outcome, target.title, opened?.format?.summary.orEmpty())
+            if (SourceActivity.last.value[source.configId] != told) SourceActivity.note(source, told)
+        }
+        return SourceActivity.last.value[source.configId]
     }
 
     /**
@@ -789,7 +821,11 @@ object SourceResolver {
         target: TrackMatcher.Target,
         request: StreamRequest,
         allowLossless: Boolean,
+        patient: Boolean,
+        trouble: SourceActivity.Trouble,
     ): SourceStream? {
+        var unreadable = false
+        fun note(outcome: SourceActivity.Outcome, detail: String = "") = SourceActivity.note(source, SourceActivity.Note(outcome, target.title, detail))
         val wantsLossless = request is StreamRequest.Lossless
         val ordered = preferred(matches, target, wantsLossless)
         var settleFor: SourceStream? = null
@@ -802,7 +838,8 @@ object SourceResolver {
             val stream = StreamVerification.verify(opened.copy(
                 durationSec = TrackMatcher.secondsOf(match.durationText),
                 sourceConfigId = source.configId,
-            )) ?: continue
+            ), patient)
+            if (stream == null) { unreadable = true; continue }
             val served = stream.format
             if (!satisfiesRequest(request, stream)) {
                 DebugLog.d("${source.displayName} returned ${served.summary} above or without the requested ${request.kbpsCeiling}kbps cap")
@@ -818,6 +855,7 @@ object SourceResolver {
                     "${source.displayName} matched '${match.title}' by '${match.artist}' " +
                         "at ${served.summary}",
                 )
+                note(if (served.isLossless == false && !served.isDolbyAtmos) SourceActivity.Outcome.COMPRESSED else SourceActivity.Outcome.FOUND, served.summary)
                 return stream
             }
             SourceResolutionReport.record("provider_lossy")
@@ -832,6 +870,11 @@ object SourceResolver {
             settleFor = betterOf(settleFor, stream.copy(belowRequest = true))
         }
         if (settleFor == null) SourceResolutionReport.record("no_match")
+        when {
+            settleFor != null -> note(SourceActivity.Outcome.COMPRESSED, settleFor.format.summary)
+            unreadable -> note(SourceActivity.Outcome.UNREADABLE)
+            else -> note(SourceActivity.Outcome.NO_AUDIO, trouble.said.orEmpty())
+        }
         return settleFor
     }
 

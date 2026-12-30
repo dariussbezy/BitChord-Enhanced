@@ -48,6 +48,7 @@ open class App : Application() {
         PhoneVolume.start(this)
         YouTubeWeb.install(this)
         Lyrics.start()
+        com.bitchord.app.player.Sources.tell()
         Player.install(startEngine())
         Look.onSwitch = { item ->
             when (item) {

@@ -272,6 +272,41 @@ object SourceResolverBridge {
         }
     }
 
+    fun interface TrialCallback {
+        /** By the names of [SourceActivity.Outcome]; the second pair is empty where one song was enough. */
+        fun onResult(outcome: String, title: String, detail: String, secondOutcome: String, secondTitle: String, secondDetail: String)
+    }
+
+    /** What [configId] last did for a song: its outcome, the song and the detail; empty for nothing yet. */
+    fun lastActivity(configId: String): List<String> =
+        SourceActivity.last.value[configId]?.let { listOf(it.outcome.name, it.title, it.detail) }.orEmpty()
+
+    /**
+     * Has one source find, open and read a song, which is all there is to
+     * whether it works. The song at hand first; a song every catalogue has where
+     * that one is not there, or none is.
+     */
+    fun tryOut(configId: String, title: String, artist: String, durationSec: Int, callback: TrialCallback) {
+        scope.launch {
+            val nothing = SourceActivity.Note(SourceActivity.Outcome.FAILED, title, "The source did not answer in time. Try again.")
+            var second: SourceActivity.Note? = null
+            val first = try {
+                val source = SourceRegistry.activeForPlayback().firstOrNull { it.configId == configId }
+                (source as? AddonSource)?.clearCompletedTrackCalls()
+                suspend fun ask(target: TrackMatcher.Target) = source?.let { withTimeoutOrNull(40_000) { SourceResolver.tryOut(it, target) } }
+                val known = TrackMatcher.Target("Blinding Lights", "The Weeknd", 200, null, null, false)
+                val own = if (title.isBlank()) null else ask(TrackMatcher.Target(title, artist, durationSec.takeIf { it > 0 }, null, null, false)) ?: nothing
+                when (own?.outcome) {
+                    null -> ask(known) ?: nothing
+                    SourceActivity.Outcome.NOT_THERE, SourceActivity.Outcome.OTHER_LENGTH -> { second = ask(known); own }
+                    else -> own
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { nothing.copy(detail = DebugLog.sanitize(e.message.orEmpty())) }
+            callback.onResult(first.outcome.name, first.title, first.detail, second?.outcome?.name.orEmpty(), second?.title.orEmpty(), second?.detail.orEmpty())
+        }
+    }
+
     /**
      * Health for a config that has not been saved — the editor's Test button.
      *

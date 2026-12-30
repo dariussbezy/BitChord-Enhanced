@@ -19,12 +19,31 @@ object StreamVerification {
     private val native = AtomicReference<Verifier?>(null)
     fun register(verifier: Verifier?) { native.store(verifier) }
 
-    internal suspend fun verify(stream: SourceStream): SourceStream? {
+    /** Opens a file and says what it holds, null when it cannot be read. */
+    fun interface Opener { suspend fun open(stream: SourceStream): StreamFormat? }
+    private val opener = AtomicReference<Opener?>(null)
+
+    /** For a host without a [Verifier]: used only where a listener asks whether a source works. */
+    fun registerOpener(to: Opener?) { opener.store(to) }
+
+    /** What [stream] really holds. As it is where a verifier has already read it, or nothing here can. */
+    internal suspend fun open(stream: SourceStream): SourceStream? {
+        if (native.load() != null) return stream
+        val by = opener.load() ?: return stream
+        return by.open(stream)?.let { stream.copy(format = it) }
+    }
+
+    /**
+     * [patient] when something plays meanwhile. A server that fetches the file
+     * from somewhere else first takes seconds to its first byte, and a copy that
+     * was found was thrown away for it.
+     */
+    internal suspend fun verify(stream: SourceStream, patient: Boolean = false): SourceStream? {
         if (PlaybackCodecCapabilities.canRenderDolby(stream.format.codec, stream.headers)) return stream
         // A song in pieces is a document to the decoder. What it holds is read from its first piece.
         if (SegmentedAudio.known(stream.url)) return pieces(stream)
         val verifier = native.load() ?: return stream // Other hosts retain their own playback verification.
-        val format = withTimeoutOrNull(1_800) {
+        val format = withTimeoutOrNull(if (patient) 12_000 else 1_800) {
             suspendCancellableCoroutine { continuation ->
                 val answered = AtomicReference(false)
                 verifier.verify(stream.url, stream.headers) { codec, kbps, rate, depth ->

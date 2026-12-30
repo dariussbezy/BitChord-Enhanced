@@ -112,7 +112,7 @@ extension PlaybackController {
                     // isRacing expires stale entries itself. Always publish the result.
                     self.racingLossless = QualityUpgrade.isRacing(trackedId)
                     guard !self.racingLossless else { return }
-                    self.debugLog.record("racing state cleared: no upgrade job started", about: trackedId)
+                    self.debugLog.record("no better copy came of it", about: trackedId)
                 }
             } else {
                 leftover?.cancel()
@@ -317,7 +317,7 @@ extension PlaybackController {
             }
             // The lookup has its answer. What follows is a whole file to fetch and
             // to compare with this recording, which waits its turn: under the same
-            // twenty seconds it was often thrown away when all but done, and the
+            // limit it was often thrown away when all but done, and the
             // song fetched and compared again once it played.
             lookupWatch.cancel()
             let fetchWatch = better == nil ? nil : watch(180)
@@ -344,6 +344,7 @@ extension PlaybackController {
                 return "gone"
             }
             guard let better else {
+                log.record("no better copy found", about: mediaId)
                 await MainActor.run { [weak self] in
                     guard let self, self.playGeneration == generation,
                           PageSession.generation() == accountGeneration, self.current?.id == mediaId else { return }

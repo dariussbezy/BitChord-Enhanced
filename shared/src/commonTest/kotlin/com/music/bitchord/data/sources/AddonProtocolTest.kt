@@ -71,6 +71,27 @@ class AddonProtocolTest {
         assertTrue(seen.none { it.encodedPath == "/search" })
     }
 
+    /** Whether an addon helps is told song by song, and why where it does not. */
+    @Test fun whatAnAddonDidForASongIsTold() = server {
+        manifest()
+        val lines = mutableListOf<String>(); SourceActivity.listen { lines += it }
+        val target = TrackMatcher.Target("Low Tide", "Lena Vale", 200)
+        suspend fun outcome() = SourceResolver.tryOut(source(), target)!!
+        route("/search", """{"tracks":[{"id":"t9","title":"Something Else","artist":"Nobody","duration":200}]}""")
+        assertEquals(SourceActivity.Outcome.NOT_THERE to "1 other results", outcome().let { it.outcome to it.detail })
+        route("/search", "", 503); assertEquals(SourceActivity.Outcome.FAILED to "HTTP 503", outcome().let { it.outcome to it.detail })
+        route("/search", """{"tracks":[{"id":"t1","title":"Low Tide","artist":"Lena Vale","duration":290}]}"""); assertEquals(SourceActivity.Outcome.OTHER_LENGTH, outcome().outcome)
+        route("/search", """{"tracks":[{"id":"t1","title":"Low Tide","artist":"Lena Vale","duration":200}]}"""); route("/stream/t1", "", 403)
+        assertEquals(SourceActivity.Outcome.NO_AUDIO to "HTTP 403", outcome().let { it.outcome to it.detail })
+        route("/stream/t1", """{"url":"https://cdn.example/a.mp3","format":"mp3","bitrate":320}"""); assertEquals(SourceActivity.Outcome.COMPRESSED, outcome().outcome)
+        route("/stream/t1", """{"url":"https://cdn.example/a.flac","format":"flac"}"""); assertEquals(SourceActivity.Outcome.FOUND, outcome().outcome)
+        assertEquals(6, lines.size)
+        StreamVerification.registerOpener { null }; assertEquals(SourceActivity.Outcome.UNREADABLE, outcome().outcome)
+        StreamVerification.registerOpener { StreamFormat("mp3", 320) }; assertEquals(SourceActivity.Outcome.COMPRESSED, outcome().outcome)
+        StreamVerification.registerOpener(null); SourceActivity.listen(null)
+        assertTrue(lines.none { "cdn.example" in it }); assertTrue("addon" in lines[0] && "Low Tide" in lines[0])
+    }
+
     @Test fun theHighestCopyListedIsAskedFor() = server {
         manifest(""","settings":[{"key":"quality","default":"high","options":[{"value":"low","label":"96 kbps"},{"value":"lossless","label":"CD"},{"value":"hires","label":"24-bit / 192 kHz"},"high"]},{"key":"region","default":7}]""")
         route("/search", """{"tracks":[]}"""); route("/stream/t1", """{"url":"https://cdn.example/a.flac"}""")

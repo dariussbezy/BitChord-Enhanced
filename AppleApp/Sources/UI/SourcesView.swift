@@ -64,7 +64,7 @@ struct SourcesView: View {
                 Button("Add Addon…") { editing = .newAddon() }
                     .disabled(sourceState.changing != nil)
             } footer: {
-                Text("Tried from top to bottom. An addon finds better copies of the songs you play and has its own place in Search.")
+                Text("Tried from top to bottom. An addon finds better copies of the songs you play and has its own place in Search. A song starts from YouTube Music and changes to the better copy once that has been checked.")
             }
 
             Section {
@@ -113,6 +113,13 @@ struct SourcesView: View {
         }
         #endif
         .task { await reload() }
+        .task {
+            // The song playing is asked for meanwhile, and this says what came of it.
+            while !Task.isCancelled {
+                sourceState.refreshActivity { SourceResolverBridge.shared.lastActivity(configId: $0) }
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
         .refreshable { await reload() }
         .sheet(item: $editing) { config in
             SourceEditorSheet(config: config) { await reload() }
@@ -161,6 +168,9 @@ struct SourcesView: View {
                 config: config,
                 health: health[config.id],
                 probing: probing.contains(config.id),
+                tales: sourceState.activity[config.id] ?? [],
+                trying: sourceState.trying == config.id,
+                onTry: trial(for: config),
                 // The ceiling outranks the health line: a source that is not going
                 // to be asked at all is not usefully described by whether its
                 // server answered a probe.
@@ -217,6 +227,12 @@ struct SourcesView: View {
         let config = AppSettings.shared.proxyConfig
         if !config.enabled { return String(localized: "Off") }
         return config.isUsable ? "\(config.host):\(config.port)" : String(localized: "Needs Attention")
+    }
+
+    /// Nil for a source there is nothing to test on, or while another is tested.
+    private func trial(for config: ConfigDocument) -> (() -> Void)? {
+        guard config.kind == "ADDON", config.enabled, config.isComplete, sourceState.trying == nil else { return nil }
+        return { tryOut(config) }
     }
 
     /// Nil for a source that cannot be switched off, which the row renders as a
@@ -313,6 +329,25 @@ struct SourcesView: View {
             })
         }
         sourceState.finishProbe(request, result: Task.isCancelled ? nil : answer)
+    }
+
+    /// Has an addon find and open the song playing, or one that every catalogue
+    /// has: that it answers says nothing yet about whether it helps.
+    @MainActor private func tryOut(_ config: ConfigDocument) {
+        guard sourceState.beginTrial(config.id) else { return }
+        let song = controller.current
+        let length = song?.durationSeconds ?? 0
+        let seconds: Int32 = length > 0 && length < 100_000 ? Int32(length.rounded()) : 0
+        Task { @MainActor in
+            let tales = await withCheckedContinuation { continuation in
+                SourceResolverBridge.shared.tryOut(
+                    configId: config.id, title: song?.title ?? "", artist: song?.artist ?? "",
+                    durationSec: seconds,
+                    callback: Trial { continuation.resume(returning: $0) }
+                )
+            }
+            sourceState.finishTrial(config.id, tales)
+        }
     }
 
     @MainActor private func change(_ id: String, operation: @escaping (SourceResolverBridgeActionCallback) -> Void,
@@ -431,6 +466,10 @@ private struct SourceRow: View {
     let config: ConfigDocument
     let health: SourcesView.Health?
     let probing: Bool
+    let tales: [SourceTale]
+    let trying: Bool
+    /// Has it find and open a song.
+    let onTry: (() -> Void)?
     let skippedByQuality: Bool
     let onMetered: Bool
     let ceiling: String
@@ -466,10 +505,7 @@ private struct SourceRow: View {
                 } else {
                     description
                 }
-                if let onCheck, config.enabled, health?.name == "unreachable" || health?.name == "rejected" {
-                    Button("Try Again", action: onCheck)
-                        .font(.caption).disabled(probing || changing)
-                }
+                word
             }
 
             Spacer(minLength: 8)
@@ -489,6 +525,7 @@ private struct SourceRow: View {
                 Menu {
                     if let onClick { Button("Edit…", action: onClick) }
                     if let onShare { Button("Copy Share Link", action: onShare) }
+                    if let onTry { Button("Test with a Song", action: onTry) }
                     if let onCheck { Button("Check Again", action: onCheck).disabled(probing) }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -502,6 +539,29 @@ private struct SourceRow: View {
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
+    }
+
+    /// Why it does not answer, or what it did for a song, and the way to ask again.
+    /// Borderless: a list row would press its buttons wherever it is touched.
+    @ViewBuilder private var word: some View {
+        if let onCheck, config.enabled, health?.name == "unreachable" || health?.name == "rejected" {
+            if let why = health?.detail, !why.isEmpty, !probing {
+                Text(LocalizedStringKey(why)).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Button("Try Again", action: onCheck)
+                .font(.caption).buttonStyle(.borderless).disabled(probing || changing)
+        } else if config.kind == "ADDON", config.enabled, !probing {
+            ForEach(Array(tales.enumerated()), id: \.offset) { _, tale in
+                Text(verbatim: tale.text).font(.caption).foregroundStyle(tale.works ? Color.green : .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if trying {
+                Text("Looking for a song…").font(.caption).foregroundStyle(.secondary)
+            } else if let onTry {
+                Button("Test with a Song", action: onTry).font(.caption).buttonStyle(.borderless).disabled(changing)
+            }
+        }
     }
 
     private var description: some View {
@@ -574,6 +634,15 @@ private final class HealthProbe: SourceResolverBridgeHealthCallback {
     init(_ handler: @escaping (String, String, String) -> Void) { self.handler = handler }
     func onResult(configId: String, health: String, detail: String) {
         handler(configId, health, detail)
+    }
+}
+
+private final class Trial: SourceResolverBridgeTrialCallback {
+    private let handler: ([SourceTale]) -> Void
+    init(_ handler: @escaping ([SourceTale]) -> Void) { self.handler = handler }
+    func onResult(outcome: String, title: String, detail: String, secondOutcome: String, secondTitle: String, secondDetail: String) {
+        let first = SourceTale(outcome: outcome, title: title, detail: detail)
+        handler(secondOutcome.isEmpty ? [first] : [first, SourceTale(outcome: secondOutcome, title: secondTitle, detail: secondDetail)])
     }
 }
 

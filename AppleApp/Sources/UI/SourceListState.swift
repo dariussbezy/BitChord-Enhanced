@@ -56,6 +56,28 @@ struct ConfigDocument: Codable, Identifiable, Hashable {
     }
 }
 
+/// What a source did for one song.
+struct SourceTale: Equatable {
+    let outcome: String
+    let title: String
+    let detail: String
+
+    var works: Bool { outcome == "FOUND" }
+
+    var text: String {
+        let end = detail.isEmpty ? "" : " · " + String(localized: String.LocalizationValue(detail))
+        switch outcome {
+        case "FOUND": return String(localized: "Works: “\(title)”") + end
+        case "COMPRESSED": return String(localized: "Has “\(title)” only compressed") + end
+        case "NOT_THERE": return String(localized: "Doesn’t have “\(title)”")
+        case "OTHER_LENGTH": return String(localized: "Has “\(title)” only in another length")
+        case "NO_AUDIO": return String(localized: "Has “\(title)”, but gave no audio") + end
+        case "UNREADABLE": return String(localized: "Its file for “\(title)” could not be read")
+        default: return String(localized: "Gave no answer for “\(title)”") + end
+        }
+    }
+}
+
 struct SourceHealthSnapshot {
     var name: String
     var detail: String
@@ -69,6 +91,9 @@ struct SourceHealthSnapshot {
     private(set) var configs: [ConfigDocument] = []
     private(set) var health: [String: SourceHealthSnapshot] = [:]
     private(set) var probing = Set<String>()
+    /// What each did for the last song it was asked for, by its id.
+    private(set) var activity: [String: [SourceTale]] = [:]
+    private(set) var trying: String?
     private(set) var hasLoaded = false
     private(set) var loading = false
     private(set) var loadError: String?
@@ -132,6 +157,28 @@ struct SourceHealthSnapshot {
         probing.remove(id)
         guard configs.contains(probe.config), let result else { return }
         health[id] = result
+    }
+
+    func refreshActivity(_ told: (String) -> [String]) {
+        for config in configs where config.kind == "ADDON" && trying != config.id {
+            let last = told(config.id)
+            guard last.count == 3 else { continue }
+            let tale = SourceTale(outcome: last[0], title: last[1], detail: last[2])
+            // A trial told two of them, and its second is the last one noted.
+            if activity[config.id]?.contains(tale) != true { activity[config.id] = [tale] }
+        }
+    }
+
+    func beginTrial(_ id: String) -> Bool {
+        guard trying == nil else { return false }
+        trying = id
+        activity[id] = nil
+        return true
+    }
+
+    func finishTrial(_ id: String, _ tales: [SourceTale]) {
+        trying = nil
+        activity[id] = tales
     }
 
     func beginChange(_ id: String) -> Bool {

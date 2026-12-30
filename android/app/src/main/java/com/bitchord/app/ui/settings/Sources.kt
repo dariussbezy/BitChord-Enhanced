@@ -35,6 +35,7 @@ import com.bitchord.app.ui.kit.Toast
 import com.bitchord.app.ui.kit.Toggle
 import com.bitchord.app.ui.kit.Type
 import com.bitchord.app.ui.kit.colors
+import com.bitchord.app.ui.kit.tap
 import com.bitchord.app.ui.kit.tr
 import com.bitchord.app.ui.pages.ShareSignIn
 import com.bitchord.app.ui.pages.SharesPage
@@ -60,6 +61,27 @@ private object SourceList {
     var all by mutableStateOf<List<ConfigDocument>?>(null)
     val health = mutableStateMapOf<String, Pair<String, String>>()
     var error by mutableStateOf(false)
+    /** What each did for the last song it was asked for. */
+    val tales = mutableStateMapOf<String, List<Tale>>()
+    var trying by mutableStateOf<String?>(null)
+
+    /** Has an addon find and open the song playing, or one that every catalogue has: that it answers says nothing yet about whether it helps. */
+    fun tryOut(id: String) {
+        if (trying != null) return
+        trying = id; tales -= id
+        val song = Player.current
+        SourceResolverBridge.tryOut(id, song?.title.orEmpty(), song?.artist.orEmpty(), song?.durationSeconds?.toInt() ?: 0) { outcome, title, detail, second, other, more ->
+            Player.scope.launch { tales[id] = listOfNotNull(Tale(outcome, title, detail), if (second.isEmpty()) null else Tale(second, other, more)); trying = null }
+        }
+    }
+    /** The song playing is asked for meanwhile, and this says what came of it. */
+    fun refresh() {
+        for (one in all.orEmpty()) if (one.kind == "ADDON" && trying != one.id) {
+            val tale = SourceResolverBridge.lastActivity(one.id).takeIf { it.size == 3 }?.let { Tale(it[0], it[1], it[2]) } ?: continue
+            if (tales[one.id]?.contains(tale) != true) tales[one.id] = listOf(tale)
+        }
+    }
+
     suspend fun load() {
         read()
         for (one in all.orEmpty().filter { it.enabled && it.needsServer && it.isComplete }) Player.scope.launch { health[one.id] = suspendCancellableCoroutine { wait -> SourceResolverBridge.health(one.id) { _, name, detail -> if (wait.isActive) wait.resume(name to detail) } } }
@@ -78,6 +100,23 @@ private object SourceList {
     fun proxied() { runCatching { setHttpProxy(SourceResolverBridge.globalProxyUrl()) } }
 }
 
+/** What a source did for one song. */
+private data class Tale(val outcome: String, val title: String, val detail: String) {
+    val works get() = outcome == "FOUND"
+    val text: String get() {
+        val end = if (detail.isEmpty()) "" else " · " + tr(detail)
+        return when (outcome) {
+            "FOUND" -> tr("Works: “%@”", title) + end
+            "COMPRESSED" -> tr("Has “%@” only compressed", title) + end
+            "NOT_THERE" -> tr("Doesn’t have “%@”", title)
+            "OTHER_LENGTH" -> tr("Has “%@” only in another length", title)
+            "NO_AUDIO" -> tr("Has “%@”, but gave no audio", title) + end
+            "UNREADABLE" -> tr("Its file for “%@” could not be read", title)
+            else -> tr("Gave no answer for “%@”", title) + end
+        }
+    }
+}
+
 @Composable
 fun SourcesPage() = SettingsForm(tr("Addons & Sources")) {
     LaunchedEffect(Unit) {
@@ -85,16 +124,23 @@ fun SourcesPage() = SettingsForm(tr("Addons & Sources")) {
         // What an addon calls itself and which copies it has are known once it has answered.
         runCatching { SourceRegistry.configs }.getOrNull()?.drop(1)?.collect { SourceList.read() }
     }
+    LaunchedEffect(Unit) { while (true) { SourceList.refresh(); kotlinx.coroutines.delay(3_000) } }
     val all = SourceList.all; Prefs.epoch
     if (all == null && SourceList.error) Section { RowBase(tr("Sources could not be read."), symbol = "exclamationmark.triangle", tint = colors.orange); ButtonRow(tr("Try Again")) { Player.scope.launch { SourceList.load() } } }
-    Section(footer = tr("Tried from top to bottom. An addon finds better copies of the songs you play and has its own place in Search.")) {
+    Section(footer = tr("Tried from top to bottom. An addon finds better copies of the songs you play and has its own place in Search. A song starts from YouTube Music and changes to the better copy once that has been checked.")) {
         if (all == null && !SourceList.error) Row(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) { Spinner(18.dp); Text(tr("Loading sources…"), Type.body, colors.secondary) }
         val addons = all.orEmpty().filter { it.kind == "ADDON" }
         for (one in all.orEmpty()) {
             val seen = SourceList.health[one.id]
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 9.dp, bottom = 9.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 SymbolIcon(when (seen?.first) { "ok" -> "checkmark.circle.fill"; "rejected" -> "exclamationmark.triangle.fill"; null -> "square.stack.3d.up"; else -> "wifi.slash" }, 18.dp, tint = when (seen?.first) { "ok" -> colors.green; "rejected" -> colors.red; else -> colors.secondary })
-                androidx.compose.foundation.layout.Column(Modifier.weight(1f)) { Text(one.displayName, Type.body, lines = 1); (seen?.second?.ifEmpty { null } ?: one.labels.joinToString(" · ").ifEmpty { null })?.let { Text(it, Type.footnote, colors.secondary, lines = 2) } }
+                androidx.compose.foundation.layout.Column(Modifier.weight(1f)) { Text(one.displayName, Type.body, lines = 1); (seen?.second?.ifEmpty { null } ?: one.labels.joinToString(" · ").ifEmpty { null })?.let { Text(tr(it), Type.footnote, colors.secondary, lines = 2) }
+                    if (one.kind == "ADDON" && one.enabled && one.isComplete && (seen == null || seen.first == "ok")) {
+                        for (tale in SourceList.tales[one.id].orEmpty()) Text(tale.text, Type.footnote, if (tale.works) colors.green else colors.secondary, lines = 3)
+                        if (SourceList.trying == one.id) Text(tr("Looking for a song…"), Type.footnote, colors.secondary)
+                        else Text(tr("Test with a Song"), Type.footnote, colors.accent.copy(alpha = if (SourceList.trying == null) 1f else 0.4f), Modifier.tap { SourceList.tryOut(one.id) }.padding(vertical = 4.dp))
+                    }
+                }
                 if (one.kind == "ADDON") MenuButton({ listOf(MenuBlock(listOfNotNull(
                     MenuRow(tr("Edit"), "pencil") { edit(one) },
                     if (addons.indexOf(one) > 0) MenuRow(tr("Move Up"), "arrow.up") { val order = addons.map { it.id }.toMutableList().apply { val at = indexOf(one.id); add(at - 1, removeAt(at)) }; SourceList.change { SourceResolverBridge.reorderAddons(order, it) } } else null,

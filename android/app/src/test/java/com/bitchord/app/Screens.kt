@@ -332,6 +332,8 @@ class Screens {
         fun answer(path: String, text: String) = server.createContext(path) { it.sendResponseHeaders(200, 0); it.responseBody.use { out -> out.write(text.toByteArray()) } }
         answer("/manifest.json", """{"id":"home","name":"Home Library","version":"1.2","resources":["search","stream"],"settings":[{"key":"quality","options":[{"value":"cd","label":"CD Lossless"},{"value":"hires","label":"Hi-Res 24-bit"}]}]}""")
         answer("/search", """{"tracks":[{"id":1,"title":"Neon Harbour","artist":"Lena Vale","duration":221,"audioQuality":"LOSSLESS"}]}""")
+        answer("/stream/", """{"url":"http://127.0.0.1:${server.address.port}/song","format":"flac","sampleRate":44100,"bitDepth":16}""")
+        answer("/song", "This is not music. ".repeat(20_000))
         server.start()
         try {
             com.music.bitchord.data.sources.SourceHostPolicy.setLocalNetworkOptIn(true)
@@ -342,6 +344,13 @@ class Screens {
             val known = com.music.bitchord.data.sources.SourceRegistry.config("home")!!
             assertEquals("Home Library", known.label); assertEquals(listOf("cd", "hires"), known.qualityOptions.map { it.value })
             assertEquals(listOf("Neon Harbour"), kotlinx.coroutines.runBlocking { com.bitchord.app.data.YouTube.addons("neon") }.map { it.title })
+            // A file that cannot be opened is not one that works, whatever the addon says of it.
+            com.music.bitchord.data.innertube.StreamDownloadBridge.networkStatus(true)
+            rule.onNodeWithText("Test with a Song").performClick(); settle("d_unread")
+            assertEquals("UNREADABLE", com.music.bitchord.data.sources.SourceResolverBridge.lastActivity("home").first())
+            com.music.bitchord.data.sources.StreamVerification.registerOpener { com.music.bitchord.data.sources.StreamFormat("flac", null, 44100, 16) }
+            rule.onNodeWithText("Test with a Song").performClick(); settle("d_tried")
+            assertEquals("FOUND", com.music.bitchord.data.sources.SourceResolverBridge.lastActivity("home").first())
             rule.onNodeWithContentDescription("More").performClick(); after(900); rule.onNodeWithText("Edit").performClick(); settle("d_edit")
         } finally { server.stop(0); com.music.bitchord.data.sources.SourceRegistry.remove("home") }
     }

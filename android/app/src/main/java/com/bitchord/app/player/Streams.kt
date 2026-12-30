@@ -24,7 +24,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where a song plays from. */
 data class ResolvedSource(
@@ -174,6 +176,26 @@ object Streams {
             origin = ResolvedSource.Origin.Substitute, youtubeVideoId = entry.videoId)
     } catch (e: StreamError) {
         null
+    }
+
+    /** What a file really holds: its opening is fetched the way a song's is, read, and put away again. */
+    internal suspend fun look(stream: com.music.bitchord.data.sources.SourceStream): StreamFormat? {
+        val requestId = "look:" + UUID.randomUUID()
+        val paths = java.util.Collections.synchronizedSet(HashSet<String>())
+        return try {
+            withTimeoutOrNull(25_000) {
+                val path = suspendCancellableCoroutine<String?> { wait ->
+                    val answer = StreamDownloadBridge.DownloadCallback { path, _ -> path?.let(paths::add); if (wait.isActive) wait.resume(path) }
+                    StreamDownloadBridge.streamSourceRequest(requestId, stream.url, stream.headers, answer, answer)
+                } ?: return@withTimeoutOrNull null
+                val held = runInterruptible(Dispatchers.IO) { runCatching { Player.engine?.verifyAudioSource(path, null) }.getOrNull() } ?: return@withTimeoutOrNull null
+                StreamFormat(held.format.codec, held.estimatedKbps?.toInt()?.takeIf { it > 0 }, held.format.sampleRate.toInt(), held.format.bitDepth.toInt().takeIf { it > 0 }, verified = true)
+            }
+        } finally {
+            StreamDownloadBridge.cancel(requestId)
+            for (path in paths.toList()) retired[path] = requestId
+            release()
+        }
     }
 
     // ---- Letting it arrive -------------------------------------------------
