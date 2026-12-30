@@ -652,3 +652,71 @@ fn swap_aligns_codec_delay_before_accepting_the_replacement() {
         harness.finish();
     }
 }
+
+/// A copy that brings half a second of its own before the song: refused as it
+/// is, taken once its beginning is known, with the playhead on the song's time.
+#[test]
+fn a_copy_with_another_beginning_is_taken_once_it_is_known() {
+    let (mut harness, low, _) = SwapHarness::new("swap-shifted");
+    let dir = low.parent().unwrap();
+    let write = |name: &str, lead: usize| {
+        let mut state = 7u32;
+        let mut frames: Vec<i16> = (0..44_100 * 10)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                ((state >> 16) as i16) / 5
+            })
+            .collect();
+        frames.splice(0..0, std::iter::repeat_n(0i16, lead));
+        let path = dir.join(name);
+        let bytes = frames.len() as u32 * 4;
+        let mut wav = Vec::new();
+        wav.extend(b"RIFF");
+        wav.extend((36 + bytes).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        wav.extend([1u16, 2].iter().flat_map(|v| v.to_le_bytes()));
+        wav.extend(44_100u32.to_le_bytes());
+        wav.extend((44_100u32 * 4).to_le_bytes());
+        wav.extend([4u16, 16].iter().flat_map(|v| v.to_le_bytes()));
+        wav.extend(b"data");
+        wav.extend(bytes.to_le_bytes());
+        for v in frames {
+            wav.extend(v.to_le_bytes());
+            wav.extend(v.to_le_bytes());
+        }
+        std::fs::write(&path, wav).unwrap();
+        path
+    };
+    let song = write("song.wav", 0);
+    let copy = write("copy.wav", 21_600);
+    // The folder is the same from one run to the next.
+    let _ = std::fs::remove_file(dir.join("copy.wav.shift"));
+    harness
+        .tx
+        .send(Command::Load { request: SwapHarness::source(&song, "Song", 96), reply: crossbeam_channel::bounded(1).0 })
+        .unwrap();
+    drain_frames(&mut harness.consumer, &harness.buffered, 44_100 * 2);
+    let mut swap = || {
+        let (reply, answer) = crossbeam_channel::bounded(1);
+        harness
+            .tx
+            .send(Command::SwapSource {
+                request: SwapHarness::source(&copy, "Song", 900),
+                crossfade_seconds: 0.1,
+                reply,
+            })
+            .unwrap();
+        answer.recv_timeout(Duration::from_secs(10)).expect("an answer")
+    };
+    assert!(swap().is_err(), "half a second out of step");
+    std::fs::write(dir.join("copy.wav.shift"), "0.4870").unwrap();
+    let info = swap().expect("in step");
+    assert!((info.duration_seconds - 10.0).abs() < 0.02, "{}", info.duration_seconds);
+    let before = harness.position.load(Ordering::Relaxed);
+    drain_frames(&mut harness.consumer, &harness.buffered, 44_100 * 2);
+    let after = harness.position.load(Ordering::Relaxed);
+    assert!(after >= before && after < 6_000, "{before} -> {after}");
+    assert_eq!(harness.nerd.lock().unwrap().swap_accepted, Some(true));
+    harness.finish();
+}

@@ -121,6 +121,14 @@ extension PlaybackController {
             // so ending ALL later does not resurrect dropped suggestions.
             repeatAllStash = []
             repeatAllStashSeed = nil
+            // Off means that none of them is played, those added already included.
+            let added = queue.enumerated().filter { $0.offset > playingIndex && $0.element.fromAutoplay }.map(\.element)
+            guard !added.isEmpty else { return }
+            added.forEach { QualityUpgrade.forget($0.id) }
+            queue = queue.enumerated().filter { $0.offset <= playingIndex || !$0.element.fromAutoplay }.map(\.element)
+            queueEditRevision &+= 1
+            persistSession()
+            syncEngineQueueNext()
         } else if repeatMode != .all {
             maybeAutoplay(force: true)
         }

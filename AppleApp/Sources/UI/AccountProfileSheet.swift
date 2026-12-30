@@ -18,6 +18,10 @@ struct AccountProfileSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var showingSignOutConfirm = false
+    #if os(iOS)
+    /// As tall as the list is, so that nothing on it has to be scrolled to.
+    @State private var whole: CGFloat = 560
+    #endif
 
     /// The account this sheet is showing, or nil for "whichever is selected".
     let scopedAccountId: String?
@@ -130,6 +134,11 @@ struct AccountProfileSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .onScrollGeometryChange(for: CGFloat.self) { list in
+                (list.contentSize.height + list.contentInsets.top + list.contentInsets.bottom).rounded(.up)
+            } action: { _, height in
+                if height > 200 { whole = height }
+            }
             .refreshable { await auth.refreshChannels() }
             .navigationTitle("Account")
             .navigationBarTitleDisplayMode(.inline)
@@ -140,7 +149,7 @@ struct AccountProfileSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.height(whole), .large])
         .presentationDragIndicator(.visible)
     }
     #endif

@@ -60,12 +60,13 @@ object StreamCache {
     }
 
     /** From now on the song at [path] is what plays for [id]. */
-    suspend fun verified(id: String, bytes: Long) = withContext(Dispatchers.IO) {
+    suspend fun verified(id: String, path: String) = withContext(Dispatchers.IO) {
+        val bytes = File(path).length()
         // It is put away just after its last byte came.
         repeat(20) {
             for (file in folder.listFiles { f -> f.name.startsWith(name(id + BETTER)) && f.name.endsWith(".json") }.orEmpty()) {
                 val note = note(file) ?: continue
-                if (note.bytes == bytes) { file.writeText(json.encodeToString(Note.serializer(), note.copy(verified = true))); return@withContext }
+                if (note.bytes == bytes) { FileShift.carry(path, songOf(file).path); file.writeText(json.encodeToString(Note.serializer(), note.copy(verified = true))); return@withContext }
             }
             kotlinx.coroutines.delay(500)
         }
@@ -104,6 +105,7 @@ object StreamCache {
                 // A second name for the same bytes: whoever is reading the first keeps reading.
                 to.delete()
                 runCatching { java.nio.file.Files.createLink(to.toPath(), from.toPath()) }.getOrElse { from.copyTo(to, overwrite = true) }
+                FileShift.carry(path, to.path)
                 File(to.path + ".json").writeText(json.encodeToString(Note.serializer(),
                     Note(id, codec, kbps, quality, loudnessDb, youtubeVideoId, seconds, to.length(), entries[id.substringBefore('#')])))
                 drop(id, path)
@@ -142,7 +144,7 @@ object StreamCache {
             if (total <= limit) break
             val song = songOf(file)
             total -= song.length() + file.length()
-            song.delete()
+            song.delete(); File(song.path + ".shift").delete()
             file.delete()
         }
     }

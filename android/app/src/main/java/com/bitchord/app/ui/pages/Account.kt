@@ -89,7 +89,7 @@ fun Avatar(url: String?, name: String, side: Dp) {
 
 /** The round button in a tab's corner. */
 @Composable
-fun AccountButton() = Pressable({ Sheets.show(Detent.Medium, Detent.Large) { AccountSheet() } }, Modifier.size(44.dp).glass(), scale = 0.9f, label = tr("Account")) {
+fun AccountButton() = Pressable({ Sheets.show(Detent.Fits) { AccountSheet() } }, Modifier.size(44.dp).glass(), scale = 0.9f, label = tr("Account")) {
     val name = Auth.accountName
     if (Auth.signedIn && !name.isNullOrEmpty()) Avatar(Auth.accountPhotoUrl, name, 36.dp) else SymbolIcon("person.fill", 17.dp, tint = colors.label.copy(alpha = 0.65f))
 }
@@ -108,7 +108,7 @@ private fun Line(symbol: String, title: String, tint: Color? = null, opens: Bool
 internal fun AccountSheet() {
     val close = LocalCloseSheet.current
     LaunchedEffect(Auth.listeningAs?.accountId) { Auth.refreshChannels() }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
         SheetBar(tr("Account"), leading = {}, trailing = { RoundButton("checkmark", tr("Done"), close) })
         Column(Modifier.padding(16.dp), Arrangement.spacedBy(20.dp)) {
             if (Auth.signedIn) {

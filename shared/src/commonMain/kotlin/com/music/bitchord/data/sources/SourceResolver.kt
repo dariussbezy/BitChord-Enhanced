@@ -562,7 +562,7 @@ object SourceResolver {
     }
 
     private fun upgradeLengthSlackSeconds(): Int =
-        runCatching { AppSettings.upgradeLengthSlackSeconds.value }.getOrDefault(3).coerceIn(0, 10)
+        runCatching { AppSettings.upgradeLengthSlackSeconds.value }.getOrDefault(AppSettings.DEFAULT_UPGRADE_LENGTH_SLACK_SECONDS).coerceIn(0, 10)
 
     /**
      * Whether anything outranks YouTube right now — i.e. whether a YouTube track is
@@ -758,7 +758,9 @@ object SourceResolver {
             // listener's audio for — or filing on their device under the name of the
             // track they asked for.
             if (strictLength) {
-                val close = matches.filter { TrackMatcher.withinSeconds(it, target, upgradeLengthSlackSeconds()) }
+                // Where nobody listens before it plays, the length is all there is to go by.
+                val slack = if (unknownLength) upgradeLengthSlackSeconds() else minOf(upgradeLengthSlackSeconds(), SAME_RECORDING_SEC)
+                val close = matches.filter { TrackMatcher.withinSeconds(it, target, slack) }
                 val silent = if (!unknownLength) emptyList() else matches.filter {
                     TrackMatcher.secondsOf(it.durationText) == null && TrackMatcher.sharesArtist(target.artist, it.artist)
                 }
@@ -843,6 +845,7 @@ object SourceResolver {
         trouble: SourceActivity.Trouble,
     ): SourceStream? {
         var unreadable = false
+        var unread: SourceStream? = null
         var cut: String? = null
         fun note(outcome: SourceActivity.Outcome, detail: String = "") = SourceActivity.note(source, SourceActivity.Note(outcome, target.title, detail))
         val wantsLossless = request is StreamRequest.Lossless
@@ -857,11 +860,19 @@ object SourceResolver {
             // The row this URL came from knows how long the recording is; the URL
             // itself doesn't. Carried along so a caller swapping this into a track
             // already playing can check it.
-            val stream = StreamVerification.verify(opened.copy(
+            val offered = opened.copy(
                 durationSec = length,
                 sourceConfigId = source.configId,
-            ), patient)
-            if (stream == null) { unreadable = true; continue }
+            )
+            val stream = StreamVerification.verify(offered, patient)
+            if (stream == null) {
+                unreadable = true
+                // Read from afar it may be refused where it can be fetched whole: some
+                // servers answer no question about a part of a file. The host that asked
+                // with all its time fetches it, and looks into it before it is used.
+                if (patient && allowLossless && offered.format.isLossless == true && unread == null) unread = offered
+                continue
+            }
             val served = stream.format
             if (!satisfiesRequest(request, stream)) {
                 DebugLog.d("${source.displayName} returned ${served.summary} above or without the requested ${request.kbpsCeiling}kbps cap")
@@ -898,7 +909,7 @@ object SourceResolver {
             cut != null -> note(SourceActivity.Outcome.OTHER_LENGTH, apart(cut, target))
             else -> note(SourceActivity.Outcome.NO_AUDIO, trouble.said.orEmpty())
         }
-        return settleFor
+        return settleFor ?: unread
     }
 
     /** Rejects a known unsupported codec before it can become the chosen stream. */

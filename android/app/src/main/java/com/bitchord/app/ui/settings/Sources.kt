@@ -155,8 +155,8 @@ fun SourcesPage() = SettingsForm(tr("Addons & Sources")) {
         }
         ButtonRow(tr("Add Addon…"), symbol = "plus") { edit(null) }
     }
-    val slack = (Prefs.get("upgrade_length_slack_seconds") as? Int) ?: 3
-    Section(tr("Matching"), tr("How far a source’s copy may differ in length and still count as the same song.")) { SliderRow(tr("Length Tolerance"), slack.toFloat(), AppSettings.MIN_UPGRADE_LENGTH_SLACK_SECONDS.toFloat()..AppSettings.MAX_UPGRADE_LENGTH_SLACK_SECONDS.toFloat(), "$slack s", 1f) { AppSettings.setUpgradeLengthSlackSeconds(it.toInt()) } }
+    val slack = (Prefs.get("upgrade_length_slack_seconds") as? Int) ?: AppSettings.DEFAULT_UPGRADE_LENGTH_SLACK_SECONDS
+    Section(tr("Matching"), tr("How far a source’s copy may differ in length and still be looked at. Its sound is compared with the song before it is used.")) { SliderRow(tr("Length Tolerance"), slack.toFloat(), AppSettings.MIN_UPGRADE_LENGTH_SLACK_SECONDS.toFloat()..AppSettings.MAX_UPGRADE_LENGTH_SLACK_SECONDS.toFloat(), "$slack s", 1f) { AppSettings.setUpgradeLengthSlackSeconds(it.toInt()) } }
     val proxy = AppSettings.proxyConfig
     Section(tr("Network")) {
         LinkRow(tr("WebDAV Library"), if (WebDav.configured) WebDav.subtitle else tr("Not Set Up")) { Sheets.show { WebDavSheet() } }

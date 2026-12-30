@@ -107,6 +107,22 @@ class AddonProtocolTest {
         assertEquals(SourceActivity.Outcome.OTHER_LENGTH to "4:22 ≠ 3:20", told())
     }
 
+    /** A server that answers no question about a part of a file is said to be so, and its file still offered to be fetched whole. */
+    @Test fun aFileThatCannotBeReadFromAfarIsLeftToWhoeverFetchesIt() = server {
+        manifest(); route("/search", """{"tracks":[{"id":"t1","title":"Low Tide","artist":"Lena Vale","duration":200}]}""")
+        val target = TrackMatcher.Target("Low Tide", "Lena Vale", 200)
+        StreamVerification.register(object : StreamVerification.Verifier {
+            override fun verify(url: String, headers: Map<String, String>, callback: StreamVerification.Callback) = callback.onResult(null, null, null, null)
+        })
+        try {
+            suspend fun found(patient: Boolean) = SourceResolver.bestAcross(listOf(source()), target, StreamRequest.Lossless, waitForAll = patient)?.second?.url
+            route("/stream/t1", """{"url":"https://cdn.example/a.flac","format":"flac"}""")
+            assertEquals(SourceActivity.Outcome.UNREADABLE, SourceResolver.tryOut(source(), target)!!.outcome)
+            assertEquals("https://cdn.example/a.flac", found(true)); assertNull(found(false))
+            route("/stream/t1", """{"url":"https://cdn.example/b.mp3","format":"mp3"}"""); assertNull(source().let { it.release(); SourceResolver.bestAcross(listOf(it), target, StreamRequest.Lossless, waitForAll = true) })
+        } finally { StreamVerification.register(null) }
+    }
+
     @Test fun lengthsAreReadHoweverTheyAreWritten() = server {
         manifest()
         for (written in listOf(""""duration":200""", """"duration":200123""", """"duration":"3:20"""", """"durationMs":200123""", """"duration_ms":"200123"""", """"durationSeconds":200.4""")) {

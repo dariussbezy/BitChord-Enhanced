@@ -512,3 +512,69 @@ fn lossy_codec_labels_use_decoder_identity_without_filename_fallbacks() {
         assert_eq!(super::codec::codec_label(&audio), name);
     }
 }
+
+/// A copy that begins later or sooner than the song is read on the song's own
+/// timeline: opened, sought and read to its end.
+#[test]
+fn a_file_with_another_beginning_is_read_on_the_songs_timeline() {
+    const RATE: usize = 8_000;
+    let folder = std::env::temp_dir().join(format!("bitchord-shift-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("copy.wav");
+    let frames = RATE * 3;
+    let value = |i: usize| (i % 30_000) as i16 + 1;
+    let mut wav = Vec::new();
+    wav.extend(b"RIFF");
+    wav.extend((36 + frames as u32 * 4).to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    wav.extend(16u32.to_le_bytes());
+    wav.extend(1u16.to_le_bytes());
+    wav.extend(2u16.to_le_bytes());
+    wav.extend((RATE as u32).to_le_bytes());
+    wav.extend((RATE as u32 * 4).to_le_bytes());
+    wav.extend(4u16.to_le_bytes());
+    wav.extend(16u16.to_le_bytes());
+    wav.extend(b"data");
+    wav.extend((frames as u32 * 4).to_le_bytes());
+    for i in 0..frames {
+        wav.extend(value(i).to_le_bytes());
+        wav.extend(value(i).to_le_bytes());
+    }
+    std::fs::write(&path, wav).unwrap();
+    let source = SourceKind::parse(path.to_str().unwrap());
+    let all = |decoder: &mut SymphoniaDecoder| {
+        let mut out: Vec<i32> = Vec::new();
+        loop {
+            let part = decoder.read_stereo(1_000).unwrap();
+            if part.is_empty() {
+                return out;
+            }
+            out.extend(part.chunks_exact(2).map(|f| (f[0] * 32_768.0).round() as i32));
+        }
+    };
+    // `seconds` is where the song's zero lies in the file.
+    for seconds in [0.5f64, -0.25] {
+        std::fs::write(folder.join("copy.wav.shift"), format!("{seconds}\n")).unwrap();
+        let moved = (seconds * RATE as f64) as i64;
+        let expected = |from: usize| -> Vec<i32> {
+            (from as i64 + moved..frames as i64).map(|i| if i < 0 { 0 } else { value(i as usize) as i32 }).collect()
+        };
+        for block in [true, false] {
+            let mut decoder = SymphoniaDecoder::open_inner(&source, &Default::default(), block).unwrap();
+            assert!((decoder.duration_seconds().unwrap() - (3.0 - seconds)).abs() < 1e-6);
+            assert_eq!(decoder.position_seconds(), 0.0);
+            assert!(all(&mut decoder) == expected(0), "from the start, {seconds}");
+            for at in [1.25f64, 0.1, 0.0] {
+                decoder.seek_seconds(at).unwrap();
+                assert!((decoder.position_seconds() - at).abs() < 2e-4, "{at}: {}", decoder.position_seconds());
+                assert!(all(&mut decoder) == expected((at * RATE as f64) as usize), "from {at}, {seconds}");
+            }
+        }
+    }
+    for nonsense in ["", "nan", "1e9", "later"] {
+        std::fs::write(folder.join("copy.wav.shift"), nonsense).unwrap();
+        let decoder = SymphoniaDecoder::open(&source, &Default::default()).unwrap();
+        assert!((decoder.duration_seconds().unwrap() - 3.0).abs() < 1e-6);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}

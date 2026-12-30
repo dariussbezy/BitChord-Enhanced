@@ -39,6 +39,7 @@ final class NativeStreamVerifier: StreamVerificationVerifier, @unchecked Sendabl
                     bitDepth: KotlinInt(value: Int32(clamping: result.format.bitDepth))
                 )
             } catch {
+                PlaybackDebugLog.shared.record("a source's file could not be read: \(error)")
                 callback.onResult(codec: nil, kbps: nil, sampleRateHz: nil, bitDepth: nil)
             }
         }

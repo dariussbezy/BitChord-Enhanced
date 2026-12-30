@@ -97,6 +97,9 @@ check(shuffledSeed.first?.id == "high" && Set(shuffledSeed.map(\.id)) == Set(que
 let mixed = [track("played-auto", autoplay: true), track("seed"), track("manual"), track("old-auto", autoplay: true)]
 check(PlaybackQueuePolicy.appendingFill(mixed, extras: [track("new-1", autoplay: true), track("manual", autoplay: true)]).map(\.id) == mixed.map(\.id) + ["new-1"], "A fill appends only, never removes, reorders or duplicates")
 check(PlaybackQueuePolicy.fillRoom(mixed, after: 1) == PlaybackQueuePolicy.autoplayTarget - PlaybackQueuePolicy.autoplayIndices(mixed, after: 1).count, "Fill room counts only upcoming recommendations")
+let playingList = (0..<6).map { track("list-\($0)", order: $0) }
+check(PlaybackQueuePolicy.fillRoom(playingList, after: 0) == 0, "Nothing is put after a list while it plays")
+check(PlaybackQueuePolicy.fillRoom(playingList, after: 3) == PlaybackQueuePolicy.autoplayTarget, "A list about to end is followed")
 check(!PlaybackQueuePolicy.shouldRefillAutoplay(upcomingCount: 3), "Natural handoff leaves a three-item queue alone")
 check(PlaybackQueuePolicy.shouldRefillAutoplay(upcomingCount: 2), "Natural handoff refills below the three-item watermark")
 func context(_ source: String = "yt:seed", index: Int = 0, generation: UInt64 = 1, edit: UInt64 = 0, session: Int64 = 1) -> AutoplayRefreshState.Context {

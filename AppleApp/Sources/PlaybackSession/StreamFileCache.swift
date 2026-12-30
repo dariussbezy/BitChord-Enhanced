@@ -236,6 +236,7 @@ actor StreamFileCache {
             // Leave `path` in place: the decoder may still be reading that file.
         }
         DiskCache.allowLockedPlayback(dest)
+        FileShift.carry(from: path, to: dest.path)
         guard let bytes = (try? fm.attributesOfItem(atPath: dest.path)[.size]) as? NSNumber,
               let hash = hashFile(dest.path), bytes.int64Value > 0 else { return }
         let playbackMediaId = videoId.contains("#") ? String(videoId.prefix(while: { $0 != "#" })) : nil
@@ -307,6 +308,7 @@ actor StreamFileCache {
         verifiedSources[cacheKey] = (hash, mediaID)
         let cached = cachedURL(for: cacheKey)
         guard var manifest = metadata(at: cached.path), manifest.sha256 == hash else { return }
+        FileShift.carry(from: sourcePath, to: cached.path)
         manifest.recordingVerified = true; manifest.playbackMediaId = mediaID
         guard let data = try? JSONEncoder().encode(manifest), (try? data.write(to: manifestURL(cached.path), options: .atomic)) != nil else { return }
         _ = aliasedFiles(for: mediaID)
@@ -429,14 +431,14 @@ actor StreamFileCache {
         for file in aliasedFiles(for: videoId) {
             artworkTasks.removeValue(forKey: file.path)?.task.cancel()
             OfflineArtworkStore.remove(audioPath: file.path)
-            try? fm.removeItem(at: file); try? fm.removeItem(at: manifestURL(file.path))
+            try? fm.removeItem(at: file); try? fm.removeItem(at: manifestURL(file.path)); FileShift.remove(file.path)
         }
         aliases?[videoId] = nil
         for ext in Self.extensions {
             let url = folder.appendingPathComponent("\(Self.sanitized(videoId)).\(ext)")
             if fm.fileExists(atPath: url.path) {
                 artworkTasks.removeValue(forKey: url.path)?.task.cancel()
-                try? fm.removeItem(at: url); try? fm.removeItem(at: manifestURL(url.path))
+                try? fm.removeItem(at: url); try? fm.removeItem(at: manifestURL(url.path)); FileShift.remove(url.path)
                 OfflineArtworkStore.remove(audioPath: url.path)
             }
         }
@@ -467,6 +469,7 @@ actor StreamFileCache {
                 let bytes = Int64((try? part.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
                 if (try? files.removeItem(at: part)) != nil { total -= bytes }
             }
+            FileShift.remove(file.path)
             verifiedFiles[file.path] = nil
         }
     }

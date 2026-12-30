@@ -227,7 +227,7 @@ class Screens {
         bar.performTouchInput { repeat(6) { moveBy(androidx.compose.ui.geometry.Offset(12f, 0f)); advanceEventTime(16) } }
         after(250); shoot("g_drop"); bar.performTouchInput { up() }; after(1500); shoot("g_after")
         Navigation.choose(com.bitchord.app.ui.root.Tab.Home); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(1500)
-        com.bitchord.app.ui.kit.Sheets.show(com.bitchord.app.ui.kit.Detent.Medium, com.bitchord.app.ui.kit.Detent.Large) { com.bitchord.app.ui.pages.AccountSheet() }
+        com.bitchord.app.ui.kit.Sheets.show(com.bitchord.app.ui.kit.Detent.Fits) { com.bitchord.app.ui.pages.AccountSheet() }
         after(1500); shoot("g_sheet")
     }
 

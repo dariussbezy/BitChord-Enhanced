@@ -78,6 +78,33 @@ impl SourceKind {
 /// symphonia cannot probe at all. Callers cannot tell them apart.
 pub struct SymphoniaDecoder {
     inner: DecoderInner,
+    shift: Shift,
+}
+
+/// A better copy of a song may begin a little sooner or later than the upload
+/// its lyrics, its mix and the playhead go by. How much is written beside the
+/// file, in `<file>.shift`: song time `t` is the file's `t + seconds`. Every
+/// reader opens a file here, so past this point the two have one timeline.
+#[derive(Default)]
+struct Shift {
+    seconds: f64,
+    /// Silent frames before a file that begins later, and how many are left.
+    lead: u64,
+    left: u64,
+}
+
+impl Shift {
+    /// More than this is another cut, not another beginning.
+    const LONGEST: f64 = 30.0;
+
+    fn beside(source: &SourceKind) -> f64 {
+        let SourceKind::Path(path) = source else { return 0.0 };
+        std::fs::read_to_string(format!("{path}.shift"))
+            .ok()
+            .and_then(|text| text.trim().parse::<f64>().ok())
+            .filter(|s| s.is_finite() && s.abs() <= Self::LONGEST)
+            .unwrap_or(0.0)
+    }
 }
 
 enum DecoderInner {
@@ -149,6 +176,23 @@ impl SymphoniaDecoder {
         headers: &HashMap<String, String>,
         block_on_growth: bool,
     ) -> Result<Self, DecodeError> {
+        let mut decoder = Self::open_file(source, headers, block_on_growth)?;
+        let seconds = Shift::beside(source);
+        if seconds != 0.0 {
+            let lead = ((-seconds).max(0.0) * decoder.sample_rate() as f64).round() as u64;
+            decoder.shift = Shift { seconds, lead, left: lead };
+            if seconds > 0.0 {
+                decoder.seek_seconds(0.0)?;
+            }
+        }
+        Ok(decoder)
+    }
+
+    fn open_file(
+        source: &SourceKind,
+        headers: &HashMap<String, String>,
+        block_on_growth: bool,
+    ) -> Result<Self, DecodeError> {
         let mss: MediaSourceStream = match source {
             SourceKind::Path(path) => {
                 let boxed: Box<dyn MediaSource> = if GrowingFile::is_growing(path) {
@@ -206,11 +250,13 @@ impl SymphoniaDecoder {
             );
             return Ok(Self {
                 inner: DecoderInner::Dsd(decoder),
+                shift: Shift::default(),
             });
         }
 
         Ok(Self {
             inner: DecoderInner::Symphonia(SymphoniaState::open(mss, hint, source)?),
+            shift: Shift::default(),
         })
     }
 
@@ -252,10 +298,11 @@ impl SymphoniaDecoder {
 
     /// Source-domain duration in seconds, when the container declares it.
     pub fn duration_seconds(&self) -> Option<f64> {
-        match &self.inner {
+        let whole = match &self.inner {
             DecoderInner::Symphonia(s) => s.duration_seconds(),
             DecoderInner::Dsd(d) => d.duration_seconds(),
-        }
+        };
+        whole.map(|seconds| (seconds - self.shift.seconds).max(0.0))
     }
 
     /// Source-domain frames decoded since open/last seek.
@@ -270,10 +317,14 @@ impl SymphoniaDecoder {
     /// A compressed seek keeps decoder preroll pending until the first read,
     /// but those discarded frames must not move the playback position back.
     pub fn position_seconds(&self) -> f64 {
-        match &self.inner {
+        if self.shift.left > 0 {
+            return (self.shift.lead - self.shift.left) as f64 / self.sample_rate() as f64;
+        }
+        let position = match &self.inner {
             DecoderInner::Symphonia(s) => s.position_seconds(),
             DecoderInner::Dsd(d) => d.position_seconds(),
-        }
+        };
+        if self.shift.seconds == 0.0 { position } else { (position - self.shift.seconds).max(0.0) }
     }
 
     pub fn sanitized_samples(&self) -> u64 {
@@ -299,6 +350,13 @@ impl SymphoniaDecoder {
 
     /// Seeks to `seconds` in source time.
     pub fn seek_seconds(&mut self, seconds: f64) -> Result<(), DecodeError> {
+        let seconds = if self.shift.seconds == 0.0 {
+            seconds
+        } else {
+            let wanted = seconds.max(0.0) + self.shift.seconds;
+            self.shift.left = (((-wanted).max(0.0) * self.sample_rate() as f64).round() as u64).min(self.shift.lead);
+            wanted.max(0.0)
+        };
         match &mut self.inner {
             DecoderInner::Symphonia(s) => s.seek_seconds(seconds),
             DecoderInner::Dsd(d) => d.seek_seconds(seconds),
@@ -308,6 +366,11 @@ impl SymphoniaDecoder {
     /// Reads up to `max_frames` source-domain frames as interleaved stereo
     /// f32 (mono is upmixed; >2 channels fold onto L/R). Empty slice = EOS.
     pub fn read_stereo(&mut self, max_frames: usize) -> Result<Vec<f32>, DecodeError> {
+        if self.shift.left > 0 && max_frames > 0 {
+            let silent = self.shift.left.min(max_frames as u64);
+            self.shift.left -= silent;
+            return Ok(vec![0.0; silent as usize * 2]);
+        }
         match &mut self.inner {
             DecoderInner::Symphonia(s) => s.read_stereo(max_frames),
             DecoderInner::Dsd(d) => d.read_stereo(max_frames),

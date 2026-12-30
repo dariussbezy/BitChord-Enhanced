@@ -266,7 +266,7 @@ object Streams {
             }
             for ((path, id) in retired) {
                 if (held(id) || read(path)) continue
-                for (end in listOf("", ".grow", ".len", ".complete", ".failed", ".rendition-changed", ".playback-cancelled")) File(path + end).delete()
+                for (end in listOf("", ".grow", ".len", ".complete", ".failed", ".rendition-changed", ".playback-cancelled", ".shift")) File(path + end).delete()
                 retired.remove(path)
             }
         }

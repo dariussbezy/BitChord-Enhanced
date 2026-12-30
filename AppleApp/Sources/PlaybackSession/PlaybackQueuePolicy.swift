@@ -135,7 +135,10 @@ enum PlaybackQueuePolicy {
 
     /// Room left in the recommendation tail before it reaches [autoplayTarget].
     static func fillRoom(_ queue: [QueueEntry], after index: Int) -> Int {
-        autoplayTarget - autoplayIndices(queue, after: index).count
+        // A list that is playing is what was asked for. Nothing is put after it
+        // until it is about to end; the low water refill adds it then.
+        listIndices(queue, after: index).count >= autoplayRefillThreshold
+            ? 0 : autoplayTarget - autoplayIndices(queue, after: index).count
     }
 
     /// A fill's only effect on the queue: new entries appended. Nothing already

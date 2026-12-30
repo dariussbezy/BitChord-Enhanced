@@ -103,7 +103,8 @@ object QueuePolicy {
     fun replacing(queue: List<QueueEntry>, rows: List<Int>, with: List<QueueEntry>): List<QueueEntry> =
         queue.toMutableList().apply { rows.zip(with).forEach { (row, entry) -> this[row] = entry } }
 
-    fun fillRoom(queue: List<QueueEntry>, after: Int) = AUTOPLAY_TARGET - upcoming(queue, after, Tier.Autoplay).size
+    /** A list that is playing is what was asked for: nothing is put after it until it is about to end. */
+    fun fillRoom(queue: List<QueueEntry>, after: Int) = if (upcoming(queue, after, Tier.Context).size >= REFILL_BELOW) 0 else AUTOPLAY_TARGET - upcoming(queue, after, Tier.Autoplay).size
 
     fun score(fit: Double?, affinity: Double, playedAt: Double?, now: Double): Double {
         val recent = (playedAt ?: 0.0) > now - 14 * 24 * 3600 * 1000.0

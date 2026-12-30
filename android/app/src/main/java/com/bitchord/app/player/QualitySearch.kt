@@ -111,9 +111,14 @@ object QualitySearch {
         val told = withContext(Dispatchers.Default) { NextSong.turns.withLock { sameRecording(original, better.source) } }
         Log.note(if (told == null) "the other copy could not be compared" else "the other copy: same=%b distance=%.3f worst=%.3f offset=%.2f s".format(java.util.Locale.ROOT, told.same, told.distance, told.worst, told.offset), entry.id)
         if (told?.same != true) return null
-        // Next time it plays from its first second. Not where it starts later or
-        // sooner than the song the words were timed on.
-        if (kotlin.math.abs(told.offset) <= 0.1) Player.scope.launch { StreamCache.verified(entry.id, File(better.source).length()) }
+        // A source's word is not the file's.
+        if (better.lossless) {
+            val held = withContext(Dispatchers.IO) { runCatching { Player.engine?.verifyAudioSource(better.source, null) }.getOrNull() }
+            if (held?.format?.losslessPcm != true) { Log.note("the other copy was said to be lossless, holds ${held?.format?.codec ?: "nothing that can be read"}", entry.id); return null }
+        }
+        if (!FileShift.add(told.offset, better.source)) { Log.note("the other copy begins at another place of the song", entry.id); return null }
+        // Next time it plays from its first second.
+        Player.scope.launch { StreamCache.verified(entry.id, better.source) }
         return better
     }
 

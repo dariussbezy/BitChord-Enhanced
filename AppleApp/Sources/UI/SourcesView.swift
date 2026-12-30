@@ -35,7 +35,7 @@ struct SourcesView: View {
     @State private var editingGlobalProxy = false
     @State private var webDavStore = WebDavStore.shared
     @State private var upgradeLengthSlackSeconds = Int(
-        PlatformSettings.shared.getInt(key: "upgrade_length_slack_seconds", default: 3)
+        PlatformSettings.shared.getInt(key: "upgrade_length_slack_seconds", default: AppSettings.shared.DEFAULT_UPGRADE_LENGTH_SLACK_SECONDS)
     )
     /// iOS only: `EditMode` does not exist on macOS, where the list is reordered
     /// by click-to-move instead.
@@ -84,7 +84,7 @@ struct SourcesView: View {
             } header: {
                 Text("Matching")
             } footer: {
-                Text("How far a source’s copy may differ in length and still count as the same song.")
+                Text("How far a source’s copy may differ in length and still be looked at. Its sound is compared with the song before it is used.")
             }
 
             Section {

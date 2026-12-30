@@ -10,7 +10,7 @@ class UpgradeLengthSlackTest {
     fun `slack is bounded persisted and included in settings backup`() {
         val old = AppSettings.upgradeLengthSlackSeconds.value
         try {
-            assertEquals(3, AppSettings.DEFAULT_UPGRADE_LENGTH_SLACK_SECONDS)
+            assertEquals(10, AppSettings.DEFAULT_UPGRADE_LENGTH_SLACK_SECONDS)
             assertEquals(0, AppSettings.MIN_UPGRADE_LENGTH_SLACK_SECONDS)
             assertEquals(10, AppSettings.MAX_UPGRADE_LENGTH_SLACK_SECONDS)
             AppSettings.setUpgradeLengthSlackSeconds(-2)

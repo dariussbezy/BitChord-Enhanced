@@ -7,7 +7,7 @@ import BitChordShared
 enum RecordingIdentityVerifier {
     private actor Worker {
         private var acceptedFiles: Set<String> = []
-        func matches(videoID: String, reference: String, candidate: String, allowTimingEdits: Bool, urgent: Bool) async -> Bool {
+        func matches(videoID: String, reference: String, candidate: String, allowTimingEdits: Bool, urgent: Bool, standsIn: Bool) async -> Bool {
             func stamp(_ path: String) -> String {
                 let attributes = (try? FileManager.default.attributesOfItem(atPath: path)) ?? [:]
                 let bytes = (attributes[.size] as? NSNumber)?.int64Value ?? -1
@@ -32,8 +32,13 @@ enum RecordingIdentityVerifier {
                 }
                 PlaybackDebugLog.shared.record(String(format: "recording identity accepted=%@ distance=%.3f worst=%.3f offset=%.2fs",
                     verdict.same ? "true" : "false", verdict.distance, verdict.worst, verdict.offset), about: videoID)
-                if verdict.same { accept(key) }
-                return verdict.same
+                guard verdict.same else { return false }
+                if standsIn, !FileShift.add(verdict.offset, to: candidate) {
+                    PlaybackDebugLog.shared.record("recording identity rejected: it begins at another place of the song", about: videoID)
+                    return false
+                }
+                accept(key)
+                return true
             }
             let align: @Sendable () -> VersionAlignmentRec? = {
                 Task.isCancelled ? nil : alignVersions(songPath: reference, otherPath: candidate)
@@ -60,8 +65,10 @@ enum RecordingIdentityVerifier {
     private static let worker = Worker()
 
     /// `urgent`: playback is waiting on the answer, so it skips the analysis
-    /// turns rather than waiting out a transition plan.
-    @MainActor static func matches(videoId: String, candidate: String, allowTimingEdits: Bool = false, urgent: Bool = false) async -> Bool {
+    /// turns rather than waiting out a transition plan. `standsIn`: the file is to
+    /// play in the song's place, and is given the song's beginning.
+    @MainActor static func matches(videoId: String, candidate: String, allowTimingEdits: Bool = false, urgent: Bool = false,
+                                   standsIn: Bool = false) async -> Bool {
         PlaybackController.retainVerificationStream(videoId)
         defer { PlaybackController.releaseVerificationStream(videoId) }
         do {
@@ -80,7 +87,7 @@ enum RecordingIdentityVerifier {
             guard try await settled(reference), try await settled(candidate) else { return false }
             if reference == candidate { return true }
             let matched = await worker.matches(videoID: videoId, reference: reference, candidate: candidate,
-                                               allowTimingEdits: allowTimingEdits, urgent: urgent)
+                                               allowTimingEdits: allowTimingEdits, urgent: urgent, standsIn: standsIn)
             return matched && !Task.isCancelled
         } catch { return false }
     }

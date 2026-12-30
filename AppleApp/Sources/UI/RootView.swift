@@ -1174,6 +1174,9 @@ struct PlaybackPillMount: ViewModifier {
     @State private var searchProbeAreaSize: CGSize = .zero
     /// The focused native search field's frame in that area's coordinate space.
     @State private var focusedSearchFieldFrame: CGRect?
+    /// The page is being pulled back down: the bar and the pill open again.
+    @State private var opensBars = false
+    @Environment(AppModel.self) private var appModel
     /// The pill's measured height, seeded with its resting height so the first
     /// frame after the keyboard appears is already placed correctly.
     @State private var keyboardPillHeight: CGFloat = 56
@@ -1194,7 +1197,10 @@ struct PlaybackPillMount: ViewModifier {
             // iPhone from 26: Music's own bottom accessory, full width. A scroll
             // down minimizes the tab bar and the pill drops into it, between
             // the selected tab and Search.
-            accessory(content.tabBarMinimizeBehavior(.onScrollDown))
+            // Going back up opens it again at once. By itself it waited for the
+            // top of the page.
+            accessory(content.tabBarMinimizeBehavior(opensBars ? .never : .onScrollDown))
+                .background { PullWatch { if opensBars != $0, !appModel.nowPlayingPresented { opensBars = $0 } } }
                 .overlay(alignment: .bottom) { keyboardPill }
                 .overlay {
                     // Fills the same area as the pill overlay, so the field
@@ -1471,6 +1477,93 @@ private struct NativeSearchFieldProbe: UIViewRepresentable {
 #endif
 
 #if os(iOS)
+/// Which way the finger on the page takes it: `true` once it has pulled the page
+/// down a little, `false` once it pushes it up again. Sees touches, takes none.
+private struct PullWatch: UIViewRepresentable {
+    let turned: (Bool) -> Void
+
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: Probe, context: Context) {
+        view.watcher.turned = turned
+    }
+
+    static func dismantleUIView(_ view: Probe, coordinator: ()) { view.leave() }
+
+    final class Probe: UIView {
+        fileprivate let watcher = Watcher()
+        private weak var watched: UIWindow?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            leave()
+            window?.addGestureRecognizer(watcher)
+            watched = window
+        }
+
+        func leave() {
+            watched?.removeGestureRecognizer(watcher)
+            watched = nil
+        }
+    }
+
+    fileprivate final class Watcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
+        /// How far a finger goes before it means something.
+        private static let back: CGFloat = 28, on: CGFloat = 12
+        var turned: ((Bool) -> Void)?
+        private var from: CGPoint?
+        private var last: Bool?
+
+        init() {
+            super.init(target: nil, action: nil)
+            cancelsTouchesInView = false
+            delaysTouchesBegan = false
+            delaysTouchesEnded = false
+            delegate = self
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            from = touches.first?.location(in: nil)
+            last = nil
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard let start = from, let now = touches.first?.location(in: nil) else { return }
+            let down = now.y - start.y
+            // A row of covers going sideways is not the page.
+            guard abs(down) > abs(now.x - start.x) else { return }
+            // Measured from where it turned round, not from where it began.
+            if last == true, down > 0 { from = now }
+            if last == false, down < 0 { from = now }
+            if down > Self.back, last != true { say(true, at: now) }
+            if down < -Self.on, last != false { say(false, at: now) }
+        }
+
+        private func say(_ pulled: Bool, at point: CGPoint) {
+            last = pulled
+            from = point
+            turned?(pulled)
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finish(event) }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finish(event) }
+
+        private func finish(_ event: UIEvent) {
+            guard event.allTouches?.contains(where: { $0.phase != .ended && $0.phase != .cancelled }) != true else { return }
+            from = nil
+            state = .failed
+        }
+
+        override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+        override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+}
+
 /// The pill in the iPhone's bottom accessory, told whether the minimized tab
 /// bar has it inline.
 @available(iOS 26.0, *)

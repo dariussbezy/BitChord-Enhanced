@@ -378,6 +378,32 @@ extension PlaybackController {
         return ids.contains(upgradeFor)
     }
 
+    /// The better copy on disk: as it is, from the cache, or fetched. A second try
+    /// at the same song does not fetch it again.
+    nonisolated private static func fetched(_ stream: QualityUpgrade.Candidate, for mediaId: String) async -> String? {
+        if stream.url.hasPrefix("/") || stream.url.hasPrefix("file:") {
+            let local = stream.url.hasPrefix("file:") ? (URL(string: stream.url)?.path ?? stream.url) : stream.url
+            return FileManager.default.fileExists(atPath: local) ? local : nil
+        }
+        let key = "\(mediaId)#\(QualityUpgrade.upgraded)"
+        if let kept = await StreamFileCache.shared.path(for: key, allowQualityFallback: true) { return kept }
+        return try? await streamViaKtor(
+            videoId: key, url: stream.url, headers: stream.headers,
+            codec: stream.format.codec ?? "unknown", kbps: stream.format.kbps ?? 0,
+            durationSeconds: stream.durationSec
+        )
+    }
+
+    /// A source's word is not the file's: one that was said to be lossless and is
+    /// not has nothing to stand in for.
+    nonisolated private static func holds(_ path: String, whatWasSaid stream: QualityUpgrade.Candidate, about mediaId: String) -> Bool {
+        guard stream.format.lossless else { return true }
+        let held = NativeStreamVerifier.verifyCachedFile(path)
+        if held?.format.losslessPcm == true { return true }
+        PlaybackDebugLog.shared.record("replacement rejected: said to be lossless, holds \(held?.format.codec ?? "nothing that can be read")", about: mediaId)
+        return false
+    }
+
     nonisolated private func installUpgradedIncoming(
         mediaId: String,
         stream: QualityUpgrade.Candidate,
@@ -387,26 +413,13 @@ extension PlaybackController {
         engine: PlayerEngine,
         log: PlaybackDebugLog
     ) async {
-        let path: String?
-        if stream.url.hasPrefix("/") || stream.url.hasPrefix("file:") {
-            let local = stream.url.hasPrefix("file:")
-                ? (URL(string: stream.url)?.path ?? stream.url)
-                : stream.url
-            path = FileManager.default.fileExists(atPath: local) ? local : nil
-        } else {
-            path = try? await Self.streamViaKtor(
-                videoId: "\(mediaId)#\(QualityUpgrade.upgraded)",
-                url: stream.url,
-                headers: stream.headers, codec: stream.format.codec ?? "unknown", kbps: stream.format.kbps ?? 0,
-                durationSeconds: stream.durationSec
-            )
-        }
-        guard let path else {
+        guard let path = await Self.fetched(stream, for: mediaId) else {
             QualityUpgrade.forget(mediaId)
             log.record("upgrade audition failed", about: mediaId)
             return
         }
-        guard await RecordingIdentityVerifier.matches(videoId: mediaId, candidate: path, allowTimingEdits: entry.isVideo) else {
+        guard await RecordingIdentityVerifier.matches(videoId: mediaId, candidate: path, allowTimingEdits: entry.isVideo, standsIn: true),
+              Self.holds(path, whatWasSaid: stream, about: mediaId) else {
             guard !Task.isCancelled else { return }
             QualityUpgrade.refuseUpgrades(mediaId); QualityUpgrade.forget(mediaId)
             await StreamFileCache.shared.forget(videoId: "\(mediaId)#\(QualityUpgrade.upgraded)")
@@ -585,27 +598,15 @@ extension PlaybackController {
             return
         }
         QualityUpgrade.beginAudition(mediaId)
-        let warmed: String?
-        if stream.url.hasPrefix("/") || stream.url.hasPrefix("file:") {
-            let path = stream.url.hasPrefix("file:")
-                ? (URL(string: stream.url)?.path ?? stream.url)
-                : stream.url
-            warmed = FileManager.default.fileExists(atPath: path) ? path : nil
-        } else {
-            warmed = try? await Self.streamViaKtor(
-                videoId: "\(mediaId)#\(QualityUpgrade.upgraded)",
-                url: stream.url,
-                headers: stream.headers, codec: stream.format.codec ?? "unknown", kbps: stream.format.kbps ?? 0,
-                durationSeconds: stream.durationSec
-            )
-        }
+        let warmed = await Self.fetched(stream, for: mediaId)
         QualityUpgrade.endAudition(mediaId)
         guard let path = warmed else {
             QualityUpgrade.forget(mediaId)
             log.record("upgrade audition failed", about: mediaId)
             return
         }
-        guard await RecordingIdentityVerifier.matches(videoId: mediaId, candidate: path, allowTimingEdits: entry.isVideo) else {
+        guard await RecordingIdentityVerifier.matches(videoId: mediaId, candidate: path, allowTimingEdits: entry.isVideo, standsIn: true),
+              Self.holds(path, whatWasSaid: stream, about: mediaId) else {
             guard !Task.isCancelled else { return }
             QualityUpgrade.refuseUpgrades(mediaId); QualityUpgrade.forget(mediaId)
             await StreamFileCache.shared.forget(videoId: "\(mediaId)#\(QualityUpgrade.upgraded)")
@@ -782,7 +783,9 @@ extension PlaybackController {
             log.record("upgrade waits for a clearer moment: \(message)", about: mediaId)
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled else { return }
-            await performSwap(mediaId: mediaId, stream: stream, entry: entry, generation: generation,
+            var local = stream
+            local.url = path
+            await performSwap(mediaId: mediaId, stream: local, entry: entry, generation: generation,
                               accountGeneration: accountGeneration, engine: engine, log: log, attempt: attempt + 1)
         } catch {
             QualityUpgrade.refuseUpgrades(mediaId)

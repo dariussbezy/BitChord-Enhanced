@@ -817,7 +817,7 @@ extension PlaybackController {
             }
         }
         for (path, mediaID) in retired where !mediaIDs.contains(mediaID) && !sourceHasPlaybackReaders(source: path) {
-            for suffix in ["", ".grow", ".len", ".complete", ".failed", ".rendition-changed", ".playback-cancelled"] { try? FileManager.default.removeItem(atPath: path + suffix) }
+            for suffix in ["", ".grow", ".len", ".complete", ".failed", ".rendition-changed", ".playback-cancelled", ".shift"] { try? FileManager.default.removeItem(atPath: path + suffix) }
             streamGate.lock.withLock { streamGate.retired[path] = nil }
         }
     }

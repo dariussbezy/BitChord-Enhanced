@@ -28,7 +28,9 @@ object StreamVerification {
 
     /** What [stream] really holds. As it is where a verifier has already read it, or nothing here can. */
     internal suspend fun open(stream: SourceStream): SourceStream? {
-        if (native.load() != null) return stream
+        if (native.load() != null) return stream.takeIf {
+            it.format.verified || SegmentedAudio.known(it.url) || PlaybackCodecCapabilities.canRenderDolby(it.format.codec, it.headers)
+        }
         val by = opener.load() ?: return stream
         return by.open(stream)?.let { stream.copy(format = it) }
     }
