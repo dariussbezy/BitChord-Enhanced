@@ -6,14 +6,43 @@
 
 **BitChord for iPhone and Android, with a calmer player and every feature where you want it.**
 
+[![Release](https://img.shields.io/github/v/release/dariussbezy/BitChord-Enhanced?style=for-the-badge&label=release&color=FA2D55)](https://github.com/dariussbezy/BitChord-Enhanced/releases/latest)
+[![iPhone](https://img.shields.io/badge/iPhone-iOS%2018%2B-3A3A3C?style=for-the-badge&logo=apple&logoColor=white)](#install)
+[![Android](https://img.shields.io/badge/Android-8%2B-3A3A3C?style=for-the-badge&logo=android&logoColor=white)](#install)
 [![License](https://img.shields.io/badge/license-GPL--3.0-E8743B?style=for-the-badge)](LICENSE)
+
+[**Download**](https://github.com/dariussbezy/BitChord-Enhanced/releases/latest) · [Install](#install) · [What is different](#what-is-different) · [Updates](#updates) · [Build it](BUILDING.md) · [Report a problem](https://github.com/dariussbezy/BitChord-Enhanced/issues/new/choose)
+
+| Player | Lyrics | Queue | Customize |
+| :---: | :---: | :---: | :---: |
+| <img src="artwork/readme/player.jpg" alt="The player, with one line of the lyric under the song" width="190"> | <img src="artwork/readme/lyrics.jpg" alt="Lyrics lit word by word" width="190"> | <img src="artwork/readme/queue.jpg" alt="The queue under the song" width="190"> | <img src="artwork/readme/customize.jpg" alt="The Customize page with its preview of the player" width="190"> |
+
+<sub>The Android app. The iPhone app has the same screens.</sub>
 
 </div>
 
-BitChord does a lot, but its screens were crowded. This version starts clean, with the music in front, and lets you bring back anything you miss. The app itself is still called BitChord.
+BitChord does a lot, but its screens were crowded. This version starts clean, with the music in front, and lets you bring back anything you miss. On the home screen the app is still called BitChord.
 
 > [!IMPORTANT]
 > An unofficial, modified version. The iPhone app is made from [BitChord for Apple platforms](https://github.com/bagumamartin/BitChord) by Martin BAGUMA, a port of [BitChord](https://github.com/kushagrasinghx/BitChord) by Kushagra Singh. The Android app is this iPhone app written again. Not affiliated with, endorsed by, or connected to them, YouTube or Google.
+
+## Install
+
+| | File, under [Releases](https://github.com/dariussbezy/BitChord-Enhanced/releases/latest) | Needs |
+| --- | --- | --- |
+| **iPhone** | the one that ends in `ios-unsigned.ipa` | iOS 18 or later, and a signing app |
+| **Android** | the one that ends in `.apk` | Android 8 or later, on a 64-bit phone |
+
+**iPhone.** iOS runs only signed apps, so the IPA has to be signed first, with an app such as SideStore, AltStore, ESign or Feather. Dynamic Island lyrics in the download style need iOS 26.
+
+**Android.** Open the APK and allow the app you opened it with to install others. It installs beside the original BitChord, not over it.
+
+## Updates
+
+Both apps look for a new release here when they open. They ask once, and leave a card on Home until you update or put it away. With **Notify Me About Updates** on, in Settings, Software Update, a notification comes while you are listening with the app in the background.
+
+- **iPhone:** install the new IPA over the old one, with the same signing app and identity. Deleting the app first deletes its data.
+- **Android:** the app downloads the update, checks it, and hands it to Android's installer.
 
 ## What is different
 
@@ -26,79 +55,70 @@ BitChord does a lot, but its screens were crowded. This version starts clean, wi
 **Lyrics**
 - Word Timing listens to the song on the phone and lights each word as it is sung, in most languages. It is an optional download.
 - Songs nobody has the lyrics of can have them written by Gemini, Groq or ChatGPT, with a key of your own, a second voice under the line it answers. Claude can check the words.
-- Lyrics in the Dynamic Island and in a floating window, following the song in other apps.
+- Lyrics float over other apps, and on the iPhone they show in the Dynamic Island too.
 - Three dots count out the breaks, and holding a line repeats it.
 
-**Automix**
-- Joins songs where they fit best, not only end to start, and does not speed songs up unless you ask.
+**AutoMix**
+- Joins songs where they fit best, not only end to start, one voice at a time.
+- Does not speed songs up unless you ask.
 - Preview a mix between two songs, and sort a playlist by tempo and key.
+
+**Sound**
+- Lossless copies from addons you add yourself are looked for ahead of time, checked to be the same recording, and kept to play again.
+- Music comes up softly on Play and resume, for as long as you like.
+- The player's slider moves the phone's own volume.
 
 **The rest**
 - Liked Songs without an account, with a star in the player and among the system's media controls.
-- Music comes up softly on Play and resume, for as long as you like.
 - Haptics have a strength, and a switch for each kind of button.
-- The player's slider moves the phone's own volume.
 - Search shows songs above suggestions.
-- Settings has an energy report of what the app spends.
+- A diagnostic report says in plain words what went wrong.
 
-**On Android**
-- The same screens, animations and settings as on the iPhone, with the same engine for playback and Automix.
-- Words light one by one where a source has their times. For the rest, the phone listens for them once the word timing model is downloaded.
-- Lyrics float over other apps in a small window.
-- Dolby Atmos plays through the phone's own decoder; where a phone has none, the song plays in stereo from another source. Casting reaches Google Cast devices, not AirPlay ones.
+Everything the original has is still in the iPhone app: Karaoke, Listen Together, music videos, translation, casting, downloads, the equalizer and more.
+
+<details>
+<summary><b>What is particular to Android</b></summary>
+
+- The same screens, animations and settings as on the iPhone, with the same engine for playback and AutoMix.
+- Dolby Atmos plays through the phone's own decoder. Where a phone has none, the song plays in stereo from another source.
+- Casting reaches Google Cast devices, not AirPlay ones.
 - A folder of music on a computer or a NAS plays over SMB or WebDAV.
-- It installs beside the original BitChord, not over it.
 
-On the iPhone everything the original has is still here: Karaoke, Listen Together, music videos, translation, casting, downloads, lossless sources, the equalizer and more.
+</details>
 
-## Install
+## Questions
 
-No release has been published yet. When there is one, it will be on the [Releases](https://github.com/dariussbezy/BitChord-Enhanced/releases) page.
+<details>
+<summary><b>What are the two releases that are not versions of the app?</b></summary>
 
-**iPhone:** an unsigned IPA, which a signing app such as SideStore or ESign has to sign before iOS will run it. It needs iOS 18 or later. Dynamic Island lyrics in the download style need iOS 26.
+`models-v1` and `lyrics-writer-v1` hold the models the apps download when you switch on Word Timing, AutoMix or Karaoke. You do not need them, and the apps never take them for an update.
 
-To update, install the new IPA over the old one with the same signing app and identity. Deleting the app first deletes its data.
+</details>
 
-**Android:** an APK for Android 8 or later on a 64-bit phone. Open it and allow the app you opened it with to install others. From then on BitChord Enhanced finds its own updates.
+<details>
+<summary><b>Does it come with addons?</b></summary>
 
-## Build the IPA
+No. You add the ones you use. [Automatic addon renewal](ADDON_REFRESH.md) works with a link you supply. Listen Together needs a server of your own.
 
-**On Codemagic:** connect this repository and start the `iPhone IPA` workflow. [`codemagic.yaml`](codemagic.yaml) has every step, and the IPA is among the build's artifacts.
+</details>
 
-**On a Mac** with Xcode 27, XcodeGen, a JDK, CMake, and Rust through `rustup`:
+<details>
+<summary><b>Something does not work. What do I send?</b></summary>
 
-```sh
-git clone https://github.com/dariussbezy/BitChord-Enhanced.git
-cd BitChord-Enhanced
-rustup target add aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim
-./scripts/build-shared-framework.sh
-./scripts/build-native-core.sh
-xcodegen generate --spec AppleApp/project.yml
-open AppleApp/BitChord.xcodeproj
-```
+[Open an issue](https://github.com/dariussbezy/BitChord-Enhanced/issues/new/choose) with a diagnostic report from the app's settings. It begins with a summary of the problems found.
 
-## Build the APK
+</details>
 
-**On Codemagic:** add a keystore named `bitchord_enhanced` under Code signing identities, Android keystores, and start the `Android APK` workflow. Android takes an update only from the same key, so keep it.
-
-**On any computer** with JDK 21, Rust through `rustup`, and the Android SDK with platform 37.2, build-tools 36, CMake 3.22.1 and NDK 27:
-
-```sh
-./scripts/build-android-core.sh
-cd android
-./gradlew :app:assembleDebug
-```
-
-The code for iPad and Mac is still in the project, but this version is made for and used on iPhone.
+## What is in here
 
 | Folder | What is in it |
 | --- | --- |
-| [`AppleApp`](AppleApp) | The app, in SwiftUI |
+| [`AppleApp`](AppleApp) | The iPhone app, in SwiftUI |
 | [`android`](android) | The Android app: the iPhone app's screens written again in Compose |
-| [`native-core`](native-core) | Playback, Automix and lyric timing, in Rust. for both phones |
+| [`native-core`](native-core) | Playback, AutoMix and lyric timing for both phones, in Rust |
 | [`shared`](shared) | Catalog, sources and lyrics lookup for both phones, in Kotlin Multiplatform |
 
-Listen Together needs a server of your own. [Automatic addon renewal](ADDON_REFRESH.md) uses a link you supply; no addon providers are bundled.
+How to build either app is in [BUILDING.md](BUILDING.md).
 
 ## Disclaimer
 

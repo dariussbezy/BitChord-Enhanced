@@ -1,0 +1,31 @@
+name: Something does not work
+description: A crash, a wrong sound, lyrics out of time, a screen that looks broken
+labels: [bug]
+body:
+  - type: dropdown
+    id: phone
+    attributes:
+      label: Phone
+      options: [iPhone, Android]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the app and of the system
+      description: The app's is in Settings, Software Update.
+      placeholder: 1.0.0, iPhone 15 Pro, iOS 27.0.1
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you expected, and what came instead. A screen recording helps.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Diagnostic report
+      description: From the app's settings. It lists the songs you played, so read it before you post it here, where anyone can see it.

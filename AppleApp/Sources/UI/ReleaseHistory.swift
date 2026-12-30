@@ -29,7 +29,7 @@ enum ReleaseHistory {
         let upper = ReleaseIdentity(version: through, build: nil)
         let formatter = ISO8601DateFormatter()
         return payloads.compactMap { payload -> (ReleaseIdentity, ReleaseNotesEntry)? in
-            guard !payload.draft, !payload.prerelease,
+            guard !payload.prerelease, payload.offers(UpdateChecker.platform),
                   payload.tag_name.range(of: #"^[vV]?\d+\.\d+\.\d+$"#, options: .regularExpression) != nil,
                   let page = URL(string: payload.html_url), page.scheme == "https", page.host == "github.com",
                   page.path.hasPrefix(HomeRepository.path + "/releases/tag/") else { return nil }

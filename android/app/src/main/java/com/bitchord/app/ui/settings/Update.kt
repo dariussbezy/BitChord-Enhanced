@@ -1,9 +1,17 @@
 package com.bitchord.app.ui.settings
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,18 +23,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.bitchord.app.App
 import com.bitchord.app.BuildConfig
+import com.bitchord.app.R
+import com.bitchord.app.Screen
 import com.bitchord.app.data.Haptic
 import com.bitchord.app.data.Haptics
 import com.bitchord.app.data.Prefs
 import com.bitchord.app.player.Player
+import com.bitchord.app.ui.kit.Alerts
 import com.bitchord.app.ui.kit.CapsuleButton
 import com.bitchord.app.ui.kit.Detent
 import com.bitchord.app.ui.kit.Pressable
@@ -51,6 +64,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -85,21 +99,68 @@ object Updates {
         return if (checking) tr("Checking…") else problem ?: newer?.let { tr("BitChord Enhanced %@ is ready to install.", it.version) } ?: if (none) tr("No release has been published yet.") else if (last == null) tr("Not checked yet") else tr("Up to date · checked %@", last)
     }
 
-    /** Looks when the app opens, but no more than every six hours. */
-    fun look() { if (latest == null && System.currentTimeMillis() - ((Prefs.get("update_asked") as? Long) ?: 0L) > 6 * 3_600_000L || latest == null && newer == null && Prefs.string("update_known").isNotEmpty()) Player.scope.launch { check() } }
+    private val sinceAsked get() = System.currentTimeMillis() - ((Prefs.get("update_asked") as? Long) ?: 0L)
+
+    /** Looks when the app opens, but no more than every six hours, and asks once about what it found. */
+    fun look() {
+        if (!Prefs.bool("onboarding_done")) return
+        if (sinceAsked > 6 * 3_600_000L || latest == null && Prefs.string("update_known").isNotEmpty()) Player.scope.launch { check()?.let(::question) }
+    }
+
+    private fun question(release: Release) {
+        if (release.sample || Player.away || Alerts.open != null || Prefs.string("update_put_to") == release.version) return
+        Prefs.put("update_put_to", release.version)
+        Alerts.show(tr("A BitChord Enhanced update is available"), tr("BitChord Enhanced %@ is ready to install.", release.version), Alerts.Button(tr("Later"), cancel = true), Alerts.Button(tr("View Update")) { show(release) })
+    }
+
+    // ---- With the app away --------------------------------------------------
+
+    val allowed: Boolean get() = App.instance.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+    var notices: Boolean get() = Prefs.bool("update_notices", true); set(value) = Prefs.put("update_notices", value)
+    private var lookedAway = 0L
+
+    /** Music that plays behind another app keeps this one awake as it is: a song that begins is the time to look, and nothing is woken for it. */
+    fun start() { Player.hooks.songChanged += { song ->
+        if (song != null && notices && Player.away && allowed && sinceAsked > 12 * 3_600_000L && System.currentTimeMillis() - lookedAway > 3_600_000L) {
+            lookedAway = System.currentTimeMillis()
+            // Out of the way of the song being found and begun.
+            Player.scope.launch { delay(15_000); check()?.let(::notice) }
+        }
+    } }
+
+    /** Once for each version, and only with the app away: in it the question says so. */
+    private fun notice(release: Release) {
+        if (release.sample || !Player.away || !notices || !allowed || Prefs.string("update_noticed") == release.version) return
+        val app = App.instance; val manager = app.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel("updates", tr("Software Update"), NotificationManager.IMPORTANCE_DEFAULT))
+        manager.notify(NOTE, Notification.Builder(app, "updates").setSmallIcon(R.drawable.media3_notification_small_icon).setContentTitle(tr("BitChord Enhanced %@ Is Available", release.version))
+            .setContentText(tr("Tap to see what’s new and install it.")).setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(app, 3, Intent(app, Screen::class.java).setAction(Screen.OPEN_UPDATE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
+        Prefs.put("update_noticed", release.version)
+    }
+
+    /** The notification was touched. */
+    fun open() { Player.scope.launch { (newer ?: check())?.let(::show) } }
+    private const val NOTE = 8
+
+    /** The newest of GitHub's releases that is this app: its models and versions for the iPhone alone are published there too. */
+    fun pick(json: String, beta: Boolean): Release? {
+        val all = JSONArray(json)
+        return (0 until all.length()).map(all::getJSONObject).filter { !it.optBoolean("draft") }.firstNotNullOfOrNull { one ->
+            val tag = one.getString("tag_name")
+            val fits = if (one.optBoolean("prerelease")) beta && tag.startsWith("beta-v") else tag.matches(Regex("[vV]?\\d.*"))
+            val assets = one.optJSONArray("assets")
+            val apk = assets?.let { list -> (0 until list.length()).map(list::getJSONObject).firstOrNull { val name = it.optString("name").lowercase(); name.endsWith(".apk") && "emulator" !in name && it.optString("browser_download_url").startsWith("$PAGE/releases/download/") } }
+            if (!fits || apk == null) null else Release(tag.removePrefix("beta-").trimStart('v', 'V'), one.optString("body"), runCatching { Instant.parse(one.optString("published_at")).toEpochMilli() }.getOrDefault(0), one.optString("html_url"), apk.getString("browser_download_url"), apk.optLong("size"), apk.optString("digest").removePrefix("sha256:").takeIf { it.length == 64 })
+        }
+    }
 
     suspend fun check(): Release? {
         if (checking) return newer
         checking = true; problem = null; none = false
         try {
             Prefs.put("update_asked", System.currentTimeMillis())
-            val all = JSONArray(Http.getText(API, mapOf("Accept" to "application/vnd.github+json", "User-Agent" to "BitChord updater")))
-            val found = (0 until all.length()).map(all::getJSONObject).filter { !it.optBoolean("draft") }.firstNotNullOfOrNull { one ->
-                val tag = one.getString("tag_name")
-                val fits = if (beta) one.optBoolean("prerelease") && tag.startsWith("beta-v") || !one.optBoolean("prerelease") && tag.matches(Regex("[vV]?\\d.*")) else !one.optBoolean("prerelease") && tag.matches(Regex("[vV]?\\d.*"))
-                val assets = one.optJSONArray("assets"); val apk = assets?.let { list -> (0 until list.length()).map(list::getJSONObject).firstOrNull { it.optString("name").endsWith(".apk", true) && it.optString("browser_download_url").startsWith("$PAGE/releases/download/") } }
-                if (!fits || apk == null) null else Release(tag.removePrefix("beta-").trimStart('v', 'V'), one.optString("body"), runCatching { Instant.parse(one.optString("published_at")).toEpochMilli() }.getOrDefault(0), one.optString("html_url"), apk.getString("browser_download_url"), apk.optLong("size"), apk.optString("digest").removePrefix("sha256:").takeIf { it.length == 64 })
-            }
+            val found = pick(Http.getText(API, mapOf("Accept" to "application/vnd.github+json", "User-Agent" to "BitChord updater")), beta)
             none = found == null; latest = found
             Prefs.put("update_checked", System.currentTimeMillis()); Prefs.put("update_known", newer?.version.orEmpty())
         } catch (e: CancellationException) { throw e } catch (_: Exception) { problem = tr("Couldn’t check GitHub. Try again.") } finally { checking = false }
@@ -138,6 +199,7 @@ object Updates {
         }
     }
     fun stop() { job?.cancel() }
+    fun settings() = App.instance.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, App.instance.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 /** On Home, when there is a new version. */
@@ -171,11 +233,19 @@ fun UpdateRow() {
 
 @Composable
 fun UpdatesPage() = SettingsForm(tr("Software Update")) {
+    var allowed by remember { mutableStateOf(Updates.allowed) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = Updates.allowed }
+    LifecycleResumeEffect(Unit) { allowed = Updates.allowed; onPauseOrDispose { } }
     Prefs.epoch; val newer = Updates.newer
-    Section(footer = tr("BitChord Enhanced looks for an update when it opens and leaves a card on Home. Android asks before anything is installed. The test shows all of that for an update that does not exist.")) {
+    Section(footer = tr("BitChord Enhanced looks for an update when it opens, and behind other apps as a song begins. It asks once, and leaves a card on Home. Android asks before anything is installed. The test shows the card for an update that does not exist.")) {
         RowBase(tr("BitChord Enhanced %@", newer?.version ?: Updates.version), Updates.summary)
         if (newer != null) ButtonRow(tr("What’s New")) { show(newer) }
         ButtonRow(tr("Check for Updates"), enabled = !Updates.checking) { Player.scope.launch { Updates.check() } }
+        ToggleRow(tr("Notify Me About Updates"), Updates.notices && allowed) { on ->
+            Updates.notices = on
+            if (on && !allowed) { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else Updates.settings() }
+        }
+        if (!allowed) LinkRow(tr("Allow Notifications in Settings")) { Updates.settings() }
         ButtonRow(tr("Show a Test Update")) { Updates.sample() }
     }
     Section(footer = tr(if (Updates.beta) "New features early, with less testing." else "Finished releases only.")) { ChoiceRow(tr("Update Channel"), listOf(false to tr("Stable"), true to tr("Beta")), Updates.beta) { Updates.beta = it } }

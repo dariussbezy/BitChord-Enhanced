@@ -151,19 +151,12 @@ import UIKit
     }
     private func fetchLatest() async -> AppReleaseUpdate? {
         do {
-            if channel == .beta {
-                let data = try await fetch(URL(string: HomeRepository.api + "/releases?per_page=30")!)
-                let payloads = try JSONDecoder().decode([GitHubReleasePayload].self, from: data)
-                guard let payload = payloads.first(where: { $0.prerelease && $0.tag_name.hasPrefix("beta-v") }) else { return nil }
-                return try await update(from: payload)
-            }
             // The Android app and the models are released here as well, and any of
-            // them may be the repository's latest: this app's tags are "v" and a number.
+            // them may be the repository's latest. Beta offers a finished release
+            // that came after the last beta.
             let data = try await fetch(URL(string: HomeRepository.api + "/releases?per_page=50")!)
             let payloads = try JSONDecoder().decode([GitHubReleasePayload].self, from: data)
-            guard let payload = payloads.first(where: {
-                !$0.draft && !$0.prerelease && $0.tag_name.range(of: #"^[vV]?\d"#, options: .regularExpression) != nil
-            }) else {
+            guard let payload = payloads.first(where: { $0.offers(Self.platform, beta: channel == .beta) }) else {
                 nothingPublished = true
                 return nil
             }
@@ -173,6 +166,13 @@ import UIKit
             return nil
         } catch { return nil }
     }
+    #if os(iOS)
+    nonisolated static let platform = "ios"
+    #elseif arch(x86_64)
+    nonisolated static let platform = "macos-intel"
+    #else
+    nonisolated static let platform = "macos"
+    #endif
     /// One GitHub release object as this app can offer it, or nil when the
     /// payload fails the checks that make a notice trustworthy.
     private func update(from payload: GitHubReleasePayload) async throws -> AppReleaseUpdate? {
@@ -182,13 +182,7 @@ import UIKit
         // is the plain number the manifest and the installed build use.
         let version = payload.tag_name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "^(?:beta-)?[vV]", with: "", options: .regularExpression)
         guard ReleaseIdentity(version: version, build: nil).compared(to: currentIdentity) != nil else { return nil }
-        #if os(iOS)
-        let platform = "ios"
-        #elseif arch(x86_64)
-        let platform = "macos-intel"
-        #else
-        let platform = "macos"
-        #endif
+        let platform = Self.platform
         let prefix = HomeRepository.path + "/releases/download/\(payload.tag_name)/"
         let assets = payload.assets.filter { $0.url?.path.hasPrefix(prefix) == true }
         var manifest: ReleaseManifest?

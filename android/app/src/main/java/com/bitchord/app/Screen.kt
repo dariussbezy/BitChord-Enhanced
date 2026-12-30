@@ -18,6 +18,7 @@ import com.bitchord.app.ui.player.VideoWindowFace
 import com.bitchord.app.player.Player
 import com.bitchord.app.ui.root.Navigation
 import com.bitchord.app.ui.root.Root
+import com.bitchord.app.ui.settings.Updates
 
 /** The app's one window. Its icon on the home screen, `MainActivity` and the ones beside it, only leads here. */
 class Screen : ComponentActivity() {
@@ -42,11 +43,12 @@ class Screen : ComponentActivity() {
 
     private fun arrangeWindow() = LyricsWindow.arrange(this)
 
-    override fun onStart() { super.onStart(); Player.away = false }
+    override fun onStart() { super.onStart(); Player.away = false; Updates.look() }
     override fun onStop() { super.onStop(); Player.away = true; Player.saveNow(); AppIcon.settle(this) }
 
     private fun opened(intent: Intent?) {
         if (intent?.action == OPEN_PLAYER) Navigation.openPlayer()
+        if (intent?.action == OPEN_UPDATE) { intent.action = null; Updates.open() }
     }
 
     /** The clock and the buttons of the system, light over a [dark] app whatever the phone's own theme is. */
@@ -56,5 +58,5 @@ class Screen : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
     }
 
-    companion object { const val OPEN_PLAYER = "com.bitchord.app.PLAYER" }
+    companion object { const val OPEN_PLAYER = "com.bitchord.app.PLAYER"; const val OPEN_UPDATE = "com.bitchord.app.UPDATE" }
 }

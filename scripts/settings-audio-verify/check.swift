@@ -31,6 +31,18 @@ import Foundation
   precondition(manifest.artifact(for: "ios", assets: [good]) != nil)
   precondition(manifest.artifact(for: "ios", assets: [bad]) == nil)
   precondition(ReleaseManifest(schema: 2, version: "1.0.4", build: 13, revision: "abc1234", artifacts: [artifact]).artifact(for: "ios", assets: [good]) == nil)
+  func payload(_ tag: String, _ names: [String], prerelease: Bool = false, draft: Bool = false) -> GitHubReleasePayload {
+   GitHubReleasePayload(tag_name: tag, html_url: "", body: nil, draft: draft, prerelease: prerelease, published_at: nil,
+    assets: names.map { ReleaseAsset(name: $0, browser_download_url: "https://github.com/dariussbezy/BitChord-Enhanced/releases/download/\(tag)/\($0)", size: 1) })
+  }
+  let ipa = "BitChord-1.0.0-build28-ios-unsigned.ipa", apk = "BitChord-Enhanced-1.0.0.apk"
+  precondition(payload("v1.0.0", [apk, ipa]).offers("ios"))
+  precondition(!payload("v1.0.1", [apk]).offers("ios"))
+  precondition(!payload("v1.0.0", [apk, ipa]).offers("macos"))
+  precondition(!payload("models-v1", ["beat_this_full_int8.onnx"], prerelease: true).offers("ios", beta: true))
+  precondition(!payload("beta-v1.1.0", [ipa], prerelease: true).offers("ios"))
+  precondition(payload("beta-v1.1.0", [ipa], prerelease: true).offers("ios", beta: true))
+  precondition(payload("v1.0.0", [ipa]).offers("ios", beta: true) && !payload("v1.0.0", [ipa], draft: true).offers("ios"))
   precondition(ReleaseIdentity(version: "1.0.4-rc1", build: 13).compared(to: .init(version:"1.0.3",build:12)) == nil)
   precondition(ReleaseIdentity(version: "1.0.4", build: 13).key != ReleaseIdentity(version: "1.0.4", build: 14).key)
   print("PASS audio request/actual distinctions, bypass states, unknown formats and version/build comparison")

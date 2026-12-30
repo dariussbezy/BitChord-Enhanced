@@ -40,8 +40,10 @@ workflows:
             tail -20 /tmp/ipa.log
             exit 1
           }
+          python3 scripts/ios-release-json.py build/release/*.ipa
     artifacts:
       - build/release/*.ipa
+      - build/release/release.json
       - /tmp/ipa.log
 
   # Needs a keystore named bitchord_enhanced under Code signing identities,
@@ -87,7 +89,7 @@ workflows:
           }
           version="$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)"
           mkdir -p ../build/release
-          cp app/build/outputs/apk/release/app-release.apk "../build/release/BitChord-Enhanced-v${version}_arm64-v8a.apk"
+          cp app/build/outputs/apk/release/app-release.apk "../build/release/BitChord-Enhanced-${version}.apk"
     artifacts:
       - build/release/*.apk
       - /tmp/apk.log

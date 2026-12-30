@@ -49,6 +49,17 @@ struct GitHubReleasePayload: Decodable {
     let prerelease: Bool
     let published_at: String?
     let assets: [ReleaseAsset]
+
+    /// Whether this is a version of the app for this kind of device. The models
+    /// and the Android app are released in the same place, and a version can be
+    /// for one kind of phone only: one without a file to install is no update.
+    func offers(_ platform: String, beta: Bool = false) -> Bool {
+        let number = #"\d+(\.\d+){1,3}$"#
+        let named = prerelease ? beta && tag_name.range(of: "^beta-v" + number, options: .regularExpression) != nil
+            : tag_name.range(of: "^[vV]?" + number, options: .regularExpression) != nil
+        let suffix = platform == "ios" ? ".ipa" : ".dmg"
+        return !draft && named && assets.contains { $0.url != nil && $0.name.lowercased().hasSuffix(suffix) }
+    }
 }
 
 struct ReleaseManifest: Codable {
