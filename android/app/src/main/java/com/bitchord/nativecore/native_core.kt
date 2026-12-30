@@ -839,6 +839,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_native_core_checksum_func_render_mix_preview(
     ): Int
+    external fun uniffi_native_core_checksum_func_same_recording(
+    ): Int
     external fun uniffi_native_core_checksum_func_seed_automix_analysis(
     ): Int
     external fun uniffi_native_core_checksum_func_seed_automix_lyric(
@@ -1310,6 +1312,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_native_core_fn_func_render_mix_preview(`outgoing`: RustBuffer.ByValue,`incoming`: RustBuffer.ByValue,`crossfadeSeconds`: Double,`loudness`: RustBuffer.ByValue,`leadSeconds`: Double,`tailSeconds`: Double,`dest`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_native_core_fn_func_same_recording(`songPath`: RustBuffer.ByValue,`otherPath`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_native_core_fn_func_seed_automix_analysis(`path`: RustBuffer.ByValue,`overlay`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Byte
     external fun uniffi_native_core_fn_func_seed_automix_lyric(`path`: RustBuffer.ByValue,`sungSeconds`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
@@ -1505,6 +1509,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_native_core_checksum_func_render_mix_preview() and 0xFFFF) != 19343) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_native_core_checksum_func_same_recording() and 0xFFFF) != 45656) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_native_core_checksum_func_seed_automix_analysis() and 0xFFFF) != 30554) {
@@ -6807,6 +6814,63 @@ public object FfiConverterTypeQueuedTrackRec: FfiConverterRustBuffer<QueuedTrack
 
 
 
+/**
+ * Whether two files are one recording (see `fingerprint`).
+ */
+data class SameRecordingRec (
+    var `same`: kotlin.Boolean
+    , 
+    /**
+     * Song time `t` is the other file's `t + offset`.
+     */
+    var `offset`: kotlin.Double
+    , 
+    /**
+     * 0 for a copy, 0.5 for strangers; and in the worst passages.
+     */
+    var `distance`: kotlin.Double
+    , 
+    var `worst`: kotlin.Double
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSameRecordingRec: FfiConverterRustBuffer<SameRecordingRec> {
+    override fun read(buf: ByteBuffer): SameRecordingRec {
+        return SameRecordingRec(
+            FfiConverterBoolean.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+            FfiConverterDouble.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SameRecordingRec) = (
+            FfiConverterBoolean.allocationSize(value.`same`) +
+            FfiConverterDouble.allocationSize(value.`offset`) +
+            FfiConverterDouble.allocationSize(value.`distance`) +
+            FfiConverterDouble.allocationSize(value.`worst`)
+    )
+
+    override fun write(value: SameRecordingRec, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`same`, buf)
+            FfiConverterDouble.write(value.`offset`, buf)
+            FfiConverterDouble.write(value.`distance`, buf)
+            FfiConverterDouble.write(value.`worst`, buf)
+    }
+}
+
+
+
 data class SourceErrorRec (
     var `source`: kotlin.String
     , 
@@ -8786,6 +8850,38 @@ public object FfiConverterOptionalTypeQueuedTrackRec: FfiConverterRustBuffer<Que
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeSameRecordingRec: FfiConverterRustBuffer<SameRecordingRec?> {
+    override fun read(buf: ByteBuffer): SameRecordingRec? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSameRecordingRec.read(buf)
+    }
+
+    override fun allocationSize(value: SameRecordingRec?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSameRecordingRec.allocationSize(value)
+        }
+    }
+
+    override fun write(value: SameRecordingRec?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSameRecordingRec.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeTempoKeyRec: FfiConverterRustBuffer<TempoKeyRec?> {
     override fun read(buf: ByteBuffer): TempoKeyRec? {
         if (buf.get().toInt() == 0) {
@@ -9747,6 +9843,22 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
         FfiConverterDouble.lower(`leadSeconds`),
         FfiConverterDouble.lower(`tailSeconds`),
         FfiConverterString.lower(`dest`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Whether two complete local files are one recording. Blocking and CPU-bound
+         * (about a second for a pair of songs): call it off the main thread.
+         */ fun `sameRecording`(`songPath`: kotlin.String, `otherPath`: kotlin.String): SameRecordingRec? {
+            return FfiConverterOptionalTypeSameRecordingRec.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_native_core_fn_func_same_recording(
+    
+        
+        FfiConverterString.lower(`songPath`),
+        FfiConverterString.lower(`otherPath`),_status)
 }
     )
     }

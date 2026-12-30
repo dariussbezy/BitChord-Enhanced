@@ -17,8 +17,24 @@ enum RecordingIdentityVerifier {
             let key = stamp(reference) + "|" + stamp(candidate) + "|\(allowTimingEdits)"
             guard !Task.isCancelled else { return false }
             if acceptedFiles.contains(key) { return true }
-            // A check playback is waiting on does not queue behind the planner;
-            // the rest take their turn with the other heavy analyses.
+            // The recording itself, told by its fingerprint. Judged by its notes, as
+            // a picture still is below, a song on a few chords was refused.
+            if !allowTimingEdits {
+                // A check playback is waiting on does not queue behind the planner;
+                // the rest take their turn with the other heavy analyses.
+                let compare: @Sendable () -> SameRecordingRec? = {
+                    Task.isCancelled ? nil : sameRecording(songPath: reference, otherPath: candidate)
+                }
+                let verdict = urgent ? compare() : await AnalysisTurns.take { compare() }
+                guard !Task.isCancelled, let verdict else {
+                    PlaybackDebugLog.shared.record("recording identity rejected: the files could not be compared", about: videoID)
+                    return false
+                }
+                PlaybackDebugLog.shared.record(String(format: "recording identity accepted=%@ distance=%.3f worst=%.3f offset=%.2fs",
+                    verdict.same ? "true" : "false", verdict.distance, verdict.worst, verdict.offset), about: videoID)
+                if verdict.same { accept(key) }
+                return verdict.same
+            }
             let align: @Sendable () -> VersionAlignmentRec? = {
                 Task.isCancelled ? nil : alignVersions(songPath: reference, otherPath: candidate)
             }
@@ -33,11 +49,12 @@ enum RecordingIdentityVerifier {
             let accepted = result.confident && result.minimumWindowSimilarity - result.baseline >= 0.06 && (allowTimingEdits || (offsets.max() ?? 0) - (offsets.min() ?? 0) <= 1)
             PlaybackDebugLog.shared.record(String(format: "recording identity accepted=%@ similarity=%.3f minimum=%.3f coverage=%.3f",
                 accepted ? "true" : "false", result.similarity, result.minimumWindowSimilarity, result.coverage), about: videoID)
-            if accepted && !Task.isCancelled {
-                if acceptedFiles.count >= 16 { acceptedFiles.removeAll(keepingCapacity: true) }
-                acceptedFiles.insert(key)
-            }
+            if accepted && !Task.isCancelled { accept(key) }
             return accepted
+        }
+        private func accept(_ key: String) {
+            if acceptedFiles.count >= 16 { acceptedFiles.removeAll(keepingCapacity: true) }
+            acceptedFiles.insert(key)
         }
     }
     private static let worker = Worker()

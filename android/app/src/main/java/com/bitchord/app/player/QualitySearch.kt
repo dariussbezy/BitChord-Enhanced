@@ -3,7 +3,7 @@ package com.bitchord.app.player
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.bitchord.nativecore.alignVersions
+import com.bitchord.nativecore.sameRecording
 import com.music.bitchord.data.playback.OriginalVersion
 import com.music.bitchord.data.sources.SourceResolver
 import com.music.bitchord.data.sources.SourceResolverBridge
@@ -82,8 +82,13 @@ object QualitySearch {
         if (byHand) SourceResolverBridge.refreshPlaybackSources()
         val found = withContext(Dispatchers.IO) { SourceResolver.upgradeFor(target(entry, seconds), playing, null) } ?: return
         val better = checked(entry, player.loadedPath ?: return, seconds, found) { player.current?.id == entry.id } ?: return
-        if (player.current?.id != entry.id || player.duration - player.now() < 15) return
-        put(entry, better)
+        // A rest or a passage too quiet gives nothing to lay the two together by: a later moment will do.
+        repeat(4) {
+            if (player.current?.id != entry.id || player.duration - player.now() < 15) return
+            if (put(entry, better)) return
+            delay(4_000)
+        }
+        Log.note("the better copy could not be put in", entry.id)
     }
 
     private suspend fun put(entry: QueueEntry, better: ResolvedSource): Boolean {
@@ -103,13 +108,12 @@ object QualitySearch {
         val better = Streams.improve(entry, found) ?: return null
         for (path in listOf(better.source, original)) while (!Streams.settled(path)) { if (Streams.failed(path) || !wanted()) return null; delay(1_000) }
         if (Streams.failed(better.source)) return null
-        val measured = withContext(Dispatchers.Default) { NextSong.turns.withLock { alignVersions(original, better.source) } }
-        val offsets = measured?.segments.orEmpty().map { it.offset }
-        val same = measured != null && measured.confident && measured.minimumWindowSimilarity - measured.baseline >= 0.06 && (offsets.maxOrNull() ?: 0.0) - (offsets.minOrNull() ?: 0.0) <= 1
-        if (!same) { Log.note("the other copy is not the same recording", entry.id); return null }
+        val told = withContext(Dispatchers.Default) { NextSong.turns.withLock { sameRecording(original, better.source) } }
+        Log.note(if (told == null) "the other copy could not be compared" else "the other copy: same=%b distance=%.3f worst=%.3f offset=%.2f s".format(java.util.Locale.ROOT, told.same, told.distance, told.worst, told.offset), entry.id)
+        if (told?.same != true) return null
         // Next time it plays from its first second. Not where it starts later or
         // sooner than the song the words were timed on.
-        if (offsets.all { kotlin.math.abs(it) <= 0.1 }) Player.scope.launch { StreamCache.verified(entry.id, File(better.source).length()) }
+        if (kotlin.math.abs(told.offset) <= 0.1) Player.scope.launch { StreamCache.verified(entry.id, File(better.source).length()) }
         return better
     }
 

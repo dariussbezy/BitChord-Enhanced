@@ -14,6 +14,7 @@ mod big_blocks;
 static ALLOCATOR: big_blocks::BigBlocks = big_blocks::BigBlocks;
 
 pub mod align;
+pub mod fingerprint;
 #[cfg(target_os = "android")]
 mod android;
 pub mod analyzer;

@@ -24,7 +24,7 @@ use crate::decode::{SourceKind, SymphoniaDecoder};
 
 /// Everything is measured at this rate: chroma below 4 kHz and onsets need
 /// nothing higher, and it keeps a five-minute track to a few million samples.
-const RATE: f64 = 11_025.0;
+pub(crate) const RATE: f64 = 11_025.0;
 /// The resampler's kernel for that rate. Chroma and onset envelopes need no
 /// studio-grade stopband; six zero crossings instead of the analysis path's
 /// 32 made a pair of five-minute decodes about 2.5 s faster.
@@ -500,7 +500,7 @@ fn hann(size: usize) -> Vec<f64> {
 /// stage's table holds exactly the values that call produced (same angle, same
 /// multiplication), so the spectra are bit-for-bit what they were. The frame
 /// buffers are kept too, so a frame allocates nothing.
-struct Spectrum {
+pub(crate) struct Spectrum {
     size: usize,
     window: Vec<f64>,
     /// Stage after stage, `length / 2` (cos, sin) pairs for each `length`.
@@ -511,7 +511,7 @@ struct Spectrum {
 }
 
 impl Spectrum {
-    fn new(size: usize) -> Self {
+    pub(crate) fn new(size: usize) -> Self {
         let mut twiddles = Vec::with_capacity(size);
         let mut length = 2;
         while length <= size {
@@ -533,7 +533,7 @@ impl Spectrum {
     }
 
     /// Magnitudes of the first half of a windowed real frame's spectrum.
-    fn magnitudes(&mut self, frame: &[f32]) -> &[f64] {
+    pub(crate) fn magnitudes(&mut self, frame: &[f32]) -> &[f64] {
         let size = self.size;
         debug_assert_eq!(frame.len(), size);
         for ((re, sample), weight) in self.re.iter_mut().zip(frame).zip(&self.window) {

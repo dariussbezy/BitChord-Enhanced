@@ -725,6 +725,17 @@ pub struct VersionAlignmentRec {
     pub confident: bool,
 }
 
+/// Whether two files are one recording (see `fingerprint`).
+#[derive(uniffi::Record, Debug, Clone)]
+pub struct SameRecordingRec {
+    pub same: bool,
+    /// Song time `t` is the other file's `t + offset`.
+    pub offset: f64,
+    /// 0 for a copy, 0.5 for strangers; and in the worst passages.
+    pub distance: f64,
+    pub worst: f64,
+}
+
 /// Where one lyric word is sung (see `lyric_fit`).
 #[derive(uniffi::Record, Debug, Clone)]
 pub struct LyricWordFitRec {

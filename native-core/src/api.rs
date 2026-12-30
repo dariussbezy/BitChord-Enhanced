@@ -5,7 +5,7 @@ use crate::mixer::{TrackInfo, TrackSource};
 use crate::records::{
     AlignmentSegmentRec, AutomixAnalysisOverlayRec, AutomixTier, DecodedRegion, EngineError,
     LoadRequest, LyricFitRec, LyricRestRec, LyricWordFitRec, MixPairInfoRec, MixPreviewRec, MixWaveformRec, PictureMapRec, TempoKeyRec, TrackInfoRec, TrackMetadata,
-    TransitionPlanRec, VersionAlignmentRec,
+    TransitionPlanRec, SameRecordingRec, VersionAlignmentRec,
 };
 use crate::PlaybackRegions;
 
@@ -216,6 +216,19 @@ pub fn write_track_tags_with_lyrics(
 #[uniffi::export]
 pub fn next_energy_dip(source: String, position_seconds: f64) -> Option<f64> {
     crate::analyzer::next_energy_dip(&source, position_seconds)
+}
+
+/// Whether two complete local files are one recording. Blocking and CPU-bound
+/// (about a second for a pair of songs): call it off the main thread.
+#[uniffi::export]
+pub fn same_recording(song_path: String, other_path: String) -> Option<SameRecordingRec> {
+    let verdict = crate::fingerprint::compare_files(&song_path, &other_path)?;
+    Some(SameRecordingRec {
+        same: verdict.same,
+        offset: verdict.offset,
+        distance: verdict.distance,
+        worst: verdict.worst,
+    })
 }
 
 /// Align two complete local files. Blocking and CPU-bound (a second or two for

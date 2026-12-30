@@ -555,7 +555,8 @@ extension PlaybackController {
         generation: UInt64,
         accountGeneration: Int64,
         engine: PlayerEngine,
-        log: PlaybackDebugLog
+        log: PlaybackDebugLog,
+        attempt: Int = 0
     ) async {
         let snapshot = await MainActor.run { () -> (Double, Double, Bool, Double)? in
             guard self.playGeneration == generation, PageSession.generation() == accountGeneration,
@@ -775,6 +776,14 @@ extension PlaybackController {
             // writing the track off.
             QualityUpgrade.shelve(mediaId, stream: stream)
             log.record("upgrade deferred: \(message)", about: mediaId)
+        } catch EngineError.LoadFailed(let message) where message.contains("source swap") && attempt < 3 {
+            // The same recording, but nothing to lay the two together by at this
+            // moment: a rest, or a passage too quiet. A later one will do.
+            log.record("upgrade waits for a clearer moment: \(message)", about: mediaId)
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            await performSwap(mediaId: mediaId, stream: stream, entry: entry, generation: generation,
+                              accountGeneration: accountGeneration, engine: engine, log: log, attempt: attempt + 1)
         } catch {
             QualityUpgrade.refuseUpgrades(mediaId)
             QualityUpgrade.forget(mediaId)
