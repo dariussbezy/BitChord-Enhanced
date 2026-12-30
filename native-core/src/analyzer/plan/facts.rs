@@ -285,9 +285,35 @@ mod tests {
                     let plan = plan_given(&request);
                     let heard = together(&request, &plan, out, inc);
                     assert!(heard < 0.38, "{out:?} {inc:?} {bpm}: {heard} {} {}", plan.style, plan.reason);
-                    assert!(plan.end > 214.0 && plan.cue <= 25.5, "{} {} {}", plan.end, plan.cue, plan.reason);
+                    assert!(plan.end > 199.0 && plan.cue <= 40.5, "{} {} {}", plan.end, plan.cue, plan.reason);
                     assert!(plan.end - plan.start > 1.9, "{}", plan.end - plan.start);
                     assert!(plan.rate <= 1.0005, "{}", plan.rate);
+                }
+            }
+        }
+    }
+
+    /// Whoever sings how close to the edges, nothing comes or goes at once: a
+    /// record takes its time to come up, and a last word is left a moment where
+    /// there is music for it.
+    #[test]
+    fn no_join_is_abrupt() {
+        for tail in [0.0, 1.0, 2.0, 3.5, 6.0, 12.0, 30.0] {
+            for lead in [0.0, 0.5, 1.4, 3.0, 8.0, 20.0] {
+                for bpm in [120.0, 97.0] {
+                    let (out, inc) = (vec![(10.0, 238.0 - tail)], vec![(lead, 230.0)]);
+                    let mut first = song("a", 120.0, &out);
+                    first.content_end = 238.0;
+                    let request = ask(first, song("b", bpm, &inc));
+                    let plan = plan_given(&request);
+                    let (long, step) = (plan.end - plan.start, (plan.end - plan.start) / (MOMENTS - 1) as f64);
+                    let above = |side: usize, level: f32| plan.lanes.iter().filter(|l| l[side] > level).count() as f64 * step;
+                    let came = above(0, 0.18) - above(0, 0.89);
+                    let went = above(1, 0.18) - above(1, 0.89);
+                    let breath = plan.start + (lead - plan.cue).max(0.0) / plan.rate - out[0].1;
+                    let said = format!("tail {tail} lead {lead} bpm {bpm}: {long:.1} s, came in {came:.1}, went in {went:.1}, breath {breath:.1} {} {}", plan.style, plan.reason);
+                    assert!(long >= 2.4 && came >= 0.7 && went >= 1.0, "{said}");
+                    assert!(together(&request, &plan, &out, &inc) < 0.38, "{said}");
                 }
             }
         }

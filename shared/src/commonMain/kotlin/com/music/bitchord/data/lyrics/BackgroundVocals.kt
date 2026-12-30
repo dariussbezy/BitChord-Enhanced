@@ -7,7 +7,7 @@ package com.music.bitchord.data.lyrics
 internal fun List<LyricLineDto>.withBackgroundVocals(): List<LyricLineDto> =
     map { it.splitTrailingBracket() }
 
-private fun LyricLineDto.splitTrailingBracket(): LyricLineDto {
+internal fun LyricLineDto.splitTrailingBracket(): LyricLineDto {
     if (background != null || isGap) return this
 
     val open = bracketStart(text) ?: return this

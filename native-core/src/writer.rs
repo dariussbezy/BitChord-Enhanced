@@ -39,8 +39,27 @@ pub(crate) fn finished(lines: &[WrittenLine]) -> Vec<WrittenLine> {
             last.end_ms = last.end_ms.max(line.end_ms);
         } else { split(line, &mut out) }
     }
-    out
+    polished(out)
 }
+
+/// With a capital at the beginning of every line, and of a second voice that
+/// stands behind it.
+pub(crate) fn polished(mut lines: Vec<WrittenLine>) -> Vec<WrittenLine> {
+    for line in &mut lines {
+        let mut begins = true;
+        line.text = line.text.chars().map(|c| {
+            if c == '(' { begins = true }
+            // What begins with a number begins with that.
+            let large = if begins && c.is_alphanumeric() { begins = false; c.to_uppercase().next().filter(|_| c.to_uppercase().count() == 1) } else { None };
+            large.unwrap_or(c)
+        }).collect();
+    }
+    lines
+}
+
+/// What a second voice calls out behind a line.
+const CALLS: &[&str] = &["oh", "ooh", "oooh", "ohh", "uh", "uuh", "ah", "aah", "hey", "heey", "hei", "ey", "ay", "ayy", "yeah", "yea", "ye", "woah", "whoa",
+    "wow", "hai", "haide", "ia", "iia", "of", "opa", "hopa", "na", "la", "da", "mm", "mmm", "hmm", "huh", "brr", "skrt", "wo", "o", "eh", "ha"];
 
 pub(crate) fn words_of(text: &str) -> Vec<String> {
     text.split_whitespace()
@@ -55,7 +74,9 @@ fn bare(text: &str) -> &str { text.trim_matches(|c: char| !c.is_alphanumeric()) 
 fn echoes(line: &WrittenLine, next: &WrittenLine) -> bool {
     if line.text.ends_with(')') || next.start_ms - line.end_ms > 400 { return false }
     let (said, again) = (words_of(&line.text), words_of(&next.text));
-    !again.is_empty() && again.len() <= 3 && again.len() < said.len() && said.windows(again.len()).any(|w| w == &again[..])
+    let calls = said.len() >= 3 && again.len() <= 4 && again.iter().all(|w| CALLS.contains(&w.as_str()));
+    !again.is_empty() && again.len() < said.len()
+        && (calls || again.len() <= 3 && said.windows(again.len()).any(|w| w == &again[..]))
 }
 
 /// The same word or two after line upon line of different words is a second
@@ -181,7 +202,9 @@ mod tests {
     #[test]
     fn an_answer_goes_behind_the_line_it_answers() {
         let lines = [line(0, 20, "Mia mia mia mi amor"), line(21, 28, "mi amor"), line(40, 60, "Te vreau lângă mine"), line(90, 99, "mine")];
-        assert_eq!(texts(&finished(&lines)), ["Mia mia mia mi amor (mi amor)", "Te vreau lângă mine", "mine"]);
+        assert_eq!(texts(&finished(&lines)), ["Mia mia mia mi amor (Mi amor)", "Te vreau lângă mine", "Mine"]);
+        let calls = [line(0, 20, "că viața mea e la tine"), line(21, 25, "hei, hei"), line(30, 40, "„și mor de dor"), line(60, 65, "wow"), line(80, 90, "2 inimi (și una)")];
+        assert_eq!(texts(&finished(&calls)), ["Că viața mea e la tine (Hei, hei)", "„Și mor de dor", "Wow", "2 inimi (Și una)"]);
     }
 
     #[test]
@@ -190,14 +213,14 @@ mod tests {
             "Du bist nicht auf Facebook, verdächtig", "Arbeitest nicht auf Hochdruck, verdächtig", "Und schläfst nie, sagst du"];
         let lines: Vec<_> = said.iter().enumerate().map(|(i, t)| line(i as i64 * 40, i as i64 * 40 + 30, t)).collect();
         let out = finished(&lines);
-        assert_eq!(out[1].text, "Auf deinen Partys nur Krach (verdächtig)");
+        assert_eq!(out[1].text, "Auf deinen Partys nur Krach (Verdächtig)");
         assert_eq!(out[4].text, said[4]);
     }
 
     #[test]
     fn a_long_line_is_broken_where_it_breathes() {
         let out = finished(&[line(0, 100, "I wanna get lost at any cost, as long as I can find my way again")]);
-        assert_eq!(texts(&out), ["I wanna get lost at any cost,", "as long as I can find my way again"]);
+        assert_eq!(texts(&out), ["I wanna get lost at any cost,", "As long as I can find my way again"]);
         assert_eq!(out[0].end_ms, out[1].start_ms);
     }
 }

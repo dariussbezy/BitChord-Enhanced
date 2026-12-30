@@ -29,9 +29,9 @@ use super::analysis::Tier;
 use crate::mixer::TransitionPlan;
 
 /// The most either record may lose to a join, by its own clock: a song is
-/// entered at 0:25 at the latest, and left 25 seconds before its end at the
+/// entered at 0:40 at the latest, and left 40 seconds before its end at the
 /// earliest.
-const MAX_LEFT_OUT_SECONDS: f64 = 25.0;
+const MAX_LEFT_OUT_SECONDS: f64 = 40.0;
 /// How much singing may still be to come where a song is left, or have gone by
 /// where one is entered: none, but for what the ear for voices gets wrong. A long
 /// ending without a voice is a fine place to leave from. A break before the next
@@ -325,7 +325,7 @@ impl Pair<'_> {
         score -= 0.03 * (waiting - 4.0 * out.bar()).clamp(0.0, 30.0);
 
         // What nobody gets to hear.
-        let lost = |seconds: f64| 0.004 * seconds + 0.012 * (seconds - 25.0).max(0.0);
+        let lost = |seconds: f64| 0.004 * seconds;
         let left = (out.end - end).max(0.0);
         let skipped = (entry - self.top).max(0.0);
         score -= lost(left) + if left > 1.5 { 0.008 * left * out.sung(end, out.end) } else { 0.0 };

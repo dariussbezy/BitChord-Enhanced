@@ -43,6 +43,16 @@ const MIN_SUPPORT: f32 = 0.2;
 const CLEAR_SUPPORT: f32 = 0.5;
 /// How much worse, per letter, the guided path may fit and still be believed.
 const GUIDE_COST: f32 = 0.45;
+/// How much worse still where the line times are clearly this recording's.
+const TRUSTED_COST: f32 = 0.6;
+/// How strongly the first word of a line is held to the line's own time, and how
+/// far off is still near it. A window alone says that a line is sung within a
+/// second or so and nothing of where: under a loud band its words were then as
+/// often as not taken for others in it. On 39 songs with times as they are
+/// written by hand, words more than 700 ms off went from 1.6 in a hundred to
+/// 0.4, and from 5.0 to 1.8 where the voice is hard to hear.
+const LEAN: f32 = 8.0;
+const NEAR_MS: f64 = 600.0;
 /// Past this many steps the free path costs more memory than a phone should
 /// give it: about 60 MB.
 const MAX_CELLS: usize = 240_000_000;
@@ -169,9 +179,9 @@ pub fn fit_part(emissions: &Emissions, lyric: &Lyric, open: Open) -> Option<Fit>
     let timed = lyric.line_starts_ms.iter().filter(|&&t| t >= 0).count();
     // Words found on a page, without a time, are often more or less than what
     // this recording sings.
-    let skips = timed * 2 <= lyric.line_starts_ms.len();
+    let skips = timed * 2 < lyric.line_starts_ms.len() || timed == 0;
     let free = (frames.saturating_mul(2 * steps.len() + 1) <= MAX_CELLS)
-        .then(|| best_path(&scores, columns, frames, &steps, None, open, skips))
+        .then(|| best_path(&scores, columns, frames, &steps, None, open, skips, None))
         .flatten();
     // Part of a song in which nobody sings is best told by silence alone.
     if open.end {
@@ -181,12 +191,17 @@ pub fn fit_part(emissions: &Emissions, lyric: &Lyric, open: Open) -> Option<Fit>
     let (offset_ms, support) = free.as_ref()
         .map_or((0, 0.0), |path| shared_offset(path, &steps, lyric, frame_ms));
 
+    // Where the recording was cut or runs at another speed, some of the lines
+    // agree on another difference, and none of them says much.
+    let trust = free.as_ref().map_or(0.0, |path| {
+        ((support - 1.5 * rival(path, &steps, lyric, frame_ms, offset_ms)) / 0.2).clamp(0.0, 1.0)
+    });
     let mut line_offsets_ms = vec![offset_ms; lyric.line_starts_ms.len()];
     let mut chosen: Option<(Path, bool)> = None;
-    if timed * 2 > lyric.line_starts_ms.len() && (free.is_none() || support >= MIN_SUPPORT) {
+    if !skips && (free.is_none() || support >= MIN_SUPPORT) {
         let guide = |offsets: &[i64]| {
             let windows = windows(&lyric.line_starts_ms, offsets, frame_ms, frames);
-            best_path(&scores, columns, frames, &steps, Some(&windows), open, false)
+            best_path(&scores, columns, frames, &steps, Some(&windows), open, false, Some(&Lean::of(&lyric.line_starts_ms, offsets, frame_ms, trust)))
         };
         let mut guided = guide(&line_offsets_ms);
         if let Some(free) = &free {
@@ -206,7 +221,7 @@ pub fn fit_part(emissions: &Emissions, lyric: &Lyric, open: Open) -> Option<Fit>
         }
         if let Some(path) = guided {
             let believed = free.as_ref()
-                .map_or(true, |f| (f.score - path.score) / placed(f, &steps) <= GUIDE_COST);
+                .map_or(true, |f| (f.score - path.heard) / placed(f, &steps) <= GUIDE_COST + TRUSTED_COST * trust);
             if believed { chosen = Some((path, true)) }
         }
     }
@@ -215,7 +230,7 @@ pub fn fit_part(emissions: &Emissions, lyric: &Lyric, open: Open) -> Option<Fit>
         // Hardly any singing to compare with, as in a karaoke version.
         (_, Some(path)) if (letters_heard(&scores, columns) * 4) as f32 >= placed(path, &steps) => {
             let backwards = backwards(&steps);
-            best_path(&scores, columns, frames, &backwards, None, open, false)
+            best_path(&scores, columns, frames, &backwards, None, open, false, None)
                 .map(|other| heard(path, &steps) - heard(&other, &backwards))
         }
         _ => None,
@@ -230,7 +245,7 @@ pub fn fit_part(emissions: &Emissions, lyric: &Lyric, open: Open) -> Option<Fit>
         offset_ms,
         support,
         guided,
-        score: path.score / placed(&path, &steps),
+        score: path.heard / placed(&path, &steps),
         gain,
     })
 }
@@ -298,6 +313,23 @@ struct Path {
     /// step passed over (only word gaps can be).
     spans: Vec<Option<(u32, u32, f32)>>,
     score: f32,
+    /// The same without what it cost to begin lines off their times.
+    heard: f32,
+}
+
+/// Where each line should begin, in frames, and how much that counts.
+struct Lean { at: Vec<Option<f32>>, weight: f32, near: f32 }
+
+impl Lean {
+    fn of(given: &[i64], offsets: &[i64], frame_ms: f64, trust: f32) -> Self {
+        let at = given.iter().zip(offsets).map(|(&t, offset)| (t >= 0).then(|| ((t + offset) as f64 / frame_ms) as f32)).collect();
+        Self { at, weight: LEAN * trust, near: (NEAR_MS / frame_ms) as f32 }
+    }
+    /// Grows slowly far away: a time that is simply wrong must not hold its line.
+    fn cost(&self, far: f32) -> f32 {
+        let far = far / self.near;
+        self.weight * (1.0 + far * far).ln()
+    }
 }
 
 /// Best path through the steps with silence between any two, as states
@@ -311,8 +343,14 @@ struct Path {
 /// Between lines somebody may sing what the lyric does not have, and with
 /// `skips` a line may be passed over that nobody sings.
 fn best_path(
-    scores: &[f32], columns: usize, frames: usize, steps: &[Step], windows: Option<&[(usize, usize)]>, open: Open, skips: bool,
+    scores: &[f32], columns: usize, frames: usize, steps: &[Step], windows: Option<&[(usize, usize)]>, open: Open, skips: bool, lean: Option<&Lean>,
 ) -> Option<Path> {
+    // What coming to a line's first letter costs there.
+    let begins: Vec<Option<(f32, &Lean)>> = (0..steps.len()).map(|i| {
+        let lean = lean.filter(|_| i == 0 || steps[i].line != steps[i - 1].line)?;
+        lean.at[steps[i].line as usize].map(|at| (at, lean))
+    }).collect();
+    let costs = |step: usize, frame: usize| begins[step].map_or(0.0, |(at, lean)| lean.cost(frame as f32 - at));
     let states = 2 * steps.len() + 1;
     // For the silence before each step: whether it stands between lines, and
     // the line that ends there with what leaving it out costs.
@@ -373,19 +411,20 @@ fn best_path(
         for state in from..=to {
             let mut best = before[state];
             let mut kind = 0u8;
-            if state >= 1 && before[state - 1] > best { best = before[state - 1]; kind = 1 }
+            let lean = if state % 2 == 1 { costs(state / 2, frame) } else { 0.0 };
+            if state >= 1 && before[state - 1] - lean > best { best = before[state - 1] - lean; kind = 1 }
             let emission = if state % 2 == 1 {
                 let at = state / 2;
                 if state >= 3 {
                     // Straight from the letter before, unless it is the same
                     // letter twice: then a silence must part them.
-                    if steps[at].column != steps[at - 1].column && before[state - 2] > best {
-                        best = before[state - 2];
+                    if steps[at].column != steps[at - 1].column && before[state - 2] - lean > best {
+                        best = before[state - 2] - lean;
                         kind = 2;
                     }
                     // Words sung without a gap between them.
-                    if state >= 5 && steps[at - 1].word.is_none() && before[state - 4] > best {
-                        best = before[state - 4];
+                    if state >= 5 && steps[at - 1].word.is_none() && before[state - 4] - lean > best {
+                        best = before[state - 4] - lean;
                         kind = 3;
                     }
                 }
@@ -444,8 +483,9 @@ fn best_path(
             _ => state - [0, 1, 2, 4][kind as usize],
         };
     }
+    let leant: f32 = spans.iter().enumerate().filter_map(|(step, span)| span.as_ref().map(|span| costs(step, span.0 as usize))).sum();
     // A path through nothing but silence says no line at all.
-    spans.iter().any(Option::is_some).then_some(Path { spans, score })
+    spans.iter().any(Option::is_some).then_some(Path { spans, score, heard: score + leant })
 }
 
 /// How far from its given time each line was heard; None for one with no time
@@ -474,6 +514,13 @@ fn shared_offset(path: &Path, steps: &[Step], lyric: &Lyric, frame_ms: f64) -> (
     if differences.is_empty() { return (0, 0.0) }
     let (middle, held) = densest(differences);
     (middle, held as f32 / lines as f32)
+}
+
+/// The share of lines that agree on a difference other than `offset`.
+fn rival(path: &Path, steps: &[Step], lyric: &Lyric, frame_ms: f64, offset: i64) -> f32 {
+    let all: Vec<i64> = differences(path, steps, lyric, frame_ms).into_iter().flatten().collect();
+    let others: Vec<i64> = all.iter().copied().filter(|d| (d - offset).abs() > 2 * AGREE_MS).collect();
+    if others.is_empty() { 0.0 } else { densest(others).1 as f32 / all.len() as f32 }
 }
 
 /// How far off each line's part of the song is: by what its neighbours agree

@@ -39,8 +39,8 @@ fn a_long_ending_and_a_long_beginning_are_left_out() {
     let inc = record(&[(40.0, 0.2, false), (64.0, 1.0, true), (64.0, 0.8, true), (32.0, 1.0, true)]);
     let seam = better_seam(&out, &inc, &at_the_edges(&out, 0.0, 8.0), 0.0).expect("a better join");
     // As much of either as may be.
-    assert!((167.0..=172.0).contains(&seam.end), "{seam:?}");
-    assert!((15.0..=25.0).contains(&seam.entry), "{seam:?}");
+    assert!((151.9..=165.0).contains(&seam.end), "{seam:?}");
+    assert!((15.0..=40.0).contains(&seam.entry), "{seam:?}");
     // What the incoming begins with comes in as the outgoing leaves.
     let arrival = seam.entry + seam.fade();
     assert!((36.0..=44.0).contains(&arrival), "{seam:?}");
@@ -140,7 +140,7 @@ fn what_nobody_listened_to_is_found() {
 }
 
 /// Two songs that sing at their edges are never heard singing together, and
-/// neither loses more than 25 seconds or a word.
+/// neither loses more than 40 seconds or a word.
 #[test]
 fn one_voice_at_a_time() {
     use super::super::seam::{allowed, apart, sung_seconds};
@@ -164,7 +164,7 @@ fn one_voice_at_a_time() {
             // The words are at full level, and the next ones come in to one.
             lead(out, inc, &mut plan, 0.0);
             assert!(crossed(out, inc, &plan) <= both + 0.01 , "{plan:?}");
-            assert!(out.duration - seam.end <= 25.1 && seam.entry <= 25.1, "{seam:?}");
+            assert!(out.duration - seam.end <= 40.1 && seam.entry <= 40.1, "{seam:?}");
             assert!(sung_seconds(out, seam.end, out.duration) <= 0.5, "{seam:?}");
             assert!(sung_seconds(inc, 0.0, seam.entry) <= 0.5, "{seam:?}");
         }
@@ -175,11 +175,11 @@ fn one_voice_at_a_time() {
 }
 
 #[test]
-fn no_more_than_25_seconds_are_left_out() {
+fn no_more_than_40_seconds_are_left_out() {
     let out = record(&[(16.0, 0.4, false), (64.0, 0.7, true), (64.0, 1.0, true), (60.0, 0.35, false)]);
     let inc = record(&[(60.0, 0.2, false), (64.0, 1.0, true), (64.0, 0.8, true), (32.0, 1.0, true)]);
     let seam = better_seam(&out, &inc, &at_the_edges(&out, 0.0, 8.0), 0.0).expect("a better join");
-    assert!(out.duration - seam.end <= 25.05 && seam.entry <= 25.05, "{seam:?}");
+    assert!(out.duration - seam.end <= 40.05 && seam.entry <= 40.05, "{seam:?}");
 }
 
 /// What nobody has listened to counts as sung, a lyric is no reason not to

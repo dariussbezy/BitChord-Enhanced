@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::writer::{finished, said_of_music, split, words_of, WrittenLine, LINE_LETTERS, RATE};
+use crate::writer::{finished, polished, said_of_music, split, words_of, WrittenLine, LINE_LETTERS, RATE};
 
 /// A service and the listener's key for it.
 #[derive(uniffi::Record, Clone)]
@@ -55,18 +55,19 @@ impl std::fmt::Display for AiError {
 
 impl std::error::Error for AiError {}
 
-/// Between a refusal of the model's name and everything else.
-enum Fault { Model(String), Other(AiError) }
+/// Between what another model of the service may still do, one that is gone or
+/// has too much to do, and everything else.
+enum Fault { Model(AiError), Other(AiError) }
 impl From<AiError> for Fault { fn from(e: AiError) -> Self { Self::Other(e) } }
 impl From<Fault> for AiError {
-    fn from(f: Fault) -> Self { match f { Fault::Model(why) => Self::Failed { why }, Fault::Other(e) => e } }
+    fn from(f: Fault) -> Self { match f { Fault::Model(e) | Fault::Other(e) => e } }
 }
 
 fn failed(why: impl Into<String>) -> AiError { AiError::Failed { why: why.into() } }
 
 /// Models are taken out of service. Each has another behind it.
 const GEMINI_HEARS: &[&str] = &["gemini-transcribe-1"];
-const GEMINI_READS: &[&str] = &["gemini-3.8-flash", "gemini-flash-latest"];
+const GEMINI_READS: &[&str] = &["gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest"];
 const GROQ_HEARS: &[&str] = &["whisper-large-v3", "whisper-large-v3-turbo"];
 const GROQ_READS: &[&str] = &["openai/gpt-oss-120b", "qwen/qwen3.8-27b"];
 const OPENAI_HEARS: &[&str] = &["gpt-transcribe", "gpt-4o-transcribe"];
@@ -168,10 +169,14 @@ impl Caller<'_> {
             match status {
                 _ if status == 401 || plain.contains("api_key_invalid") || plain.contains("invalid_api_key") =>
                     return Err(AiError::Key.into()),
-                404 => return Err(Fault::Model(why)),
+                404 => return Err(Fault::Model(failed(why))),
                 _ if ["model_not_found", "model_decommissioned", "model_not_active"].iter().any(|word| plain.contains(word)) =>
-                    return Err(Fault::Model(why)),
+                    return Err(Fault::Model(failed(why))),
                 402 => return Err(AiError::Limit { why }.into()),
+                // Google counts what is free by the model, and is short of one
+                // of them while another has nothing to do.
+                429 if to.kind == AiKind::Gemini && (paid_up || tries >= 2) => return Err(Fault::Model(AiError::Limit { why })),
+                500..=599 if to.kind == AiKind::Gemini && tries >= 2 => return Err(Fault::Model(failed(why))),
                 429 | 500..=599 if tries < 3 && !paid_up && later.unwrap_or(0.0) <= 40.0 =>
                     self.rest(later.unwrap_or(if status == 429 { 8.0 } else { 2.0 } * tries as f64).max(0.5))?,
                 429 => return Err(AiError::Limit { why }.into()),
@@ -182,10 +187,10 @@ impl Caller<'_> {
 
     /// The first of `models` that is still offered.
     fn with_any<T>(&self, models: &[&str], ask: impl Fn(&str) -> Result<T, Fault>) -> Result<T, Fault> {
-        let mut last = Fault::Model(String::new());
+        let mut last = Fault::Model(failed(""));
         for model in models {
             match ask(model) {
-                Err(Fault::Model(why)) => last = Fault::Model(why),
+                Err(Fault::Model(why)) => { log::info!("lyrics: not by {model}: {why}"); last = Fault::Model(why) }
                 other => return other,
             }
         }
@@ -259,7 +264,7 @@ impl Caller<'_> {
         } else {
             lines = match self.read_over(reads, song, &lines, None) { Ok(new) => new, Err(e) => told(e, lines)? };
         }
-        Ok(lines)
+        Ok(polished(lines))
     }
 
     // ---- Who hears ---------------------------------------------------------
@@ -444,10 +449,15 @@ fn instructions(hears: bool, spell_out: bool) -> String {
         - Keep the language that is sung, with its own letters and accents. Do not translate, censor, or tidy up slang and grammar.\n\
         - A line stays a line: do not join two, or move words from one to the next.\n\
         - What stands in brackets at the end of a line is a second voice that answers it. Keep it there.\n\
+        - The model does not tell voices apart. Where the end of a line is a second voice, one that answers the singer, says a word \
+        again, calls out a name or a “hey” or sings along underneath, put those words in brackets: `I will wait for you (wait for you)`. \
+        Where such words have a line of their own right after the one they answer, put them in brackets at the end of that one, and give \
+        their own line an empty text. A line that the main voice sings alone gets no brackets.\n\
         - Give a line an empty text if nobody sings it at all: a caption, a thank-you for watching, a description of the music.\n";
     out += if hears {
         "Under `missing`, give what is sung and not written, a line of up to about 45 letters at a time, each with the second of the recording \
-        it starts and ends at. If no lines are written yet, that is the whole song.\n"
+        it starts and ends at. If no lines are written yet, that is the whole song. A second voice goes in brackets at the end of the line it \
+        belongs to there as well.\n"
     } else { "Leave `missing` empty.\n" };
     if spell_out {
         out += "Answer with JSON of this shape and nothing else: \

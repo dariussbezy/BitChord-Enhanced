@@ -183,7 +183,7 @@ fn what_goes_wrong_is_told_apart() {
     assert_eq!(one(400, google), (AiError::Key, 1));
     assert_eq!(one(401, "{}"), (AiError::Key, 1));
     assert_eq!(one(429, r#"{"error":{"message":"insufficient_quota for secret-key-1234"}}"#), (AiError::Limit { why: "insufficient_quota for …".into() }, 1));
-    assert_eq!(one(429, r#"{"error":{"message":"slow down"}}"#), (AiError::Limit { why: "slow down".into() }, 3));
+    assert_eq!(one(429, r#"{"error":{"message":"slow down"}}"#), (AiError::Limit { why: "slow down".into() }, 2));
     assert_eq!(one(400, r#"{"error":{"message":"too long"}}"#), (AiError::Failed { why: "too long".into() }, 1));
     assert_eq!(write("http://127.0.0.1:9".into(), AiKind::Groq, None, &sound(3)), Err(AiError::Unreachable));
     let mut bad = of(AiKind::Groq);
@@ -200,6 +200,20 @@ fn busy_once_or_a_model_gone_is_no_reason_to_give_up() {
     });
     assert_eq!(write(base, AiKind::Groq, None, &sound(3)).unwrap().len(), 2);
     assert!(seen.lock().unwrap().last().unwrap().text().contains("whisper-large-v3-turbo"));
+}
+
+#[test]
+fn a_model_with_too_much_to_do_leaves_it_to_the_next() {
+    for busy in [(503, r#"{"error":{"message":"high demand"}}"#), (429, r#"{"error":{"message":"You exceeded your current quota, please check your plan and billing details."}}"#)] {
+        let (base, seen) = service(move |asked, _| if asked.path().contains("transcribe") || asked.path().contains("3.8") { (busy.0, busy.1.into()) } else {
+            let said = json!({ "changes": [], "missing": [{ "start": 1, "end": 3, "text": "and I wait (wait)" }] });
+            (200, json!({ "candidates": [{ "content": { "parts": [{ "text": said.to_string() }] } }] }).to_string())
+        });
+        assert_eq!(texts(&write(base, AiKind::Gemini, Some(AiKind::Gemini), &sound(12)).unwrap()), ["And I wait (Wait)"]);
+        assert!(seen.lock().unwrap().last().unwrap().path().contains("gemini-3.6-flash"));
+    }
+    let (base, _) = service(|_, _| (429, r#"{"error":{"message":"quota, billing"}}"#.into()));
+    assert_eq!(write(base, AiKind::Gemini, None, &sound(3)), Err(AiError::Limit { why: "quota, billing".into() }));
 }
 
 #[test]

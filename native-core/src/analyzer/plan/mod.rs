@@ -403,7 +403,7 @@ pub fn plan_pair_with_phrase_bars(
     // hardly a moment is left between the two: heard as a cut, with no mix at
     // all. The one fades instead, and then the other comes.
     if !album_sequential && !comparing() && plan.effect_seconds <= 0.0
-        && plan.fade_seconds > 0.0 && plan.fade_seconds < SHORTEST_MIX_SECONDS
+        && plan.fade_seconds > 0.0 && (plan.fade_seconds < SHORTEST_MIX_SECONDS || voices::hurried(&out, &inc, &plan))
     {
         voices::careful(&mut plan, edges::content_end_of(&out));
         plan.fade_seconds = voices::CAREFUL_SECONDS.min(edges::content_end_of(&out) / 3.0);
@@ -495,7 +495,7 @@ fn kept_apart(
 }
 
 /// Shorter than this a crossing is heard as a cut.
-const SHORTEST_MIX_SECONDS: f64 = 2.0;
+const SHORTEST_MIX_SECONDS: f64 = 2.4;
 
 /// What the listener lets a mix do.
 #[derive(Clone, Copy, Debug, PartialEq)]

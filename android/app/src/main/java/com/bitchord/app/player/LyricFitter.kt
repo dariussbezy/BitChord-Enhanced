@@ -141,13 +141,16 @@ object LyricFitter {
     private suspend fun place(letters: LyricLetters, hearing: LyricListener.Hearing, start: Int, openStart: Boolean = false, openEnd: Boolean = false): LyricFitRec? = withContext(Dispatchers.Default) {
         val shift = start * 1000L
         val fit = fitLyrics(hearing.values, hearing.columns.toUInt(), hearing.frameMs, letters.letters, letters.letterWords, letters.wordLines,
-            letters.lines.map { if (it.startMs < 0) -1 else max(0, it.startMs - shift) }, openStart, openEnd)
+            letters.lines.mapIndexed { slot, line -> if (line.startMs < 0 || shares(letters, slot)) -1 else max(0, line.startMs - shift) }, openStart, openEnd)
         if (shift > 0 && fit != null) {
             fit.rests = fit.rests.filter { it.startMs > 0 }.map { LyricRestRec(it.startMs + shift, it.endMs + shift) }
             fit.words = fit.words.map { if (it.startMs < 0) it else LyricWordFitRec(it.startMs + shift, it.endMs + shift, it.confidence) }
         }
         fit
     }
+
+    /** A second voice that came with the time of the line it answers, and none of its own: it is sung somewhere after it. */
+    private fun shares(letters: LyricLetters, slot: Int): Boolean = letters.lines[slot].background && slot > 0 && letters.lines[slot - 1].startMs == letters.lines[slot].startMs
 
     private fun near(letters: LyricLetters, seconds: IntRange): LyricLetters? {
         if (!letters.saysWhen) return null
@@ -260,7 +263,7 @@ object LyricFitter {
             retimed(line, fresh[index]?.lead, background)
         }
         val note = "%d of %d lines, offset %d ms (%.0f%% agree), %s, fit %.1f%s".format(timedLines, total, fit.offsetMs, fit.support * 100, if (fit.guided) "by line times" else "by ear", fit.score, given.note)
-        return Outcome(withBreaks(inOrder(out), if (fit.guided || placed) fit.rests else emptyList()), LyricCoverage(timedLines, total), note)
+        return Outcome(withBreaks(inOrder(answered(out)), if (fit.guided || placed) fit.rests else emptyList()), LyricCoverage(timedLines, total), note)
     }
 
     /** Lines that were not heard clearly run at the pace of those that were. */
@@ -325,12 +328,12 @@ object LyricFitter {
             parts[index] = Part(words, weights, weights.sum())
             room[index]?.let { if (it > 0) paces += it / weights.sum() }
         }
-        if (paces.size < 3) return lines
+        if (paces.size < 3) return answered(lines)
         paces.sort()
         // The quicker lines leave no rest before the next one, so they say how fast the song is
         // sung, and most of it is sung a little slower. Words must not run ahead of the voice.
         val pace = (paces[paces.size / 5] * 23 / 20).coerceIn(45, 160)
-        return lines.mapIndexed { index, line ->
+        return answered(lines.mapIndexed { index, line ->
             val part = parts[index] ?: return@mapIndexed line
             val wait = if (unheard) min(UNHEARD_MS, (room[index] ?: Long.MAX_VALUE) / 8).coerceAtLeast(0) else 0
             val start = line.timeMs + wait
@@ -339,6 +342,33 @@ object LyricFitter {
             var said = 0L
             line.copy(words = part.words.mapIndexed { i, word -> val from = start + length * said / part.total; said += part.weights[i]; LyricWordDto(startMs = from, endMs = start + length * said / part.total, text = word) },
                 sungUntilMs = start + length)
+        })
+    }
+
+    /**
+     * Words for a second voice that was not heard clearly: said right after the line it answers, at that line's pace, or
+     * from its own time where it came with one. It stood there unlit otherwise, whatever the first voice did.
+     */
+    internal fun answered(lines: List<LyricLineDto>): List<LyricLineDto> {
+        fun start(line: LyricLineDto) = line.words.firstOrNull()?.startMs ?: line.timeMs
+        return lines.mapIndexed { index, line ->
+            val answer = line.background?.takeIf { it.words.isEmpty() && it.text.isNotBlank() } ?: return@mapIndexed line
+            val first = line.words.firstOrNull() ?: return@mapIndexed line; val last = line.words.last()
+            val words = LyricLetters.words(answer.text)
+            val total = words.sumOf(::sungLength)
+            if (words.isEmpty() || total <= 0) return@mapIndexed line
+            val pace = ((last.endMs - first.startMs) / line.words.sumOf { sungLength(it.text) }).coerceIn(45, 160)
+            val own = answer.timeMs > line.timeMs + 200 && answer.timeMs > first.startMs + 200
+            var from = if (own) answer.timeMs else last.endMs
+            val next = lines.drop(index + 1).firstOrNull { start(it) > 0 }?.let(::start)
+            // No room before the next line: it is sung along with the end of this one.
+            if (next != null) from = min(from, max(first.startMs, next - total * pace))
+            val length = lengthOf(total * pace, next?.let { max(it - from, total * pace) })
+            var said = 0L
+            line.copy(background = answer.copy(timeMs = max(1, from), sungUntilMs = from + length, words = words.map { word ->
+                val at = from + length * said / total; said += sungLength(word)
+                LyricWordDto(startMs = at, endMs = from + length * said / total, text = word)
+            }))
         }
     }
 

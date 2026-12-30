@@ -72,7 +72,9 @@ fun Root() {
                         com.bitchord.app.ui.player.VideoTheater()
                     }) { SheetHost() }
                 }) {
-                    ToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = systemBottom() + 8.dp))
+                    // The player's foot is all buttons: over it a notice comes in at the head.
+                    if (Navigation.player && com.bitchord.app.ui.kit.Sheets.open.isEmpty()) ToastHost(Modifier.align(Alignment.TopCenter).padding(top = com.bitchord.app.ui.kit.systemTop() + 8.dp), fromTop = true)
+                    else ToastHost(Modifier.align(Alignment.BottomCenter).padding(bottom = androidx.compose.animation.core.animateDpAsState(noticeFoot(), com.bitchord.app.ui.kit.Motion.smooth(0.25), label = "notice").value))
                     MenuHost()
                     AlertHost()
                 }

@@ -21,8 +21,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // Goes up with every build that is handed out.
-        versionCode = 13
-        versionName = "2.2.8"
+        versionCode = 14
+        versionName = "2.2.9"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // Every phone of the last eight years, and the emulator when asked for.

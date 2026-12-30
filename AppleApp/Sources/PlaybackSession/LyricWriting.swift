@@ -60,14 +60,14 @@ final class WrittenLyrics {
 
     func lines(for id: String) -> [LyricLineDto]? { song(id).map { Self.lyric($0.lines) } }
 
-    /// Whether the lyric of `id` has breaks that `lines`, kept from an earlier
-    /// time, do not.
-    func hasNewBreaks(_ id: String, than lines: [LyricLineDto]) -> Bool {
-        !lines.contains(where: \.isGap) && (self.lines(for: id) ?? []).contains(where: \.isGap)
+    /// Whether the lyric of `id` has breaks, second voices or words that
+    /// `lines`, kept from an earlier time, do not.
+    func isNewer(_ id: String, than lines: [LyricLineDto]) -> Bool {
+        WrittenLyricBreaks.shared.outdated(kept: lines, fresh: self.lines(for: id) ?? lines)
     }
 
     /// With the breaks nobody sings in, which are three dots like in any other
-    /// lyric.
+    /// lyric, and second voices under the lines they answer.
     static func lyric(_ lines: [Line]) -> [LyricLineDto] {
         let sung = lines.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }.sorted { $0.startMs < $1.startMs }
         return WrittenLyricBreaks.shared.marked(lines: sung.map {

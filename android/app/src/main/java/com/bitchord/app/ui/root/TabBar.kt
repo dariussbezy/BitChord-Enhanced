@@ -116,6 +116,18 @@ private const val barBody = 0.62f
 @Composable
 fun barsFoot() = maxOf(systemBottom(), 12.dp) + tall + pillTall + 8.dp
 
+/** How far from the foot of the screen a notice stands: above the small player, open or folded into the bar, or above the keyboard. */
+@Composable
+fun noticeFoot(): androidx.compose.ui.unit.Dp {
+    val foot = maxOf(systemBottom(), 12.dp)
+    return when {
+        keyboardUp() -> com.bitchord.app.ui.kit.keyboard() + 8.dp
+        Navigation.settings || com.bitchord.app.ui.kit.Sheets.open.isNotEmpty() -> systemBottom() + 8.dp
+        Bars.small -> foot + low + 8.dp
+        else -> foot + tall + 8.dp + pillTall + 8.dp
+    }
+}
+
 /** The tabs in their glass, search in a circle of its own, and the small player over them; read on, and they fold into one row. */
 @Composable
 fun BoxScope.BottomBars() {

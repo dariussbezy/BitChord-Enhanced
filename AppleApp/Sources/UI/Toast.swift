@@ -145,22 +145,7 @@ struct ToastHost: View {
     @Environment(ToastCenter.self) private var center
 
     var body: some View {
-        VStack {
-            Spacer(minLength: 0)
-            if let notice = center.current {
-                ToastBanner(notice: notice)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    // On the Mac, clear of the floating playback pill (88pt
-                    // band, see `MacPillInset`): sitting on it, a wrapped
-                    // failure covered the transport it was reporting on.
-                    .padding(.bottom, Self.bottomClearance)
-                    .padding(.horizontal, 16)
-            }
-        }
-        .animation(.spring(response: 0.36, dampingFraction: 0.86), value: center.current)
-        // A toast is decorative confirmation; the action it announces has already
-        // happened, and re-announcing it would double up with whatever caused it.
-        .allowsHitTesting(center.current != nil)
+        ToastStand()
         .sheet(item: trackLogBinding) { entry in
             TrackLogSheet(entry: entry)
         }
@@ -175,12 +160,6 @@ struct ToastHost: View {
         }
     }
 
-    #if os(macOS)
-    private static let bottomClearance: CGFloat = 96
-    #else
-    private static let bottomClearance: CGFloat = 8
-    #endif
-
     private var trackLogBinding: Binding<QueueEntry?> {
         Binding(
             get: { center.trackLogEntry },
@@ -193,6 +172,65 @@ struct ToastHost: View {
             get: { center.confirmation },
             set: { if $0 == nil { center.dismissConfirmation() } }
         )
+    }
+}
+
+/// Where the small player is on the screen: it stands over the tab bar, folds
+/// into it, or rides on the keyboard, and a notice stands above it in each.
+@MainActor
+@Observable
+final class PillPlace {
+    static let shared = PillPlace()
+    /// Its upper edge, by the window.
+    private(set) var top: CGFloat?
+    @ObservationIgnored private var frames: [UUID: CGRect] = [:]
+
+    func moved(_ id: UUID, to frame: CGRect?) {
+        frames[id] = frame.flatMap { $0.height > 20 ? $0 : nil }
+        // One is still under the keyboard while the other rides on it.
+        let now = frames.values.map(\.minY).min()
+        if now != top { top = now }
+    }
+}
+
+/// The notice itself: at the foot of the screen above whatever stands there, or
+/// over the player at its head, whose foot is all buttons.
+struct ToastStand: View {
+    var overPlayer = false
+    @Environment(ToastCenter.self) private var center
+    /// The room there is, which ends where the keyboard begins.
+    @State private var room = CGRect.zero
+
+    var body: some View {
+        VStack {
+            if !overPlayer { Spacer(minLength: 0) }
+            if let notice = center.current {
+                ToastBanner(notice: notice)
+                    .transition(.move(edge: overPlayer ? .top : .bottom).combined(with: .opacity))
+                    .padding(overPlayer ? .top : .bottom, overPlayer ? 8 : clearance)
+                    .padding(.horizontal, 16)
+                    .animation(.smooth(duration: 0.25), value: clearance)
+            }
+            if overPlayer { Spacer(minLength: 0) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { room = $0 }
+        .animation(.spring(response: 0.36, dampingFraction: 0.86), value: center.current)
+        // A toast is decorative confirmation; the action it announces has already
+        // happened, and re-announcing it would double up with whatever caused it.
+        .allowsHitTesting(center.current != nil)
+    }
+
+    private var clearance: CGFloat {
+        #if os(macOS)
+        // Clear of the floating playback pill (88pt band, see `MacPillInset`):
+        // sitting on it, a wrapped failure covered the transport it was
+        // reporting on.
+        96
+        #else
+        guard let top = PillPlace.shared.top, room.height > 0, top < room.maxY, top > room.midY else { return 8 }
+        return room.maxY - top + 8
+        #endif
     }
 }
 

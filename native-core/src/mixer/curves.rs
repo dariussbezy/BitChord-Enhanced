@@ -186,10 +186,10 @@ fn held_gains(progress: f64, hold: f64, underlay_db: f64) -> (f32, f32) {
 }
 
 /// How much of the fade each of the two has when one goes after the other.
-const EACH_SHARE: f64 = 0.66;
+const EACH_SHARE: f64 = 0.62;
 
 /// The `(rise, fall)` pair that lets one song go before the other comes: in the
-/// middle both are 9 dB down, and a voice in either is no more than a trace.
+/// middle both are 10 dB down, and a voice in either is no more than a trace.
 pub(super) fn careful_gains(progress: f64) -> (f32, f32) {
     let p = progress.clamp(0.0, 1.0);
     let quarter = core::f64::consts::FRAC_PI_2;

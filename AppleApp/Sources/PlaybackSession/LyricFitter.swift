@@ -244,7 +244,10 @@ enum LyricFitter {
             var fit = fitLyrics(
                 emissions: hearing.values, columns: UInt32(hearing.columns), frameMs: hearing.frameMs,
                 letters: letters.letters, letterWords: letters.letterWords, wordLines: letters.wordLines,
-                lineStartsMs: letters.lines.map { $0.startMs < 0 ? -1 : max(0, $0.startMs - shift) },
+                lineStartsMs: letters.lines.indices.map { slot in
+                    let at = letters.lines[slot].startMs
+                    return at < 0 || shares(letters, slot) ? -1 : max(0, at - shift)
+                },
                 openStart: open.start, openEnd: open.end
             )
             if shift > 0, let rests = fit?.rests {
@@ -261,6 +264,12 @@ enum LyricFitter {
             }
             return fit
         }.value
+    }
+
+    /// A second voice that came with the time of the line it answers, and none
+    /// of its own: it is sung somewhere after it.
+    private static func shares(_ letters: LyricLetters, _ slot: Int) -> Bool {
+        letters.lines[slot].background && slot > 0 && letters.lines[slot - 1].startMs == letters.lines[slot].startMs
     }
 
     /// How far from its own times a lyric is looked for in part of a song.
@@ -450,7 +459,7 @@ enum LyricFitter {
             coverage.timed, coverage.total, fit.offsetMs, fit.support * 100,
             fit.guided ? "by line times" : "by ear", fit.score, given.note
         )
-        return Outcome(lines: withBreaks(inOrder(out), rests: fit.guided || placed ? fit.rests : []), coverage: coverage, note: note)
+        return Outcome(lines: withBreaks(inOrder(answered(out)), rests: fit.guided || placed ? fit.rests : []), coverage: coverage, note: note)
     }
 
     /// Words for the lines that were not heard clearly, between lines that
@@ -540,7 +549,7 @@ enum LyricFitter {
             if let room = room[index], room > 0 { paces.append(room / total) }
         }
         // A lyric without times has nothing to go by.
-        guard paces.count >= 3 else { return lines }
+        guard paces.count >= 3 else { return answered(lines) }
         paces.sort()
         // The quicker lines leave no rest before the next one, so they say how
         // fast the song is sung, and most of it is sung a little slower. Words
@@ -548,7 +557,7 @@ enum LyricFitter {
         // known, one in fifteen is a third of a second early like this and one
         // in five as late, which is seen far less.
         let pace = min(max(paces[paces.count / 5] * 23 / 20, 45), 160)
-        return lines.enumerated().map { index, line in
+        return answered(lines.enumerated().map { index, line in
             guard let part = parts[index] else { return line }
             let wait = unheard ? min(unheardMs, (room[index] ?? .max) / 8) : 0
             let start = line.timeMs + max(0, wait)
@@ -563,6 +572,41 @@ enum LyricFitter {
             return LyricLineDto(
                 timeMs: line.timeMs, text: line.text, words: made, sungUntilMs: KotlinLong(value: start + length),
                 background: line.background, alignment: line.alignment
+            )
+        })
+    }
+
+    /// Words for a second voice that was not heard clearly: said right after the
+    /// line it answers, at that line's pace, or from its own time where it came
+    /// with one. It stood there unlit otherwise, whatever the first voice did.
+    static func answered(_ lines: [LyricLineDto]) -> [LyricLineDto] {
+        func start(_ line: LyricLineDto) -> Int64 { line.words.first?.startMs ?? line.timeMs }
+        return lines.enumerated().map { index, line in
+            guard let answer = line.background, answer.words.isEmpty, let first = line.words.first, let last = line.words.last
+            else { return line }
+            let words = LyricLetters.words(in: answer.text)
+            let total = words.reduce(0) { $0 + sungLength($1) }
+            guard !words.isEmpty, total > 0 else { return line }
+            let pace = min(max((last.endMs - first.startMs) / line.words.reduce(0) { $0 + sungLength($1.text) }, 45), 160)
+            let own = answer.timeMs > line.timeMs + 200 && answer.timeMs > first.startMs + 200
+            var from = own ? answer.timeMs : last.endMs
+            let next = lines[(index + 1)...].first { start($0) > 0 }.map(start)
+            // No room before the next line: it is sung along with the end of this one.
+            if let next { from = min(from, max(first.startMs, next - total * pace)) }
+            let length = lengthOf(total * pace, room: next.map { max($0 - from, total * pace) })
+            var said: Int64 = 0
+            let made = words.map { word in
+                let at = from + length * said / total
+                said += sungLength(word)
+                return LyricWordDto(startMs: at, endMs: from + length * said / total, text: word)
+            }
+            return LyricLineDto(
+                timeMs: line.timeMs, text: line.text, words: line.words, sungUntilMs: line.sungUntilMs,
+                background: LyricLineDto(
+                    timeMs: max(1, from), text: answer.text, words: made, sungUntilMs: KotlinLong(value: from + length),
+                    background: nil, alignment: answer.alignment
+                ),
+                alignment: line.alignment
             )
         }
     }

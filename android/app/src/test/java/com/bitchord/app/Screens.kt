@@ -280,6 +280,17 @@ class Screens {
         }
     }
 
+    /** A notice stands above the small player, open and folded, and at the head of the large one. */
+    @Test fun notice() {
+        assumeTrue(folder.isNotEmpty())
+        playing(); show { Root() }
+        after(1500)
+        fun say(name: String) { com.bitchord.app.ui.kit.Toast.current = null; after(600); com.bitchord.app.ui.kit.Toast.show("Already in the playlist", com.bitchord.app.ui.kit.Toast.Kind.Info); after(700); shoot(name) }
+        say("notice_open")
+        com.bitchord.app.ui.root.Bars.small = true; after(1500); say("notice_small"); com.bitchord.app.ui.root.Bars.small = false
+        Navigation.openPlayer("Main"); after(1800); say("notice_player"); com.bitchord.app.ui.kit.Toast.current = null
+    }
+
     /** What the setup offers, and where the keys for missing lyrics go. */
     @Test fun writing() {
         assumeTrue(folder.isNotEmpty())

@@ -115,7 +115,7 @@ object Lyrics {
         needsLength = length <= 0
         if (!Prefs.bool("synced_lyrics", true) && !entry.isLocal) { show(emptyList(), null); loading = false; looked = true; return }
         // One written before its breaks were marked is timed again, with them.
-        val done = LyricTimes.finished(entry.id, settings(entry.id))?.takeUnless { it.label == WrittenLyrics.LABEL && WrittenLyrics.hasNewBreaks(entry.id, it.lines) }
+        val done = LyricTimes.finished(entry.id, settings(entry.id))?.takeUnless { it.label == WrittenLyrics.LABEL && WrittenLyrics.isNewer(entry.id, it.lines) }
         if (done != null && WordTiming.wanted && (length <= 0 || kotlin.math.abs(done.seconds - length) <= 3)) {
             found[entry.id]?.let { states.putAll(it.states); results.putAll(it.results) }
             lines = done.lines; source = done.label; untimed = done.lines
@@ -519,11 +519,11 @@ object WrittenLyrics {
     fun song(id: String): Song? { epoch; return Files.read(name(id), Song.serializer()) }
     fun all(): List<Song> { epoch; return Files.file("written").listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { Files.read(it, Song.serializer()) }.sortedByDescending { it.at } }
     fun lines(id: String): List<LyricLineDto>? = song(id)?.let { lyric(it.lines) }?.takeIf { it.isNotEmpty() }
-    /** With the breaks nobody sings in, which are three dots like in any other lyric. */
+    /** With the breaks nobody sings in, which are three dots like in any other lyric, and second voices under the lines they answer. */
     fun lyric(lines: List<Line>) = WrittenLyricBreaks.marked(lines.filter { it.text.isNotBlank() }.sortedBy { it.start }.map { LyricLineDto(maxOf(1, it.start), it.text.trim(), sungUntilMs = it.end) })
 
-    /** Whether the lyric of [id] has breaks that [lines], kept from an earlier time, do not. */
-    fun hasNewBreaks(id: String, lines: List<LyricLineDto>): Boolean = lines.none { it.isGap } && lines(id).orEmpty().any { it.isGap }
+    /** Whether the lyric of [id] has breaks, second voices or words that [lines], kept from an earlier time, do not. */
+    fun isNewer(id: String, lines: List<LyricLineDto>): Boolean = WrittenLyricBreaks.outdated(lines, lines(id) ?: lines)
 
     fun keep(song: Song) {
         val file = Files.file(name(song.id))

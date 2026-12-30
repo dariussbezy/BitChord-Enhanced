@@ -59,6 +59,7 @@ struct PlaybackPill: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @GestureState private var pillDrag = PillDragState()
     @State private var lockedPillDrag: (start: CGPoint, axis: PillDragAxis)?
+    @State private var place = UUID()
     /// Skips made with the pill's own key, which set its arrows running.
     @State private var skips = 0
     private var isRegularWidth: Bool { horizontalSizeClass == .regular }
@@ -106,6 +107,9 @@ struct PlaybackPill: View {
             if PlayerLook.shared.on(.miniProgress) { progressHairline.clipShape(Capsule()) }
         }
         .contentShape(.rect)
+        // What is said at the foot of the screen stands above it.
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { PillPlace.shared.moved(place, to: $0) }
+        .onDisappear { PillPlace.shared.moved(place, to: nil) }
         // Long press: what is coming next. Upstream's mini player answers a long
         // press with the queue, and on a phone the pill has no queue button beside
         // the transport — this is the way to reach the next few tracks without

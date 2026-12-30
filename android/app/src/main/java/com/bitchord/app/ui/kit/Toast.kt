@@ -20,7 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-/** Short words at the foot of the screen. */
+/** Short words above what stands at the foot of the screen. */
 object Toast {
     enum class Kind { Success, Failure, Info }
     class Notice(val message: String, val kind: Kind, val action: Pair<String, () -> Unit>?, val seconds: Double)
@@ -34,12 +34,13 @@ object Toast {
 }
 
 @Composable
-fun ToastHost(modifier: Modifier = Modifier) {
+fun ToastHost(modifier: Modifier = Modifier, fromTop: Boolean = false) {
+    val side = if (fromTop) -1 else 1
     val notice = Toast.current
     var last by remember { mutableStateOf(notice) }
     if (notice != null) last = notice
     LaunchedEffect(notice) { if (notice != null) { delay((notice.seconds * 1000).toLong()); if (Toast.current === notice) Toast.current = null } }
-    AnimatedVisibility(notice != null, modifier.padding(horizontal = 16.dp), slideInVertically(Motion.spring(0.36, 0.86)) { it } + fadeIn(), slideOutVertically(Motion.spring(0.36, 0.86)) { it } + fadeOut()) {
+    AnimatedVisibility(notice != null, modifier.padding(horizontal = 16.dp), slideInVertically(Motion.spring(0.36, 0.86)) { it * side } + fadeIn(), slideOutVertically(Motion.spring(0.36, 0.86)) { it * side } + fadeOut()) {
         val shown = last ?: return@AnimatedVisibility
         Row(Modifier.widthIn(max = 420.dp).glass(rounded(if (shown.message.length > 48) 18.dp else 22.dp), blur = 16.dp).padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             val (symbol, tint) = when (shown.kind) {

@@ -10,6 +10,7 @@
 use super::analysis::Analysis;
 use super::choose::energy_between;
 use super::cue::beat_seconds_of;
+use super::edges::content_end_of;
 use super::key::{key_distance, trusted_key};
 use super::seam::{blend_of, earliest_leave};
 use super::technique::loud_reference;
@@ -178,7 +179,7 @@ pub(super) fn unknown(outgoing: &Analysis, incoming: &Analysis, plan: &Transitio
 }
 
 /// How long a crossing is when nobody knows who sings where.
-pub(super) const CAREFUL_SECONDS: f64 = 5.0;
+pub(super) const CAREFUL_SECONDS: f64 = 6.5;
 
 /// Makes `plan` one that is right whoever sings: the one song goes, and then
 /// the other comes.
@@ -204,15 +205,26 @@ pub(super) fn careful(plan: &mut TransitionPlan, end: f64) {
 
 /// How much of the crossing there should be between the last word of the one
 /// and the first of the other.
-const CROSSING_SECONDS: f64 = 2.5;
+const CROSSING_SECONDS: f64 = 3.5;
+/// How much of the outgoing's music still plays as the incoming's voice comes
+/// in after a breath: less, and the one is gone before the other is there.
+const LEFT_FOR_VOICE_SECONDS: f64 = 1.0;
+/// How long the incoming takes at least to come up once the outgoing has let
+/// go. Faster is heard as a cut, however well the bars fit.
+const SOFTEST_SECONDS: f64 = 2.5;
+/// And where it sings from its first moment on: a word that comes up is softer
+/// than one that is there at once.
+const SOFTEST_RISE_SECONDS: f64 = 1.8;
+/// An effect with less time than this is a click and not an effect.
+const SHORTEST_EFFECT_SECONDS: f64 = 1.5;
 /// For how long the outgoing's music goes on under the incoming's voice, when
 /// their beats are together, and when they are not.
 const UNDER_VOICE_SECONDS: f64 = 8.0;
-const UNDER_VOICE_APART_SECONDS: f64 = 2.5;
+const UNDER_VOICE_APART_SECONDS: f64 = 3.5;
 /// How long a blend is made where the incoming has the music for it.
 const LONG_BARS: f64 = 8.0;
 const LONG_SECONDS: f64 = 16.0;
-const LONG_APART_SECONDS: f64 = 6.0;
+const LONG_APART_SECONDS: f64 = 8.0;
 
 /// Shapes a blend around the words in it: the outgoing's are not faded, the
 /// incoming is up for its own, and there is as much music for the two of them
@@ -221,6 +233,13 @@ pub(super) fn lead(outgoing: &Analysis, incoming: &Analysis, plan: &mut Transiti
     if plan.is_loopmix() || plan.fade_seconds <= 0.0 { return }
     let (out, inc) = (Voices::of(outgoing, true), Voices::of(incoming, true));
     let rate = if plan.playback_rate > 0.0 { plan.playback_rate } else { 1.0 };
+    if plan.effect_seconds > 0.0 && plan.effect_seconds < SHORTEST_EFFECT_SECONDS && plan.style != TransitionStyle::DropCut {
+        plan.style = TransitionStyle::EqualPower;
+        plan.effect_seconds = 0.0;
+        plan.effect_start_seconds = 0.0;
+        plan.filter_sweep = 0.0;
+        plan.bass_swap = false;
+    }
     if plan.effect_seconds > 0.0 || plan.style.is_effect() {
         // Before an effect the next song is only let in under the last words.
         if let (Some(said), _) = words(&out, &inc, outgoing, plan) {
@@ -239,13 +258,16 @@ pub(super) fn lead(outgoing: &Analysis, incoming: &Analysis, plan: &mut Transiti
     let clash = key_distance(&trusted_key(outgoing), &trusted_key(incoming)).is_some_and(|d| d > 4);
     if plan.style != TransitionStyle::Gapless && plan.bridge_repeats == 0 {
         more_music(outgoing, incoming, plan, not_before, together, clash, &|plan| words(&out, &inc, outgoing, plan), &apart);
+        breath(&out, &inc, outgoing, plan, not_before, together, clash);
     }
     let (last, first) = words(&out, &inc, outgoing, plan);
     let (start, _) = blend_of(outgoing, plan);
     let said = last.unwrap_or(0.0);
     let own = plan.fade_seconds;
+    let swap_at = plan.bass_swap_fraction * own;
     // Where the incoming's voice is, less the grain of what is known of it.
-    let up = first.map(|t| (t - 0.1).max(said + 0.3)).filter(|t| *t < 0.95 * own);
+    let up = first.map(|t| (t - 0.1).max(said + 0.3)).filter(|t| *t < 0.95 * own)
+        .map(|t| t.max((said + SOFTEST_RISE_SECONDS).min(0.7 * own)));
     if let (Some(up), 0) = (up, plan.bridge_repeats) {
         let under = if together && !clash { UNDER_VOICE_SECONDS } else { UNDER_VOICE_APART_SECONDS };
         let least = (earliest_leave(outgoing) - start).max(said + SHORTEST_CROSSING_SECONDS);
@@ -256,6 +278,7 @@ pub(super) fn lead(outgoing: &Analysis, incoming: &Analysis, plan: &mut Transiti
             plan.outgoing_hold_seconds = plan.outgoing_hold_seconds.min(wanted - SHORTEST_CROSSING_SECONDS);
         }
     }
+    if plan.style != TransitionStyle::Gapless { settle(outgoing, plan, said) }
     let fade = plan.fade_seconds;
     let hold = said.min(fade - SHORTEST_CROSSING_SECONDS).max(0.0);
     let hold = if hold < 0.4 { 0.0 } else { hold };
@@ -265,7 +288,7 @@ pub(super) fn lead(outgoing: &Analysis, incoming: &Analysis, plan: &mut Transiti
     if plan.style == TransitionStyle::Gapless { return }
     // The bass goes over between the two voices.
     let until = if plan.incoming_up_seconds > 0.0 { plan.incoming_up_seconds } else { fade };
-    let swap = (plan.bass_swap_fraction * own).clamp(hold, until.max(hold)) / fade;
+    let swap = swap_at.clamp(hold, until.max(hold)) / fade;
     plan.bass_swap_fraction = swap.clamp(0.05, 0.95);
     plan.bed_fraction = 0.0;
     plan.bed_gain_db = under(outgoing, (start, start + hold), incoming, (plan.cue_seconds, plan.cue_seconds + hold * rate));
@@ -277,6 +300,73 @@ pub(super) fn lead(outgoing: &Analysis, incoming: &Analysis, plan: &mut Transiti
     plan.dip_depth = 0.0;
     // Nothing is kept apart by a filter any more: only one of them sings.
     plan.vocal_overlap = 0.0;
+}
+
+/// Leaves the outgoing's last word a moment before the next voice, out of the
+/// music it still has: the incoming comes in that much later. Without it one
+/// voice follows the other on its heels, and that is heard as a cut. With more
+/// of a moment than it takes, both begin earlier instead, and play together for
+/// longer.
+fn breath(out: &Voices, inc: &Voices, outgoing: &Analysis, plan: &mut TransitionPlan, not_before: f64, together: bool, clash: bool) {
+    let rate = if plan.playback_rate > 0.0 { plan.playback_rate } else { 1.0 };
+    let (start, end) = blend_of(outgoing, plan);
+    let Some(first) = inc.first_from(plan.cue_seconds) else { return };
+    let last = out.last_in(0.0, end).unwrap_or(0.0);
+    let voice = start + (first - plan.cue_seconds) / rate;
+    let over = content_end_of(outgoing);
+    let beat = beat_seconds_of(outgoing).max(0.05);
+    // Beats that are together stay so.
+    let whole = |by: f64| { let unit = if together { 4.0 * beat } else { beat }; (by / unit + 0.01).floor() * unit };
+    let long = ((voice - start).max(SOFTEST_RISE_SECONDS) + UNDER_VOICE_APART_SECONDS).max(SOFTEST_SECONDS);
+    let wanted = (last + CROSSING_SECONDS).min(over - LEFT_FOR_VOICE_SECONDS);
+    // Not so late that nothing of the outgoing is left to come in under.
+    let later = whole((wanted - voice).min(over - LEFT_FOR_VOICE_SECONDS - start));
+    let earlier = whole((voice - wanted).min(long - plan.fade_seconds).min(start - not_before - 2.0));
+    let (from, until) = if later >= 0.2 {
+        let from = start + later;
+        let until = (from + long).min(over.max(outgoing.duration)).max(end.min(over));
+        // Left in the middle, nothing is played on into the next line.
+        if out.last_in(end, until).is_some() { return }
+        (from, until)
+    } else if earlier > 0.0 && !clash && last < start {
+        (start - earlier, end)
+    } else { return };
+    let fade = until - from;
+    let kept = |at: f64| at + start - from;
+    plan.bass_swap_fraction = (kept(plan.bass_swap_fraction * plan.fade_seconds) / fade).clamp(0.05, 0.95);
+    if plan.outgoing_hold_seconds > 0.0 {
+        plan.outgoing_hold_seconds = kept(plan.outgoing_hold_seconds).clamp(0.0, fade - SHORTEST_CROSSING_SECONDS);
+    }
+    plan.fade_seconds = fade;
+    plan.transition_end_seconds = until;
+}
+
+/// Whether the next voice is there as soon as the last word is over, and before
+/// its own song has had time to begin: however that is mixed it is a cut.
+pub(super) fn hurried(outgoing: &Analysis, incoming: &Analysis, plan: &TransitionPlan) -> bool {
+    if plan.is_loopmix() || plan.effect_seconds > 0.0 { return false }
+    let (out, inc) = (Voices::of(outgoing, true), Voices::of(incoming, true));
+    let (start, end) = blend_of(outgoing, plan);
+    let rate = if plan.playback_rate > 0.0 { plan.playback_rate } else { 1.0 };
+    let (Some(last), Some(first)) = (out.last_in(0.0, end), inc.first_from(plan.cue_seconds)) else { return false };
+    let lead = (first - plan.cue_seconds) / rate;
+    start + lead - last < 0.8 && lead < 2.5
+}
+
+/// Gives the incoming time to come up after a last word, or a last chord, that
+/// ends the record: into what is left of the file, where the sound dies away.
+fn settle(outgoing: &Analysis, plan: &mut TransitionPlan, said: f64) {
+    if plan.bridge_repeats > 0 { return }
+    let (start, end) = blend_of(outgoing, plan);
+    let held = said.max(plan.outgoing_hold_seconds);
+    let short = SOFTEST_SECONDS - (plan.fade_seconds - held);
+    // Only where the record itself is over: anywhere else more of it would play.
+    if held <= 0.0 || short <= 0.0 || end < content_end_of(outgoing) - 0.3 { return }
+    let until = (end + short).min(outgoing.duration).max(end);
+    let fade = until - start;
+    plan.bass_swap_fraction = (plan.bass_swap_fraction * plan.fade_seconds / fade).clamp(0.05, 0.95);
+    plan.fade_seconds = fade;
+    plan.transition_end_seconds = until;
 }
 
 /// Lets the incoming begin earlier, where it was entered so close to its voice

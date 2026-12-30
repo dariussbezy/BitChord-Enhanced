@@ -1567,6 +1567,8 @@ private struct PlayerNavigationStack: View {
         }
         // On the stack, so pages pushed over the player can raise it too.
         .playlistPickerHost()
+        // The root's own is under the player.
+        .overlay { ToastStand(overPlayer: true) }
     }
 }
 
