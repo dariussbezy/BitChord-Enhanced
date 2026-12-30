@@ -395,7 +395,11 @@ fun BackupRows() {
 
 @Composable
 fun ReportPage() {
-    val text = remember { "BitChord Enhanced ${Updates.version} · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\n\n" + Log.text() }
+    val text = remember {
+        val log = Log.whole()
+        "BitChord Enhanced ${Updates.version} · Android ${android.os.Build.VERSION.RELEASE} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}\n\n" +
+            com.music.bitchord.data.diagnostics.DiagnosticSummary.of(log) + "\nLOG\n" + log
+    }
     SettingsForm(tr("Diagnostic Report"), trailing = { RoundButton("square.and.arrow.up", tr("Share"), { Actions.share(text) }) }) { SelectionContainer { Text(text, Type.caption, colors.secondary) } }
 }
 

@@ -120,15 +120,22 @@ final class PlaybackDebugLog: @unchecked Sendable {
         writer.sync { pending = ""; try? handle?.close(); handle = nil; for file in runFiles() { try? FileManager.default.removeItem(at: file) }; append("RUN START history cleared\n") }
         lock.lock(); lines.removeAll(); lock.unlock()
     }
-    func saveReport(snapshot: String) throws -> URL {
+    /// `facts`: the settings and the state of things, a line each. `summarize` is
+    /// given the whole log and says what it comes to.
+    func saveReport(snapshot: String, facts: String = "", summarize: (String) -> String = { _ in "" }) throws -> URL {
         try writer.sync {
             flush()
-            var report = "BitChord Enhanced diagnostic report\n\(Date().ISO8601Format())\n\nENGINE SNAPSHOT\n\(Self.sanitize(snapshot))\n"
+            var log = ""
             for file in runFiles() {
                 let text = (try? String(contentsOf: file, encoding: .utf8)) ?? "unavailable"
                 let state = file == runFile ? "current" : (text.contains("RUN CLEAN EXIT") ? "clean exit" : "interrupted; no clean-exit marker")
-                report += "\nRUN \(file.lastPathComponent) (\(state))\n" + Self.sanitize(text, limit: nil)
+                log += "\nRUN \(file.lastPathComponent) (\(state))\n" + Self.sanitize(text, limit: nil)
             }
+            // What it all comes to first, for whoever does not read a thousand lines.
+            let summary = summarize(log)
+            let report = "BitChord Enhanced diagnostic report\n\(Date().ISO8601Format())\n\n\(Self.sanitize(summary))\n"
+                + (facts.isEmpty ? "" : "State\n\(Self.sanitize(facts))\n\n")
+                + "ENGINE SNAPSHOT\n\(Self.sanitize(snapshot))\n" + log
             // A dated name rather than a UUID: the save panel offers it as
             // the default and the listener should be able to tell two reports
             // apart without opening either.

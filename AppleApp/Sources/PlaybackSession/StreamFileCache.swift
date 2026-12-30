@@ -24,7 +24,7 @@ actor StreamFileCache {
     private let artworkStore: OfflineArtworkStore
     init(directory: URL? = nil, artworkStore: OfflineArtworkStore = .shared) { self.directory = directory; self.artworkStore = artworkStore }
 
-    private static let defaultLimit: Int64 = 512 * 1024 * 1024
+    private static let defaultLimit: Int64 = 2048 * 1024 * 1024
     private static let extensions = ["m4a", "mp4", "webm", "m4v", "aac", "flac", "ogg", "opus", "mp3", "wav", "aiff"]
 
     struct Manifest: Codable {

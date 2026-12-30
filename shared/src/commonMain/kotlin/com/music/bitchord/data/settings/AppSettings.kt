@@ -405,7 +405,7 @@ object AppSettings {
     const val UNLIMITED_CACHE_LIMIT_BYTES = Long.MAX_VALUE
 
     private val _audioCacheLimitBytes = MutableStateFlow(
-        settings.getLong("audio_cache_limit_bytes", DEFAULT_CACHE_LIMIT_BYTES)
+        settings.getLong("audio_cache_limit_bytes", USUAL_CACHE_LIMIT_BYTES)
             .coerceCacheLimit(),
     )
     val audioCacheLimitBytes: StateFlow<Long> = _audioCacheLimitBytes.asStateFlow()
@@ -1365,7 +1365,7 @@ object AppSettings {
                     settings.getInt(key, 0).toString()
                 KEY_UPGRADE_LENGTH_SLACK_SECONDS ->
                     settings.getInt(key, DEFAULT_UPGRADE_LENGTH_SLACK_SECONDS).toString()
-                "audio_cache_limit_bytes" -> settings.getLong(key, DEFAULT_CACHE_LIMIT_BYTES).toString()
+                "audio_cache_limit_bytes" -> settings.getLong(key, USUAL_CACHE_LIMIT_BYTES).toString()
                 "clarity_wet", "scrobble_delay_percent", "playback_speed" -> settings.getFloat(key, 0f).toString()
                 "smart_fade_enabled", "spatial_audio", "autoplay", "skip_silence", "trim_edge_silence", "skip_non_music",
                 "wifi_only_downloads", "show_nerd_stats", "animated_canvas", "canvas_over_cellular",
@@ -1430,7 +1430,7 @@ object AppSettings {
                 "hide_volume_bar" -> setHideVolumeBar(value.toBoolean())
                 "lyrics_sources" -> setLyricsSources(value)
                 "lyrics_source_order" -> setLyricsSourceOrder(value)
-                "audio_cache_limit_bytes" -> setAudioCacheLimitBytes(value.toLongOrNull() ?: DEFAULT_CACHE_LIMIT_BYTES)
+                "audio_cache_limit_bytes" -> setAudioCacheLimitBytes(value.toLongOrNull() ?: USUAL_CACHE_LIMIT_BYTES)
                 "eq_gains" -> setEqGains(value)
                 "pinned_playlists" -> setPinnedPlaylists(value)
                 "jiosaavn_enabled" -> setJiosaavnEnabled(value.toBoolean())
@@ -1532,7 +1532,10 @@ object AppSettings {
             effectiveAudioQuality(_meteredConnection.value == true),
         )
 
+    /** The least it may be. */
     const val DEFAULT_CACHE_LIMIT_BYTES = 512L * 1024 * 1024
+    /** Until one is chosen. A lossless song takes 30 MB or so, ten times what the others do. */
+    const val USUAL_CACHE_LIMIT_BYTES = 2L * 1024 * 1024 * 1024
     const val MAX_CACHE_LIMIT_BYTES = 10L * 1024 * 1024 * 1024
     const val MAX_PINNED_PLAYLISTS = 5
 

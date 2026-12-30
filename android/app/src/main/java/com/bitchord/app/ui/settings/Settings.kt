@@ -284,7 +284,7 @@ private fun rowsOf(page: SettingsPage, query: String): List<RowList.Group> = Row
             group(tr("Models"), tr("What BitChord listens with, on this device."))
             row("Automix Models", "vocal", "karaoke", "download models") { LinkRow(tr("Models")) { open { ModelsPage() } } }
             group(tr("Cache"), tr("Songs you play are kept so they start at once next time."))
-            row("Song Cache Limit", "storage", "space", "size") { val mb = ((Prefs.get("audio_cache_limit_bytes") as? Long) ?: (512L shl 20)).let { if (it == Long.MAX_VALUE) 0 else (it shr 20).toInt() }
+            row("Song Cache Limit", "storage", "space", "size") { val mb = ((Prefs.get("audio_cache_limit_bytes") as? Long) ?: AppSettings.USUAL_CACHE_LIMIT_BYTES).let { if (it == Long.MAX_VALUE) 0 else (it shr 20).toInt() }
                 ChoiceRow(tr("Limit"), listOf(512 to "512 MB", 1024 to "1 GB", 2048 to "2 GB", 5120 to "5 GB", 10240 to "10 GB", 0 to tr("Unlimited")), mb) { AppSettings.setAudioCacheLimitBytes(if (it == 0) Long.MAX_VALUE else it.toLong() shl 20) } }
             row("Cached Songs", "list", "delete", "saved") { LinkRow(tr("Cached Songs")) { open { CachedSongsPage() } } }
             row("Clear Song Cache", "free space", "delete") { ButtonRow(tr("Clear Song Cache"), colors.red) { Alerts.confirm(tr("Clear Song Cache?"), tr("Your library and downloads aren’t affected."), tr("Clear")) { Player.scope.launch { StreamCache.clear(); Toast.show(tr("Cleared")) } } } }

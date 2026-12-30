@@ -93,6 +93,7 @@ object QualitySearch {
 
     private suspend fun put(entry: QueueEntry, better: ResolvedSource): Boolean {
         if (!Player.swapTo(entry, better, Player.now(), 0.35)) return false
+        Log.note("upgraded to ${better.codec?.uppercase() ?: "FLAC"}${if (better.lossless) " · lossless" else ""} in place", entry.id)
         upgraded = entry.id
         Player.scope.launch { delay(6_000); if (upgraded == entry.id) upgraded = null }
         return true

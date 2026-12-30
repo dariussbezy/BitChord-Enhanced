@@ -1,3 +1,4 @@
+import BitChordShared
 import SwiftUI
 import UniformTypeIdentifiers
 #if os(iOS)
@@ -11,11 +12,12 @@ struct DiagnosticReportsView: View {
     @State private var savedReport: URL?
     @State private var message: String?
     @State private var problem: String?
+    @State private var saving = false
 
     var body: some View {
         Form {
             Section {
-                Button("Save Report…", action: save)
+                Button("Save Report…") { Task { await save() } }.disabled(saving)
                 if let savedReport {
                     ShareLink("Share Report", item: savedReport)
                     #if os(macOS)
@@ -30,7 +32,7 @@ struct DiagnosticReportsView: View {
                 } else if let message {
                     Text(message)
                 } else {
-                    Text("A record of recent playback problems. It leaves out passwords and private file paths, and stays here until you share it.")
+                    Text("What went wrong lately, why songs were not lossless and what the addons did, then the full record. It leaves out passwords and private file paths, and stays here until you share it.")
                 }
             }
             Section {
@@ -51,9 +53,15 @@ struct DiagnosticReportsView: View {
     /// listener chooses where it lands, and the page answers with the path it
     /// was written to; a silent drop into a temporary folder that nobody can
     /// find is not a save.
-    private func save() {
+    private func save() async {
+        saving = true
+        defer { saving = false }
         do {
-            let staged = try PlaybackDebugLog.shared.saveReport(snapshot: controller.diagnosticSnapshot)
+            let snapshot = controller.diagnosticSnapshot
+            let staged = try PlaybackDebugLog.shared.saveReport(
+                snapshot: snapshot, facts: await controller.diagnosticFacts(),
+                summarize: { DiagnosticSummary.shared.of(log: $0, snapshot: snapshot) }
+            )
             #if os(macOS)
             let panel = NSSavePanel()
             panel.title = String(localized: "Save Diagnostic Report")

@@ -68,7 +68,7 @@ extension PlaybackController {
         prepareRegions(source: outcome.source.source, videoId: outcome.source.youtubeVideoId)
 
         debugLog.record(
-            "resolved \(outcome.source.origin) \(outcome.source.format.summary)",
+            "resolved \(outcome.source.origin) \(outcome.source.format.summary) \"\(entry.title)\"",
             about: entry.id
         )
         let below = prefs.wantLossless && !outcome.source.lossless
@@ -141,6 +141,9 @@ extension PlaybackController {
         // A selected lossless source remains useful on Bluetooth; the output
         // encoding is reported separately from the source format.
         if let shelved = QualityUpgrade.shelvedFor(mediaId) {
+            // It is being fitted into the blend before this song. Asked about
+            // again meanwhile, that would only begin anew.
+            if upgradeFor == mediaId, qualityUpgradeTask != nil, current?.id != mediaId { return }
             debugLog.record("re-offering the upgrade already proved", about: mediaId)
             QualityUpgrade.onRaceStart(mediaId)
             racingLossless = true
@@ -325,7 +328,9 @@ extension PlaybackController {
                 fetchWatch?.cancel()
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    guard self.upgradeJobID == jobID, self.playGeneration == generation else { return }
+                    // Whatever was skipped meanwhile. Left standing, nothing more was
+                    // ever asked about this song.
+                    guard self.upgradeJobID == jobID else { return }
                     if self.upgradeFor == mediaId {
                         self.upgradeFor = nil
                         self.qualityUpgradeTask = nil
@@ -336,12 +341,13 @@ extension PlaybackController {
                     }
                 }
             }
-            let moment = await MainActor.run { [weak self] () -> String in
-                guard let self, self.playGeneration == generation,
-                      PageSession.generation() == accountGeneration else { return "gone" }
-                if self.current?.id == mediaId { return "current" }
-                if self.nextEntry?.id == mediaId { return "next" }
-                return "gone"
+            // Which song it is decides, and not whether another was picked since:
+            // skipped to, the very song this was fetched for went without it.
+            let (moment, now) = await MainActor.run { [weak self] () -> (String, UInt64) in
+                guard let self, PageSession.generation() == accountGeneration else { return ("gone", generation) }
+                if self.current?.id == mediaId { return ("current", self.playGeneration) }
+                if self.nextEntry?.id == mediaId { return ("next", self.playGeneration) }
+                return ("gone", self.playGeneration)
             }
             guard let better else {
                 log.record("no better copy found", about: mediaId)
@@ -358,12 +364,12 @@ extension PlaybackController {
             case "current":
                 await self?.performSwap(
                     mediaId: mediaId, stream: better, entry: entry,
-                    generation: generation, accountGeneration: accountGeneration, engine: eng, log: log
+                    generation: now, accountGeneration: accountGeneration, engine: eng, log: log
                 )
             case "next":
                 await self?.installUpgradedIncoming(
                     mediaId: mediaId, stream: better, entry: entry,
-                    generation: generation, accountGeneration: accountGeneration, engine: eng, log: log
+                    generation: now, accountGeneration: accountGeneration, engine: eng, log: log
                 )
             default:
                 QualityUpgrade.shelve(mediaId, stream: better)
@@ -428,6 +434,13 @@ extension PlaybackController {
         }
         let allowsLosslessSources = await MainActor.run { PlaybackCodecCapabilities.shared.allowLosslessSources }
         guard !stream.format.lossless || allowsLosslessSources else { return }
+        // Proved, and kept from here on: the next time the song plays from it at
+        // once. And within reach, should the song begin before its blend is
+        // planned, which takes longer than all of this did.
+        var local = stream
+        local.url = path
+        await StreamFileCache.shared.markRecordingVerified(mediaID: mediaId, cacheKey: "\(mediaId)#\(QualityUpgrade.upgraded)", sourcePath: path)
+        QualityUpgrade.shelve(mediaId, stream: local)
         let context = await MainActor.run { () -> (String, String, String, String, Bool, Double, [String: String])? in
             guard self.playGeneration == generation, PageSession.generation() == accountGeneration,
                   self.nextEntry?.id == mediaId else { return nil }
@@ -443,23 +456,7 @@ extension PlaybackController {
             )
         }
         guard let (outgoing, outgoingId, outgoingText, incomingText, album, outgoingDuration, outgoingHeaders) = context else {
-            let nowPlaying = await MainActor.run {
-                self.playGeneration == generation && PageSession.generation() == accountGeneration &&
-                    self.current?.id == mediaId
-            }
-            if nowPlaying {
-                var local = stream
-                local.url = path
-                await performSwap(
-                    mediaId: mediaId, stream: local, entry: entry,
-                    generation: generation, accountGeneration: accountGeneration, engine: engine, log: log
-                )
-            } else {
-                var local = stream
-                local.url = path
-                QualityUpgrade.shelve(mediaId, stream: local)
-                log.record("upgrade proved but the queue moved on; shelved", about: mediaId)
-            }
+            await takePlaceNow(mediaId: mediaId, stream: local, entry: entry, accountGeneration: accountGeneration, engine: engine, log: log)
             return
         }
         let fade = Double(PlatformSettings.shared.getInt(key: "crossfade_seconds", default: 0))
@@ -514,7 +511,10 @@ extension PlaybackController {
             self.sourceHeadersByPath[path] = [:]
             return (self.loadSubmissionGate, self.queueNextRevision)
         }
-        guard let (gate, revision) = target else { return }
+        guard let (gate, revision) = target else {
+            await takePlaceNow(mediaId: mediaId, stream: local, entry: entry, accountGeneration: accountGeneration, engine: engine, log: log)
+            return
+        }
         do {
             guard try gate.performIfCurrent(generation: generation, revision: revision, {
                 // The gate checks the track generation and queue revision; the
@@ -532,15 +532,14 @@ extension PlaybackController {
                     loudnessDb: nil,
                     durationSeconds: entry.durationSeconds > 0 ? entry.durationSeconds : stream.durationSec.map(Double.init)
                 ), expectedSource: outgoing)
-            }) != nil else { return }
+            }) != nil else {
+                await takePlaceNow(mediaId: mediaId, stream: local, entry: entry, accountGeneration: accountGeneration, engine: engine, log: log)
+                return
+            }
         } catch {
-            var local = stream
-            local.url = path
-            QualityUpgrade.shelve(mediaId, stream: local)
             log.record("upgrade could not join the blend", about: mediaId)
             return
         }
-        await StreamFileCache.shared.markRecordingVerified(mediaID: mediaId, cacheKey: "\(mediaId)#\(QualityUpgrade.upgraded)", sourcePath: path)
         await MainActor.run { [weak self] in
             guard let self, self.playGeneration == generation,
                   PageSession.generation() == accountGeneration, self.nextEntry?.id == mediaId else { return }
@@ -559,6 +558,29 @@ extension PlaybackController {
         }
         QualityUpgrade.unshelve(mediaId)
         log.record("upgrade joined the blend as \(stream.format.summary)", about: mediaId)
+    }
+
+    /// The song a proved copy was meant to begin with has begun without it: the
+    /// copy goes in under it. Where it is not the one playing, it stays at hand.
+    nonisolated private func takePlaceNow(
+        mediaId: String, stream: QualityUpgrade.Candidate, entry: QueueEntry,
+        accountGeneration: Int64, engine: PlayerEngine, log: PlaybackDebugLog
+    ) async {
+        // Cancelled, another try at the same song has taken over from this one.
+        guard !Task.isCancelled else { return }
+        let generation = await MainActor.run { () -> UInt64? in
+            guard PageSession.generation() == accountGeneration, self.current?.id == mediaId,
+                  self.resolvedOrigin[mediaId] != .substitute else { return nil }
+            return self.playGeneration
+        }
+        guard let generation else {
+            log.record("better copy ready, kept for when the song plays", about: mediaId)
+            return
+        }
+        await performSwap(
+            mediaId: mediaId, stream: stream, entry: entry,
+            generation: generation, accountGeneration: accountGeneration, engine: engine, log: log
+        )
     }
 
     nonisolated private func performSwap(
@@ -689,7 +711,7 @@ extension PlaybackController {
                         startSeconds: swapPos,
                         plan: nil,
                         headers: stream.headers,
-                        claimedKbps: Swift.UInt32(stream.format.kbps ?? 0),
+                        claimedKbps: NativeStreamVerifier.verifyCachedFile(path)?.estimatedKbps ?? Swift.UInt32(stream.format.kbps ?? 0),
                         // Same recording, new file: the figure belongs to the track,
                         // not the URL, so the upgrade keeps the current correction
                         // instead of dropping to unity mid-song.

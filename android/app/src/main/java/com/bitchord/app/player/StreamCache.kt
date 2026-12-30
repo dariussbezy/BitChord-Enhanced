@@ -26,7 +26,7 @@ object StreamCache {
     )
     class Growing(val path: String, val kbps: Int, val quality: String, val youtubeVideoId: String?, val seconds: Int?, val loudnessDb: Double?)
 
-    private const val DEFAULT_LIMIT = 1024L * 1024 * 1024
+    private const val DEFAULT_LIMIT = com.music.bitchord.data.settings.AppSettings.USUAL_CACHE_LIMIT_BYTES
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val folder: File by lazy { File(App.instance.filesDir, "songs").apply { mkdirs() } }

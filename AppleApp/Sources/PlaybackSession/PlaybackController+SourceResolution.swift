@@ -121,7 +121,7 @@ extension PlaybackController {
                let verified = NativeStreamVerifier.verifyCachedFile(cached) {
             await latencyResolved?(ProcessInfo.processInfo.systemUptime, "cached", "stream cache")
             return ResolveOutcome(source: ResolvedSource(source: cached, headers: [:],
-                kbps: verified.estimatedKbps.map(Int.init) ?? metadata?.kbps ?? 0,
+                kbps: metadata.map(\.kbps).flatMap { $0 > 0 ? $0 : nil } ?? verified.estimatedKbps.map(Int.init) ?? 0,
                 lossless: verified.format.losslessPcm, codec: verified.format.codec,
                 durationSec: metadata?.durationSeconds, loudnessDb: metadata?.relativeLoudnessDb,
                 clientName: "cache", origin: .cache, youtubeVideoId: metadata?.youtubeVideoId), leftover: nil)

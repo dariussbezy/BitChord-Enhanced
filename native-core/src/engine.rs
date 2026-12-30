@@ -414,8 +414,17 @@ impl PlayerEngine {
             return Err(EngineError::LoadFailed("No decodable audio frames".into()));
         }
         let codec = decoder.codec().to_string();
+        // A whole file says its rate by its size. The quarter second read here is
+        // often the silence a song opens with, and a FLAC was said to have 74 kbps.
+        let whole = match &kind {
+            crate::decode::SourceKind::Path(path) if !crate::decode::growing_file::GrowingFile::is_growing(path) => {
+                std::fs::metadata(path).ok().zip(decoder.duration_seconds().filter(|s| *s > 0.0))
+                    .map(|(file, seconds)| (file.len() as f64 * 8.0 / seconds / 1000.0) as u32)
+            }
+            _ => None,
+        };
         Ok(VerifiedAudioSourceRec {
-            estimated_kbps: decoder.estimated_kbps(),
+            estimated_kbps: whole.or_else(|| decoder.estimated_kbps()),
             format: AudioSourceFormatRec {
                 lossless_pcm: is_lossless_pcm_codec(&codec),
                 codec,

@@ -192,7 +192,7 @@ extension SettingsView {
     }
 
     static func cacheLimitMegabytes() -> Int {
-        let bytes = PlatformSettings.shared.getLong(key: "audio_cache_limit_bytes", default: Int64(512) * 1024 * 1024)
+        let bytes = PlatformSettings.shared.getLong(key: "audio_cache_limit_bytes", default: AppSettings.shared.USUAL_CACHE_LIMIT_BYTES)
         guard bytes < Int64.max else { return 1024 }
         return max(512, Int(bytes / (1024 * 1024)))
     }

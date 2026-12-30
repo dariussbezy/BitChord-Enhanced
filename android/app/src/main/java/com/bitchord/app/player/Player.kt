@@ -504,6 +504,9 @@ object Player {
     }
 
     private fun began(entry: QueueEntry) {
+        val source = origins[entry.id]
+        Log.note("resolved ${source?.origin?.name?.lowercase() ?: "unknown"} ${if (source?.lossless == true) "${source.codec ?: "FLAC"} · lossless" else "${nerd?.kbps?.toInt() ?: 0} kbps"} \"${entry.title}\"", entry.id)
+        Log.note("quality-start measured_codec=${nerd?.codec ?: ""} ", entry.id)
         scrobbled = false; resonated = false
         historyId?.let { QueueBuilderBridge.rememberPlayed(it); PlaybackTrackerBridge.onPlaying(it) }
         ScrobbleBridge.nowPlaying(entry.artist, entry.title, entry.albumName, duration.toInt(), 0)

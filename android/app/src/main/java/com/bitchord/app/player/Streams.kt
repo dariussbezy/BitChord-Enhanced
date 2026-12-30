@@ -301,6 +301,12 @@ object Log {
     }
 
     @Synchronized fun about(id: String?): List<Line> = lines.filter { id == null || it.about == null || it.about == id }
+    /** Every line with the song it is about, for a report. */
+    @Synchronized fun whole(): String {
+        val clock = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.ROOT)
+        return lines.joinToString("\n") { clock.format(it.at) + " " + (it.about?.let { id -> "media=$id " } ?: "") + it.text }
+    }
+
     @Synchronized fun text(id: String? = null): String {
         val clock = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.ROOT)
         return about(id).joinToString("\n") { clock.format(it.at) + "  " + it.text }
