@@ -657,7 +657,9 @@ data class SourceConfig(
 
 private fun hostOf(url: String): String? = runCatching {
     val afterScheme = url.substringAfter("://", missingDelimiterValue = "")
-    afterScheme.substringBefore('/').substringBefore('?').substringAfterLast(':').ifEmpty { null }
+    val host = afterScheme.substringBefore('/').substringBefore('?').substringAfterLast('@')
+    // Without the port, except where the colons are the address.
+    (if (host.startsWith("[")) host.substringBefore(']').drop(1) else host.substringBefore(':')).ifEmpty { null }
 }.getOrNull()
 
 private fun newSourceId(): String {

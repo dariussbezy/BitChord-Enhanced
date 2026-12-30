@@ -47,10 +47,11 @@ import com.music.bitchord.data.proxy.ProxyProtocol
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.sources.ConfigDocument
 import com.music.bitchord.data.sources.ConfigListing
+import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.sources.SourceResolverBridge
 import java.util.UUID
 import kotlin.coroutines.resume
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -61,11 +62,9 @@ private object SourceList {
     var error by mutableStateOf(false)
     suspend fun load() {
         read()
-        val asked = all.orEmpty().filter { it.enabled && it.needsServer && it.isComplete }.map { one -> Player.scope.launch { health[one.id] = suspendCancellableCoroutine { wait -> SourceResolverBridge.health(one.id) { _, name, detail -> if (wait.isActive) wait.resume(name to detail) } } } }
-        // What an addon calls itself and which copies it has are known once it has answered.
-        if (asked.isNotEmpty()) Player.scope.launch { asked.forEach { it.join() }; delay(300); read() }
+        for (one in all.orEmpty().filter { it.enabled && it.needsServer && it.isComplete }) Player.scope.launch { health[one.id] = suspendCancellableCoroutine { wait -> SourceResolverBridge.health(one.id) { _, name, detail -> if (wait.isActive) wait.resume(name to detail) } } }
     }
-    private suspend fun read() {
+    suspend fun read() {
         val text = suspendCancellableCoroutine<String?> { wait -> SourceResolverBridge.configs { if (wait.isActive) wait.resume(it) } }
         val found = text?.let { runCatching { Files.json.decodeFromString(ConfigListing.serializer(), it) }.getOrNull() }
         error = found == null
@@ -81,7 +80,11 @@ private object SourceList {
 
 @Composable
 fun SourcesPage() = SettingsForm(tr("Addons & Sources")) {
-    LaunchedEffect(Unit) { SourceList.load() }
+    LaunchedEffect(Unit) {
+        SourceList.load()
+        // What an addon calls itself and which copies it has are known once it has answered.
+        runCatching { SourceRegistry.configs }.getOrNull()?.drop(1)?.collect { SourceList.read() }
+    }
     val all = SourceList.all; Prefs.epoch
     if (all == null && SourceList.error) Section { RowBase(tr("Sources could not be read."), symbol = "exclamationmark.triangle", tint = colors.orange); ButtonRow(tr("Try Again")) { Player.scope.launch { SourceList.load() } } }
     Section(footer = tr("Tried from top to bottom. An addon finds better copies of the songs you play and has its own place in Search.")) {

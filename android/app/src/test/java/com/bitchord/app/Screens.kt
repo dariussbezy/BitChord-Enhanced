@@ -314,6 +314,27 @@ class Screens {
         Navigation.settings = false; after(900); Navigation.choose(com.bitchord.app.ui.root.Tab.Library); settle("n_library")
     }
 
+    /** An addon on this machine: added, asked how it is, searched and opened for a change. */
+    @Test fun addon() {
+        assumeTrue(folder.isNotEmpty())
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        fun answer(path: String, text: String) = server.createContext(path) { it.sendResponseHeaders(200, 0); it.responseBody.use { out -> out.write(text.toByteArray()) } }
+        answer("/manifest.json", """{"id":"home","name":"Home Library","version":"1.2","resources":["search","stream"],"settings":[{"key":"quality","options":[{"value":"cd","label":"CD Lossless"},{"value":"hires","label":"Hi-Res 24-bit"}]}]}""")
+        answer("/search", """{"tracks":[{"id":1,"title":"Neon Harbour","artist":"Lena Vale","duration":221,"audioQuality":"LOSSLESS"}]}""")
+        server.start()
+        try {
+            com.music.bitchord.data.sources.SourceHostPolicy.setLocalNetworkOptIn(true)
+            com.music.bitchord.data.sources.SourceRegistry.add(com.music.bitchord.data.sources.SourceConfig(id = "home", kind = com.music.bitchord.data.sources.SourceKind.ADDON, baseUrl = "http://127.0.0.1:${server.address.port}"))
+            playing(); show { Root() }
+            fun settle(name: String) { repeat(3) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); after(900); Thread.sleep(700) }; after(900); shoot(name) }
+            Navigation.settings = true; Navigation.settingsStack.push { com.bitchord.app.ui.settings.SourcesPage() }; settle("d_sources")
+            val known = com.music.bitchord.data.sources.SourceRegistry.config("home")!!
+            assertEquals("Home Library", known.label); assertEquals(listOf("cd", "hires"), known.qualityOptions.map { it.value })
+            assertEquals(listOf("Neon Harbour"), kotlinx.coroutines.runBlocking { com.bitchord.app.data.YouTube.addons("neon") }.map { it.title })
+            rule.onNodeWithContentDescription("More").performClick(); after(900); rule.onNodeWithText("Edit").performClick(); settle("d_edit")
+        } finally { server.stop(0); com.music.bitchord.data.sources.SourceRegistry.remove("home") }
+    }
+
     @Test fun recap() {
         val by = listOf("Lena Vale", "Orla Finch", "Lena Vale", "Mira Sol", "Orla Finch", "Lena Vale", "Mira Sol", "Kite Theory", "Kite Theory")
         com.bitchord.app.ui.pages.RecapStory.sample = by.mapIndexed { i, name -> song(i, listOf("Neon Harbour", "Slow Morning", "Violet Hour", "Paper Trains", "Golden Static", "Low Tide", "Undertow", "Night Bus", "Cold Water")[i], name) }

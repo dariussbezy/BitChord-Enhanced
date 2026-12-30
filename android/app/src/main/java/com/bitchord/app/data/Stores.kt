@@ -62,9 +62,15 @@ object Prefs : PlatformSettings.Store {
     fun all(): Map<String, *> = now.toMap()
 }
 
-/** Credentials: sealed with a key that never leaves the phone's Keystore. */
+/**
+ * Credentials: sealed with a key that never leaves the phone's Keystore. On the
+ * few phones whose Keystore does not work they lie in the app's own folder,
+ * which no other app can read: nothing could be signed in to or added there
+ * otherwise, addons included.
+ */
 object Secrets : SecretStoreBridge.Impl {
     private const val ALIAS = "bitchord.secrets"
+    private const val OPEN = "open:"
     private lateinit var file: android.content.SharedPreferences
 
     fun install(context: Context) {
@@ -85,22 +91,27 @@ object Secrets : SecretStoreBridge.Impl {
 
     override fun read(key: String): SecretRead {
         val sealed = file.getString(key, null) ?: return SecretRead(null, true)
+        if (sealed.startsWith(OPEN)) return SecretRead(sealed.substring(OPEN.length), true)
         return runCatching {
             val bytes = Base64.decode(sealed, Base64.NO_WRAP)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, this.key, GCMParameterSpec(128, bytes, 0, 12))
             SecretRead(cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString(), true)
-        }.getOrElse { SecretRead(null, false) }
+        }.getOrElse { why ->
+            // Sealed with a key that is gone: nothing will ever open it again.
+            if (why is javax.crypto.AEADBadTagException || why is android.security.keystore.KeyPermanentlyInvalidatedException) { file.edit().remove(key).apply(); SecretRead(null, true) }
+            else SecretRead(null, false)
+        }
     }
 
     override fun get(key: String): String? = read(key).value
 
     override fun put(key: String, value: String?) {
         if (value == null) return file.edit().remove(key).apply()
-        runCatching {
+        val sealed = runCatching {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, this@Secrets.key) }
-            val sealed = cipher.iv + cipher.doFinal(value.encodeToByteArray())
-            file.edit().putString(key, Base64.encodeToString(sealed, Base64.NO_WRAP)).commit()
-        }
+            Base64.encodeToString(cipher.iv + cipher.doFinal(value.encodeToByteArray()), Base64.NO_WRAP)
+        }.getOrElse { OPEN + value }
+        file.edit().putString(key, sealed).commit()
     }
 }
