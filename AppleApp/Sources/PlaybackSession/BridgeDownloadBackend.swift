@@ -52,7 +52,9 @@ struct BridgeDownloadBackend: DownloadBackend {
     func transfer(id: String, url: String, headers: [String: String], progress: @escaping DownloadProgressHandler) async throws -> String {
         guard let parsed = URL(string: url), ["https", "http"].contains(parsed.scheme?.lowercased() ?? "") else { throw URLError(.badURL) }
         let host = parsed.host?.lowercased() ?? ""
-        if host == "googlevideo.com" || host.hasSuffix(".googlevideo.com") {
+        // An addon's song in pieces is put together by the same bridge that does
+        // it for playback: the system's downloads would only bring the list.
+        if host == "googlevideo.com" || host.hasSuffix(".googlevideo.com") || StreamDownloadBridge.shared.inPieces(url: url) {
             let path = try await withTaskCancellationHandler {
                 try Task.checkCancellation()
                 return try await withCheckedThrowingContinuation { continuation in

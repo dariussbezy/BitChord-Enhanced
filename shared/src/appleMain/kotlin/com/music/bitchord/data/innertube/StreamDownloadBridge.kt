@@ -7,6 +7,7 @@ import com.music.bitchord.data.http.ProbeResult
 import com.music.bitchord.data.http.RawHttpBytes
 import com.music.bitchord.data.proxy.ProxyHttpClients
 import com.music.bitchord.data.settings.YtmCodecPreference
+import com.music.bitchord.data.sources.segments.SegmentedAudio
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
@@ -83,8 +84,21 @@ object StreamDownloadBridge {
     }
 
     fun downloadWithProgress(downloadId: String, url: String, headers: Map<String, String>, progress: ProgressCallback, callback: DownloadCallback) {
+        // An add-on's song in pieces has no byte ranges to ask for.
+        if (SegmentedAudio.known(url)) {
+            val job = DirectStreamDownload.create(bridgeScope, url, headers, DownloadCallback { _, _ -> }, callback, SegmentedAudio.downloadWish(), progress)
+            register(downloadId, job)
+            job.start()
+            return
+        }
         startStream(downloadId, url, headers, ready = DownloadCallback { _, _ -> }, done = callback, progress = progress)
     }
+
+    /** Whether [url] names a song served in pieces, which only this bridge can put together. */
+    fun inPieces(url: String): Boolean = SegmentedAudio.known(url)
+
+    /** `DASH` or `HLS` where [url] is known to be one of them. */
+    fun documentKind(url: String): String? = SegmentedAudio.kind(url)?.name
 
     /** Wait for the whole file, then [callback]. Prefetch / cache path. */
     fun download(downloadId: String, url: String, headers: Map<String, String>, callback: DownloadCallback) {

@@ -345,7 +345,7 @@ struct SettingsView: View {
             case .account: return String(localized: "Accounts")
             case .customize: return String(localized: "Customize")
             case .general: return String(localized: "General")
-            case .sources: return String(localized: "Sources")
+            case .sources: return String(localized: "Addons & Sources")
             case .audioQuality: return String(localized: "Audio")
             case .playback: return String(localized: "Playback")
             case .transitions: return String(localized: "Transitions")

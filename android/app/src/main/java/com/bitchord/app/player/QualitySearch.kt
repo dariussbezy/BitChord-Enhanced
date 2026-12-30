@@ -6,13 +6,17 @@ import androidx.compose.runtime.setValue
 import com.bitchord.nativecore.alignVersions
 import com.music.bitchord.data.playback.OriginalVersion
 import com.music.bitchord.data.sources.SourceResolver
+import com.music.bitchord.data.sources.SourceResolverBridge
+import com.music.bitchord.data.sources.SourceStream
 import com.music.bitchord.data.sources.StreamFormat
 import com.music.bitchord.data.sources.TrackMatcher
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -24,44 +28,98 @@ object QualitySearch {
     var upgraded by mutableStateOf<String?>(null); private set
     private val tried = HashSet<String>()
     private var job: Job? = null
+    private var ahead: Job? = null
+    /** Better files found and checked before their song began. */
+    private val ready = LinkedHashMap<String, ResolvedSource>()
 
-    fun lookAhead(entry: QueueEntry, source: ResolvedSource) = Unit
+    private fun may(entry: QueueEntry): Boolean {
+        val id = entry.videoId ?: return false
+        return entry.source.startsWith("yt:") && !entry.isVideo && !OriginalVersion.isPinned(id) && NetworkState.connected && !NetworkState.offline && Sources.canImprove
+    }
+    private fun good(origin: ResolvedSource.Origin?) = origin == ResolvedSource.Origin.Substitute || origin == ResolvedSource.Origin.Local
+
+    /** The next song is looked for while this one plays, so that it is at its best from its first seconds. */
+    fun lookAhead(entry: QueueEntry, source: ResolvedSource) {
+        if (!may(entry) || good(source.origin) || NetworkState.metered || entry.id in ready || entry.id in tried) return
+        if (ahead?.isActive == true) ahead?.cancel()
+        ahead = Player.scope.launch {
+            try {
+                val seconds = (source.seconds ?: entry.durationSeconds.toInt()).takeIf { it > 0 } ?: return@launch
+                // The one playing is looked for first.
+                while (searching != null) delay(2_000)
+                val found = withContext(Dispatchers.IO) { withTimeoutOrNull(30_000) { SourceResolver.upgradeFor(target(entry, seconds), StreamFormat(source.codec, source.kbps.takeIf { it > 0 }), null) } } ?: return@launch
+                val better = checked(entry, source.source, seconds, found) { true } ?: return@launch
+                while (ready.size >= 3) ready.remove(ready.keys.first())
+                ready[entry.id] = better
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.note("no better copy ahead: ${e.message}", entry.id) }
+        }
+    }
 
     fun look(entry: QueueEntry, byHand: Boolean = false) {
-        val id = entry.videoId ?: return
-        if (!entry.source.startsWith("yt:") || OriginalVersion.isPinned(id) || !NetworkState.connected || NetworkState.offline || !Sources.canImprove) return
-        if (byHand) tried -= entry.id
-        val playing = Player.origins[entry.id]
-        if (playing?.origin == ResolvedSource.Origin.Substitute || playing?.origin == ResolvedSource.Origin.Local || !tried.add(entry.id)) return
+        if (!may(entry)) return
+        if (byHand) { tried -= entry.id; ready -= entry.id }
+        if (good(Player.origins[entry.id]?.origin) || !tried.add(entry.id)) return
         job?.cancel()
         searching = entry.id
         job = Player.scope.launch {
-            try { withTimeoutOrNull(240_000) { search(entry) } } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.note("no better copy: ${e.message}", entry.id) }
+            try { withTimeoutOrNull(240_000) { search(entry, byHand) } } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.note("no better copy: ${e.message}", entry.id) }
             finally { if (searching == entry.id) searching = null }
         }
     }
 
-    private suspend fun search(entry: QueueEntry) {
+    private fun target(entry: QueueEntry, seconds: Int) = TrackMatcher.Target(entry.title, entry.artist, seconds, entry.albumName, entry.isExplicit, entry.isVideo)
+
+    private suspend fun search(entry: QueueEntry, byHand: Boolean) {
         val player = Player
+        ready.remove(entry.id)?.takeIf { File(it.source).exists() && !Streams.failed(it.source) }?.let { better ->
+            // A mix still running is left to end first.
+            repeat(60) { if (player.current?.id != entry.id) return; if (put(entry, better)) return; delay(500) }
+        }
         delay(2_000)
         val seconds = player.duration.toInt().takeIf { it > 0 } ?: return
         val now = player.nerd ?: return
         val playing = StreamFormat(now.codec, now.kbps.toInt().takeIf { it > 0 })
-        val target = TrackMatcher.Target(entry.title, entry.artist, seconds, entry.albumName, entry.isExplicit, entry.isVideo)
-        val better = withContext(Dispatchers.IO) { SourceResolver.upgradeFor(target, playing, null) } ?: return
-        if (better.durationSec != null && !SourceResolver.sameRecordingAs(better.durationSec, seconds)) return
-        Log.note("a better copy: ${better.format.codec} ${better.format.kbps ?: ""}", entry.id)
-        val source = Streams.improve(entry, better) ?: return
-        while (!Streams.settled(source.source)) { if (Streams.failed(source.source) || player.current?.id != entry.id) return; delay(1_000) }
-        // It has to be the same recording, measured, not named.
-        val original = player.loadedPath ?: return
-        val same = if (Streams.settled(original)) withContext(Dispatchers.Default) { NextSong.turns.tryLock().let { mine -> try { alignVersions(original, source.source) } finally { if (mine) NextSong.turns.unlock() } } }?.confident ?: false else true
-        if (!same) { Log.note("the other copy is not the same recording", entry.id); return }
+        if (byHand) SourceResolverBridge.refreshPlaybackSources()
+        val found = withContext(Dispatchers.IO) { SourceResolver.upgradeFor(target(entry, seconds), playing, null) } ?: return
+        val better = checked(entry, player.loadedPath ?: return, seconds, found) { player.current?.id == entry.id } ?: return
         if (player.current?.id != entry.id || player.duration - player.now() < 15) return
-        if (player.swapTo(entry, source, player.now(), 0.35)) {
-            upgraded = entry.id
-            delay(6_000)
-            if (upgraded == entry.id) upgraded = null
-        }
+        put(entry, better)
+    }
+
+    private suspend fun put(entry: QueueEntry, better: ResolvedSource): Boolean {
+        if (!Player.swapTo(entry, better, Player.now(), 0.35)) return false
+        upgraded = entry.id
+        Player.scope.launch { delay(6_000); if (upgraded == entry.id) upgraded = null }
+        return true
+    }
+
+    /**
+     * The whole of the copy that was [found], once it has been measured against the
+     * song itself: a name and a length do not make it the same recording.
+     */
+    private suspend fun checked(entry: QueueEntry, original: String, seconds: Int, found: SourceStream, wanted: () -> Boolean): ResolvedSource? {
+        if (found.durationSec != null && !SourceResolver.sameRecordingAs(found.durationSec, seconds)) return null
+        Log.note("a better copy: ${found.format.summary}", entry.id)
+        val better = Streams.improve(entry, found) ?: return null
+        for (path in listOf(better.source, original)) while (!Streams.settled(path)) { if (Streams.failed(path) || !wanted()) return null; delay(1_000) }
+        if (Streams.failed(better.source)) return null
+        val measured = withContext(Dispatchers.Default) { NextSong.turns.withLock { alignVersions(original, better.source) } }
+        val offsets = measured?.segments.orEmpty().map { it.offset }
+        val same = measured != null && measured.confident && measured.minimumWindowSimilarity - measured.baseline >= 0.06 && (offsets.maxOrNull() ?: 0.0) - (offsets.minOrNull() ?: 0.0) <= 1
+        if (!same) { Log.note("the other copy is not the same recording", entry.id); return null }
+        // Next time it plays from its first second. Not where it starts later or
+        // sooner than the song the words were timed on.
+        if (offsets.all { kotlin.math.abs(it) <= 0.1 }) Player.scope.launch { StreamCache.verified(entry.id, File(better.source).length()) }
+        return better
+    }
+
+    /** The best copy of a song that is to be kept, beside the one at [original]. Null when that one is it. */
+    suspend fun forKeeping(entry: QueueEntry, original: ResolvedSource, wanted: () -> Boolean): ResolvedSource? {
+        if (!may(entry) || good(original.origin)) return null
+        val seconds = (original.seconds ?: entry.durationSeconds.toInt()).takeIf { it > 0 } ?: return null
+        return try {
+            val found = withContext(Dispatchers.IO) { withTimeoutOrNull(60_000) { SourceResolver.forDownload(target(entry, seconds)) } } ?: return null
+            withTimeoutOrNull(600_000) { checked(entry, original.source, seconds, found, wanted) }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.note("no better copy to keep: ${e.message}", entry.id); null }
     }
 }

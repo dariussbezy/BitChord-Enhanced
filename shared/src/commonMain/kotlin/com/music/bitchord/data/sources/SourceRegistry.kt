@@ -9,6 +9,11 @@ import com.music.bitchord.data.proxy.SourceRoute
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.PlatformSettings
 import com.music.bitchord.data.sources.addon.AddonClient
+import com.music.bitchord.data.sources.addon.AddonQualityOption
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import com.music.bitchord.data.sources.addon.AddonUrlCodec
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -376,6 +381,32 @@ object SourceRegistry {
         publish(reordered + _configs.value.filterNot { it.kind.isUserAdded })
     }
 
+    /** One note at a time, so that two addons answering together do not lose each other's. */
+    private val notes = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+
+    /**
+     * Keeps what an addon's manifest says about itself: the copies it can be
+     * asked for, and its name where the listener gave none.
+     */
+    internal fun noteQualities(configId: String, options: List<AddonQualityOption>, name: String? = null) {
+        val before = _configs.value.firstOrNull { it.id == configId } ?: return
+        if (before.qualityOptions == options && (name.isNullOrBlank() || before.label.isNotBlank())) return
+        notes.launch {
+            val now = _configs.value.firstOrNull { it.id == configId } ?: return@launch
+            // A list that could not be read whole is not written back.
+            if (now.refreshUrlUnavailable || now.proxyPasswordUnavailable) return@launch
+            val noted = now.copy(qualityOptions = options, label = now.label.ifBlank { name.orEmpty() },
+                pickedQuality = now.pickedQuality.takeIf { pick -> options.any { it.value == pick } }.orEmpty())
+            if (noted != now) runCatching { publish(_configs.value.map { if (it.id == configId) noted else it }) }
+        }
+    }
+
+    /** The copy to ask this addon for; blank for the best it lists. */
+    fun pickQuality(configId: String, value: String) {
+        init()
+        publish(_configs.value.map { if (it.id == configId) it.copy(pickedQuality = value) else it })
+    }
+
     private fun publish(next: List<SourceConfig>, persist: Boolean = true) {
         if (persist) writeStored(next)
         _configs.value = next
@@ -448,7 +479,10 @@ object SourceRegistry {
      * instance must be thrown away.
      */
     private fun MusicSource.configuredBy(config: SourceConfig): Boolean =
-        this is ConfigBacked && this.config == config
+        this is ConfigBacked && this.config.asAsked() == config.asAsked()
+
+    /** Without what only the screen shows. */
+    private fun SourceConfig.asAsked() = copy(label = "", qualityOptions = emptyList())
 
     // ── Track identity ──────────────────────────────────────────────────
 
@@ -594,6 +628,9 @@ data class SourceConfig(
     val enabled: Boolean = kind != SourceKind.JIOSAAVN,
     val refreshEnabled: Boolean = false,
     val refreshUrl: String = "",
+    /** The copies this addon lists, and the one the listener wants from it. Blank: the best. */
+    val qualityOptions: List<AddonQualityOption> = emptyList(),
+    val pickedQuality: String = "",
     @Transient val refreshUrlUnavailable: Boolean = false,
     /** The proxy password could not be read — a locked Keychain — so it is left alone. */
     @Transient val proxyPasswordUnavailable: Boolean = false,

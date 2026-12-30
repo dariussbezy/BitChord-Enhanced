@@ -1,5 +1,6 @@
 package com.music.bitchord.data.sources
 
+import com.music.bitchord.data.sources.segments.SegmentedAudio
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.atomics.AtomicReference
@@ -19,8 +20,10 @@ object StreamVerification {
     fun register(verifier: Verifier?) { native.store(verifier) }
 
     internal suspend fun verify(stream: SourceStream): SourceStream? {
-        val verifier = native.load() ?: return stream // Other hosts retain their own playback verification.
         if (PlaybackCodecCapabilities.canRenderDolby(stream.format.codec, stream.headers)) return stream
+        // A song in pieces is a document to the decoder. What it holds is read from its first piece.
+        if (SegmentedAudio.known(stream.url)) return pieces(stream)
+        val verifier = native.load() ?: return stream // Other hosts retain their own playback verification.
         val format = withTimeoutOrNull(1_800) {
             suspendCancellableCoroutine { continuation ->
                 val answered = AtomicReference(false)
@@ -33,6 +36,7 @@ object StreamVerification {
             }
         }
         if (format == null) {
+            pieces(stream)?.let { return it }
             SourceResolutionReport.record("verification_failed")
             return null
         }
@@ -40,5 +44,10 @@ object StreamVerification {
             SourceResolutionReport.record("provider_lossy")
         }
         return stream.copy(format = format)
+    }
+
+    private suspend fun pieces(stream: SourceStream): SourceStream? {
+        val format = withTimeoutOrNull(6_000) { SegmentedAudio.describe(stream.url, stream.headers) } ?: return null
+        return stream.copy(format = format.copy(kbps = format.kbps ?: stream.format.kbps, bitDepth = format.bitDepth ?: stream.format.bitDepth))
     }
 }

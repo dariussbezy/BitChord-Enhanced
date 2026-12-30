@@ -21,8 +21,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // Goes up with every build that is handed out.
-        versionCode = 12
-        versionName = "2.2.7"
+        versionCode = 13
+        versionName = "2.2.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // Every phone of the last eight years, and the emulator when asked for.
@@ -110,6 +110,7 @@ dependencies {
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.11.1")
     implementation("androidx.media3:media3-database:1.11.1")
 
     // Shared folders of computers and NAS boxes, and the list of a server's shares.

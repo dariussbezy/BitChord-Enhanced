@@ -443,6 +443,8 @@ object SourceResolverBridge {
                     refreshUrlUnavailable = preserveLink,
                     proxy = proxy,
                     proxyPasswordUnavailable = existing?.proxyPasswordUnavailable == true && proxyPassword.isEmpty(),
+                    qualityOptions = existing?.qualityOptions.orEmpty(),
+                    pickedQuality = existing?.pickedQuality.orEmpty(),
                 )
                 if (SourceRegistry.config(id) == null) {
                     SourceRegistry.add(config)
@@ -536,6 +538,18 @@ object SourceResolverBridge {
      * is typed; save and test enforce the same answer.
      */
     fun sourceUrlVerdict(url: String): String? = SourceHostPolicy.refusalFor(url)
+
+    /** Whether [url] is a public address without encryption, and whether the listener has said yes to those. */
+    fun isPublicPlainHttp(url: String): Boolean = SourceHostPolicy.isPublicPlainHttp(url)
+    fun plainHttpOptIn(): Boolean = SourceHostPolicy.plainHttpOptIn()
+    fun setPlainHttpOptIn(enabled: Boolean, callback: ActionCallback) {
+        sourceAction(callback) { SourceHostPolicy.setPlainHttpOptIn(enabled) }
+    }
+
+    /** Which of its copies an addon is asked for; an empty [value] is the best it has. */
+    fun pickQuality(configId: String, value: String, callback: ActionCallback) {
+        sourceAction(callback) { SourceRegistry.pickQuality(configId, value) }
+    }
 
     /** Whether the listener has allowed plain-http sources on the local network. */
     fun localNetworkOptIn(): Boolean = SourceHostPolicy.localNetworkOptIn()
@@ -781,6 +795,8 @@ object SourceResolverBridge {
                     proxyUsername = config.proxy.username,
                     proxyPasswordSet = config.proxy.password.isNotEmpty(),
                     proxyPasswordUnavailable = config.proxyPasswordUnavailable,
+                    qualityOptions = config.qualityOptions,
+                    pickedQuality = config.pickedQuality,
                 )
             },
         )
@@ -845,6 +861,9 @@ data class ConfigDocument(
      */
     val proxyPasswordSet: Boolean = false,
     val proxyPasswordUnavailable: Boolean = false,
+    /** The copies the addon lists, when it lists any, and the one picked: empty for the best. */
+    val qualityOptions: List<com.music.bitchord.data.sources.addon.AddonQualityOption> = emptyList(),
+    val pickedQuality: String = "",
 )
 
 @Serializable

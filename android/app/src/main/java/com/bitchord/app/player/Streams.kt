@@ -6,6 +6,7 @@ import com.bitchord.app.ui.kit.tr
 import com.bitchord.nativecore.sourceHasPlaybackReaders
 import com.music.bitchord.data.innertube.PlayerBridge
 import com.music.bitchord.data.innertube.StreamDownloadBridge
+import com.music.bitchord.data.sources.StreamFormat
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.playback.OriginalVersion
 import com.music.bitchord.data.settings.PlatformSettings
@@ -81,6 +82,8 @@ object Streams {
             StreamCache.path(entry.id, onlyOriginal = original)?.let { path ->
                 val note = StreamCache.noteAt(path)
                 val growing = StreamCache.growingAt(entry.id)
+                if (note?.verified == true) return ResolvedSource(path, kbps = note.kbps, lossless = StreamFormat(note.codec).isLossless == true, codec = note.codec,
+                    seconds = note.seconds, origin = ResolvedSource.Origin.Substitute, youtubeVideoId = entry.videoId)
                 return ResolvedSource(path, kbps = note?.kbps ?: growing?.kbps ?: 0, codec = note?.codec,
                     seconds = note?.seconds ?: growing?.seconds, loudnessDb = note?.loudnessDb ?: growing?.loudnessDb,
                     origin = ResolvedSource.Origin.Cache, youtubeVideoId = note?.youtubeVideoId ?: growing?.youtubeVideoId)
@@ -166,7 +169,7 @@ object Streams {
 
     /** A better file for a song that is playing, beside the one it plays from. */
     internal suspend fun improve(entry: QueueEntry, better: com.music.bitchord.data.sources.SourceStream): ResolvedSource? = try {
-        val path = arrive("${entry.id}#better", better.url, better.headers, better.format.codec ?: "unknown", better.format.kbps ?: 0, null, null, better.durationSec)
+        val path = StreamCache.path("${entry.id}#better") ?: arrive("${entry.id}#better", better.url, better.headers, better.format.codec ?: "unknown", better.format.kbps ?: 0, null, null, better.durationSec)
         ResolvedSource(path, kbps = better.format.kbps ?: 0, lossless = better.format.isLossless == true, codec = better.format.codec, seconds = better.durationSec,
             origin = ResolvedSource.Origin.Substitute, youtubeVideoId = entry.videoId)
     } catch (e: StreamError) {

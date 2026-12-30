@@ -141,7 +141,10 @@ object SourceResolver {
         }
 
         if (pinned != null) {
-            val pinnedStream = attempt(pinned) { pinned.stream(trackId, request) }
+            val pinnedStream = attempt(pinned) {
+                // A row picked by hand is this row, not the Atmos mix beside it.
+                if (pinned is AddonSource) pinned.stream(trackId, request, stereoOnly = pinned.isStereoRow(trackId)) else pinned.stream(trackId, request)
+            }
                 ?.let { StreamVerification.verify(it) }
                 ?.takeIf { satisfiesRequest(request, it) }
             if (pinnedStream != null) {

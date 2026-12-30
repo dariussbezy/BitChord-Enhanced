@@ -19,8 +19,9 @@ import io.ktor.http.Url
  *    (RFC 1918, CGNAT 100.64/10 as Tailscale uses, IPv6 unique-local) or a
  *    `.local` name — and only once the listener has opted in to local network
  *    sources at all. Never link-local (169.254/16, fe80::/10 — cloud metadata
- *    lives there), and never a public host, where plain HTTP would put the
- *    traffic, and any addon token in its path, on the open internet;
+ *    lives there). A public host, where plain HTTP puts the traffic and any
+ *    addon token in its path on the open internet, only after the listener has
+ *    said yes to exactly that: some addons are offered in no other way;
  *  - anything that is not http(s) at all is refused.
  *
  * The opt-in is the port's addition to upstream's build-flavour gate: on Apple
@@ -38,6 +39,19 @@ import io.ktor.http.Url
 object SourceHostPolicy {
 
     private const val KEY_LOCAL_NETWORK_OPT_IN_V1 = "local_network_opt_in_v1"
+    private const val KEY_PLAIN_HTTP_OPT_IN_V1 = "plain_http_opt_in_v1"
+
+    /** Whether the listener has said yes to public addresses without encryption. */
+    fun plainHttpOptIn(): Boolean = PlatformSettings.getBoolean(KEY_PLAIN_HTTP_OPT_IN_V1, false)
+
+    fun setPlainHttpOptIn(enabled: Boolean) = PlatformSettings.putBoolean(KEY_PLAIN_HTTP_OPT_IN_V1, enabled)
+
+    /** Whether [url] is a plain http address out on the internet, which only [plainHttpOptIn] lets through. */
+    fun isPublicPlainHttp(url: String): Boolean {
+        val parsed = runCatching { Url(AddonUrlCodec.resolve(url).trim()) }.getOrNull() ?: return false
+        return parsed.protocol.name.equals("http", ignoreCase = true) && parsed.host.isNotBlank() &&
+            !HostAddress.isLinkLocalHost(parsed.host) && !HostAddress.isLocalNetworkHost(parsed.host)
+    }
 
     /** Whether the listener has allowed sources on the local network at all. */
     fun localNetworkOptIn(): Boolean =
@@ -78,7 +92,8 @@ object SourceHostPolicy {
             return "Link-local addresses (169.254.x.x, fe80::) are never contacted — cloud metadata lives there"
         }
         if (!HostAddress.isLocalNetworkHost(host)) {
-            return "Plain http is only allowed to this device or the local network — use https for a public host, or the token in the URL path travels in the clear"
+            return if (plainHttpOptIn()) null
+            else "This address is not encrypted — allow it below, or use one that starts with https"
         }
         if (!localNetworkOptIn()) {
             return "Local network sources are off — allow them below before adding an http address on this network"

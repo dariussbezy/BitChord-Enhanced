@@ -27,6 +27,24 @@ struct ConfigDocument: Codable, Identifiable, Hashable {
     /// the bridge; the editor's blank field means "keep what is stored".
     var proxyPasswordSet: Bool? = nil
     var proxyPasswordUnavailable: Bool? = nil
+    /// The copies the addon lists, when it lists any, and the one picked. No
+    /// pick is the best it has.
+    var qualityOptions: [Quality]? = nil
+    var pickedQuality: String? = nil
+
+    struct Quality: Codable, Hashable {
+        let value: String
+        let label: String
+    }
+
+    /// Whether what one of them answered is true of the other: a name the
+    /// addon gave itself since does not change that.
+    func asksTheSame(as other: ConfigDocument) -> Bool {
+        id == other.id && kind == other.kind && baseUrl == other.baseUrl && enabled == other.enabled
+            && refreshEnabled == other.refreshEnabled && refreshUrl == other.refreshUrl
+            && proxyMode == other.proxyMode && proxyProtocol == other.proxyProtocol && proxyHost == other.proxyHost
+            && proxyPort == other.proxyPort && proxyUsername == other.proxyUsername && proxyPasswordSet == other.proxyPasswordSet
+    }
 
     /// A blank addon, for the "Add" row.
     static func newAddon() -> ConfigDocument {
@@ -93,7 +111,7 @@ struct SourceHealthSnapshot {
             probes[id] = nil
             probing.remove(id)
         }
-        health = health.filter { id, _ in configs.contains { $0.id == id && previous[id] == $0 } }
+        health = health.filter { id, _ in configs.contains { $0.id == id && previous[id]?.asksTheSame(as: $0) == true } }
         return true
     }
 

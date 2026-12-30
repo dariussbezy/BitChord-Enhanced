@@ -3,6 +3,9 @@ package com.music.bitchord.data.innertube
 import com.music.bitchord.data.http.Http
 import com.music.bitchord.data.http.HttpStatusException
 import com.music.bitchord.data.proxy.ProxyHttpClients
+import com.music.bitchord.data.sources.segments.AudioManifest
+import com.music.bitchord.data.sources.segments.SegmentedAudio
+import com.music.bitchord.data.sources.segments.Wish
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
@@ -22,7 +25,8 @@ import java.util.UUID
  */
 internal object DirectStreamDownload {
     fun create(scope: CoroutineScope, url: String, headers: Map<String, String>,
-               ready: StreamDownloadBridge.DownloadCallback, done: StreamDownloadBridge.DownloadCallback): Job =
+               ready: StreamDownloadBridge.DownloadCallback, done: StreamDownloadBridge.DownloadCallback,
+               wish: Wish? = null, progress: StreamDownloadBridge.ProgressCallback? = null): Job =
         scope.launch(start = CoroutineStart.LAZY) {
             var path: String? = null
             var output: OutputStream? = null
@@ -31,6 +35,21 @@ internal object DirectStreamDownload {
             var validator: String? = null
             var failures = 0
             var announced = false
+            /** A song served in pieces: the document that names them, and where it was. */
+            var pieces: Pair<String, String>? = null
+            fun begin(ext: String) {
+                path = "${AppFolders.temporary.path}/bitchord-${UUID.randomUUID()}.$ext"
+                File("$path.grow").createNewFile()
+                output = StreamDownloadBridge.createFile(path!!)
+            }
+            fun append(bytes: ByteArray, count: Int) {
+                output!!.write(bytes, 0, count)
+                output!!.flush()
+                offset += count
+                check(offset <= 1024L * 1024 * 1024 && (total == null || offset <= total!!)) { "Audio exceeded its declared size" }
+                if (!announced) { announced = true; ready.onResult(path, null) }
+                progress?.onProgress(offset, total ?: 0)
+            }
             try {
                 while (true) {
                     StreamDownloadBridge.awaitConnectivity()
@@ -65,21 +84,17 @@ internal object DirectStreamDownload {
                             val channel = response.bodyAsChannel()
                             val head = channel.readRemaining(4096).readByteArray()
                             check(head.isNotEmpty()) { "Source returned no audio" }
-                            if (path == null) {
-                                val ext = containerExtension(head) ?: error("Source returned a playlist or unsupported audio")
-                                path = "${AppFolders.temporary.path}/bitchord-${UUID.randomUUID()}.$ext"
-                                File("$path.grow").createNewFile()
-                                total?.let { length -> runCatching { File("$path.len").writeText(length.toString()) } }
-                                output = StreamDownloadBridge.createFile(path!!)
+                            if (path == null && AudioManifest.kindOf(head) != null) {
+                                val more = channel.readRemaining(4L * 1024 * 1024).readByteArray()
+                                pieces = (head + more).decodeToString() to response.call.request.url.toString()
+                                total = null // the length of the list, not of the song
+                                return@execute
                             }
-                            fun append(bytes: ByteArray, count: Int) {
-                                output!!.write(bytes, 0, count)
-                                output!!.flush()
-                                offset += count
-                                check(offset <= 1024L * 1024 * 1024 && (total == null || offset <= total!!)) { "Audio exceeded its declared size" }
+                            if (path == null) {
+                                begin(containerExtension(head) ?: error("Source returned a playlist or unsupported audio"))
+                                total?.let { length -> runCatching { File("$path.len").writeText(length.toString()) } }
                             }
                             append(head, head.size)
-                            if (!announced) { announced = true; ready.onResult(path, null) }
                             val buffer = ByteArray(64 * 1024)
                             while (true) {
                                 currentCoroutineContext().ensureActive()
@@ -96,6 +111,14 @@ internal object DirectStreamDownload {
                             (failure is HttpStatusException && failure.status in 400..499 && failure.status != 429) || ++failures > 8) throw failure
                         StreamDownloadBridge.awaitConnectivity()
                         delay(minOf(8000L, 250L shl minOf(failures - 1, 5)))
+                    }
+                }
+                pieces?.let { (text, address) ->
+                    val song = SegmentedAudio.open(address, headers, text, wish ?: SegmentedAudio.playbackWish())
+                    SegmentedAudio.copy(song, headers, StreamDownloadBridge::awaitConnectivity) { ext, bytes ->
+                        currentCoroutineContext().ensureActive()
+                        if (path == null) begin(ext)
+                        append(bytes, bytes.size)
                     }
                 }
                 output?.let { it.close() }; output = null

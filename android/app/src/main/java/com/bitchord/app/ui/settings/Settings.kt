@@ -99,7 +99,7 @@ class RowList(private val query: String, private val page: String) {
 enum class SettingsPage(private val word: String, val symbol: String) {
     Account("Accounts", "person.crop.circle"), Customize("Customize", "wand.and.stars"),
     General("General", "gearshape"), Appearance("Appearance", "paintbrush"), NowPlaying("Now Playing", "opticaldisc"),
-    Sources("Sources", "square.stack.3d.up"), Audio("Audio", "hifispeaker"), Playback("Playback", "play.circle"), Transitions("Transitions", "arrow.triangle.merge"), Lyrics("Lyrics", "quote.bubble"),
+    Sources("Addons & Sources", "square.stack.3d.up"), Audio("Audio", "hifispeaker"), Playback("Playback", "play.circle"), Transitions("Transitions", "arrow.triangle.merge"), Lyrics("Lyrics", "quote.bubble"),
     Downloads("Downloads & Storage", "arrow.down.circle"), Backup("Backup", "clock.arrow.circlepath"),
     Diagnostics("Diagnostics", "stethoscope"), About("About", "info.circle");
     val title: String get() = tr(word)
@@ -174,7 +174,7 @@ private fun rowsOf(page: SettingsPage, query: String): List<RowList.Group> = Row
     when (page) {
         SettingsPage.Account -> row("Accounts", "sign in", "sign out", "google", "youtube music", "channel", "scrobbling", "last.fm", "listenbrainz") { LinkRow(tr("Accounts")) { open { AccountsPage() } } }
         SettingsPage.Customize -> row("Customize", "buttons", "menu", "player", "clean", "original", "tabs", "order") { LinkRow(tr("Customize")) { open { CustomizePage() } } }
-        SettingsPage.Sources -> row("Sources", "addon", "server", "priority", "proxy", "jiosaavn", "track length") { LinkRow(tr("Sources")) { open { SourcesPage() } } }
+        SettingsPage.Sources -> row("Addons & Sources", "add-on", "plugin", "addon", "server", "priority", "proxy", "jiosaavn", "track length") { LinkRow(tr("Addons & Sources")) { open { SourcesPage() } } }
 
         SettingsPage.General -> {
             group(tr("Languages"), tr("Songs in your music languages come up a little higher when you search."))

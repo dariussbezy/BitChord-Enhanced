@@ -21,6 +21,8 @@ object StreamCache {
     data class Note(
         val id: String, val codec: String, val kbps: Int, val quality: String, val loudnessDb: Double? = null,
         val youtubeVideoId: String? = null, val seconds: Int? = null, val bytes: Long, val entry: QueueEntry? = null,
+        /** A better copy from the listener's sources that was measured to be the same recording. */
+        val verified: Boolean = false,
     )
     class Growing(val path: String, val kbps: Int, val quality: String, val youtubeVideoId: String?, val seconds: Int?, val loudnessDb: Double?)
 
@@ -49,8 +51,29 @@ object StreamCache {
     private fun note(file: File): Note? = runCatching { json.decodeFromString<Note>(file.readText()) }.getOrNull()
     private fun songOf(note: File) = File(note.path.removeSuffix(".json"))
 
+    private const val BETTER = "#better"
+
+    /** The better copy of [id], once it has been checked. */
+    private fun better(id: String): String? = folder.listFiles { f -> f.name.startsWith(name(id + BETTER)) && f.name.endsWith(".json") }.orEmpty().firstNotNullOfOrNull { file ->
+        val song = songOf(file)
+        note(file)?.takeIf { it.verified && compatible(it.quality, quality) && song.length() == it.bytes }?.let { file.setLastModified(System.currentTimeMillis()); song.path }
+    }
+
+    /** From now on the song at [path] is what plays for [id]. */
+    suspend fun verified(id: String, bytes: Long) = withContext(Dispatchers.IO) {
+        // It is put away just after its last byte came.
+        repeat(20) {
+            for (file in folder.listFiles { f -> f.name.startsWith(name(id + BETTER)) && f.name.endsWith(".json") }.orEmpty()) {
+                val note = note(file) ?: continue
+                if (note.bytes == bytes) { file.writeText(json.encodeToString(Note.serializer(), note.copy(verified = true))); return@withContext }
+            }
+            kotlinx.coroutines.delay(500)
+        }
+    }
+
     /** The file to play [id] from, if there is one that will do. */
     suspend fun path(id: String, allowGrowing: Boolean = true, onlyOriginal: Boolean = false): String? = withContext(Dispatchers.IO) {
+        if (!onlyOriginal) better(id)?.let { return@withContext it }
         if (allowGrowing) growing[id]?.let { now ->
             if (compatible(now.quality, quality) && File(now.path).exists() && !File(now.path + ".failed").exists() &&
                 (!onlyOriginal || now.youtubeVideoId == id)) return@withContext now.path
@@ -82,7 +105,7 @@ object StreamCache {
                 to.delete()
                 runCatching { java.nio.file.Files.createLink(to.toPath(), from.toPath()) }.getOrElse { from.copyTo(to, overwrite = true) }
                 File(to.path + ".json").writeText(json.encodeToString(Note.serializer(),
-                    Note(id, codec, kbps, quality, loudnessDb, youtubeVideoId, seconds, to.length(), entries[id])))
+                    Note(id, codec, kbps, quality, loudnessDb, youtubeVideoId, seconds, to.length(), entries[id.substringBefore('#')])))
                 drop(id, path)
                 trim()
             }
@@ -98,15 +121,15 @@ object StreamCache {
 
     suspend fun saved(): List<Saved> = withContext(Dispatchers.IO) {
         folder.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { file ->
-            note(file)?.takeIf { songOf(file).exists() }?.let { Saved(it, songOf(file).path, file.lastModified()) }
-        }.sortedByDescending { it.at }
+            note(file)?.takeIf { songOf(file).exists() }?.let { Saved(it.copy(id = it.id.substringBefore('#')), songOf(file).path, file.lastModified()) }
+        }.sortedByDescending { it.at }.distinctBy { it.note.id }
     }
 
     suspend fun size(): Long = withContext(Dispatchers.IO) { folder.listFiles().orEmpty().sumOf { it.length() } }
 
     suspend fun forget(id: String) = withContext(Dispatchers.IO) {
         growing.remove(id)
-        folder.listFiles { f -> f.name.startsWith(name(id)) }.orEmpty().forEach { it.delete() }
+        folder.listFiles { f -> f.name.startsWith(name(id)) || f.name.startsWith(name(id + BETTER)) }.orEmpty().forEach { it.delete() }
     }
 
     suspend fun clear() = withContext(Dispatchers.IO) { folder.listFiles().orEmpty().forEach { it.delete() } }

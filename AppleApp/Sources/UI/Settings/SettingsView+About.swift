@@ -79,9 +79,9 @@ extension SettingsView {
     }
 
     func buildSourcesRows(_ rows: inout SettingsRows) {
-        rows.row("Sources", "addon", "server", "priority", "webdav", "smb", "nas", "proxy", "jiosaavn",
+        rows.row("Addons & Sources", "add-on", "plugin", "addon", "server", "priority", "webdav", "smb", "nas", "proxy", "jiosaavn",
                  "track length") {
-            SettingsLink("Sources") { SourcesView() }
+            SettingsLink("Addons & Sources") { SourcesView() }
         }
     }
 

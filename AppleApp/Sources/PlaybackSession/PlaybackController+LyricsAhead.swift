@@ -38,7 +38,9 @@ extension PlaybackController {
         lyricsProviderResults = ahead?.results ?? [:]
 
         if let done = LyricsAlignmentCache.finished(for: entry.id, settings: settings),
-           duration <= 0 || abs(done.seconds - duration) <= 3 {
+           duration <= 0 || abs(done.seconds - duration) <= 3,
+           // One written before its breaks were marked is timed again, with them.
+           done.label != WrittenLyrics.label || !WrittenLyrics.shared.hasNewBreaks(entry.id, than: done.lines) {
             lyrics = done.lines
             lyricsSourceLabel = done.label
             lyricsAlignedLocally = done.coverage.total > 0 ? done.coverage : nil

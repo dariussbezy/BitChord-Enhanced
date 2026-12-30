@@ -19,6 +19,7 @@ import com.bitchord.app.player.Log
 import com.bitchord.app.player.Lyrics
 import com.bitchord.app.player.NetworkState
 import com.bitchord.app.player.Player
+import com.bitchord.app.player.QualitySearch
 import com.bitchord.app.player.QueueEntry
 import com.bitchord.app.player.ResolvedSource
 import com.bitchord.app.player.StreamCache
@@ -158,14 +159,17 @@ object Downloads {
         Streams.pinned += id
         try {
             // What was heard already is not fetched a second time.
-            val source = withContext(Dispatchers.IO) { Streams.resolve(entry) }
-            val from = File(source.source)
-            while (!Streams.settled(source.source)) {
-                if (Streams.failed(source.source)) throw StreamError(tr("The download stopped before its end."))
-                val whole = withContext(Dispatchers.IO) { runCatching { File(from.path + ".len").readText().trim().toLong() }.getOrNull() } ?: 0L
-                if (whole > 0) jobs[id] = entry to State.Running((from.length() / whole.toFloat()).coerceIn(0f, 0.99f))
+            val first = withContext(Dispatchers.IO) { Streams.resolve(entry) }
+            val arriving = File(first.source)
+            while (!Streams.settled(first.source)) {
+                if (Streams.failed(first.source)) throw StreamError(tr("The download stopped before its end."))
+                val whole = withContext(Dispatchers.IO) { runCatching { File(arriving.path + ".len").readText().trim().toLong() }.getOrNull() } ?: 0L
+                if (whole > 0) jobs[id] = entry to State.Running((arriving.length() / whole.toFloat()).coerceIn(0f, 0.99f))
                 delay(400)
             }
+            // The best copy the listener's sources have, checked against this one.
+            val source = QualitySearch.forKeeping(entry, first) { id in jobs } ?: first
+            val from = File(source.source)
             val codec = source.codec ?: withContext(Dispatchers.IO) { StreamCache.noteAt(from.path)?.codec }
             val kept = withContext(Dispatchers.IO) {
                 val name = MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).take(16).joinToString("") { "%02x".format(it) }

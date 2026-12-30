@@ -50,6 +50,7 @@ import com.music.bitchord.data.sources.ConfigListing
 import com.music.bitchord.data.sources.SourceResolverBridge
 import java.util.UUID
 import kotlin.coroutines.resume
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -59,11 +60,16 @@ private object SourceList {
     val health = mutableStateMapOf<String, Pair<String, String>>()
     var error by mutableStateOf(false)
     suspend fun load() {
+        read()
+        val asked = all.orEmpty().filter { it.enabled && it.needsServer && it.isComplete }.map { one -> Player.scope.launch { health[one.id] = suspendCancellableCoroutine { wait -> SourceResolverBridge.health(one.id) { _, name, detail -> if (wait.isActive) wait.resume(name to detail) } } } }
+        // What an addon calls itself and which copies it has are known once it has answered.
+        if (asked.isNotEmpty()) Player.scope.launch { asked.forEach { it.join() }; delay(300); read() }
+    }
+    private suspend fun read() {
         val text = suspendCancellableCoroutine<String?> { wait -> SourceResolverBridge.configs { if (wait.isActive) wait.resume(it) } }
         val found = text?.let { runCatching { Files.json.decodeFromString(ConfigListing.serializer(), it) }.getOrNull() }
         error = found == null
         all = found?.sources?.sortedWith(compareBy({ it.kind != "ADDON" }, { if (it.kind == "ADDON") 0 else SourceResolverBridge.rankOf(it.kind) })) ?: all
-        for (one in all.orEmpty()) if (one.enabled && one.needsServer && one.isComplete) Player.scope.launch { health[one.id] = suspendCancellableCoroutine { wait -> SourceResolverBridge.health(one.id) { _, name, detail -> if (wait.isActive) wait.resume(name to detail) } } }
     }
     fun change(ask: (SourceResolverBridge.ActionCallback) -> Unit) = Player.scope.launch {
         val (ok, why) = suspendCancellableCoroutine { wait -> ask { ok, message -> if (wait.isActive) wait.resume(ok to message) } }
@@ -74,11 +80,11 @@ private object SourceList {
 }
 
 @Composable
-fun SourcesPage() = SettingsForm(tr("Sources")) {
+fun SourcesPage() = SettingsForm(tr("Addons & Sources")) {
     LaunchedEffect(Unit) { SourceList.load() }
     val all = SourceList.all; Prefs.epoch
     if (all == null && SourceList.error) Section { RowBase(tr("Sources could not be read."), symbol = "exclamationmark.triangle", tint = colors.orange); ButtonRow(tr("Try Again")) { Player.scope.launch { SourceList.load() } } }
-    Section(footer = tr("Tried from top to bottom.")) {
+    Section(footer = tr("Tried from top to bottom. An addon finds better copies of the songs you play and has its own place in Search.")) {
         if (all == null && !SourceList.error) Row(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) { Spinner(18.dp); Text(tr("Loading sources…"), Type.body, colors.secondary) }
         val addons = all.orEmpty().filter { it.kind == "ADDON" }
         for (one in all.orEmpty()) {
@@ -98,7 +104,7 @@ fun SourcesPage() = SettingsForm(tr("Sources")) {
                 }
             }
         }
-        ButtonRow(tr("Add Source…"), symbol = "plus") { edit(null) }
+        ButtonRow(tr("Add Addon…"), symbol = "plus") { edit(null) }
     }
     val slack = (Prefs.get("upgrade_length_slack_seconds") as? Int) ?: 3
     Section(tr("Matching"), tr("How far a source’s copy may differ in length and still count as the same song.")) { SliderRow(tr("Length Tolerance"), slack.toFloat(), AppSettings.MIN_UPGRADE_LENGTH_SLACK_SECONDS.toFloat()..AppSettings.MAX_UPGRADE_LENGTH_SLACK_SECONDS.toFloat(), "$slack s", 1f) { AppSettings.setUpgradeLengthSlackSeconds(it.toInt()) } }
@@ -119,20 +125,25 @@ private fun Editor(one: ConfigDocument?) {
     var renews by remember { mutableStateOf(one?.refreshEnabled ?: false) }; var renewal by remember { mutableStateOf(one?.refreshUrl.orEmpty()) }; var local by remember { mutableStateOf(SourceResolverBridge.localNetworkOptIn()) }
     var mode by remember { mutableStateOf(one?.proxyMode ?: "INHERIT") }; var kind by remember { mutableStateOf(one?.proxyProtocol ?: "HTTP") }; var host by remember { mutableStateOf(one?.proxyHost.orEmpty()) }; var port by remember { mutableStateOf(one?.proxyPort?.takeIf { it > 0 }?.toString().orEmpty()) }; var user by remember { mutableStateOf(one?.proxyUsername.orEmpty()) }; var password by remember { mutableStateOf("") }
     var testing by remember { mutableStateOf(false) }; var verdict by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
-    val clean = url.trim().trim('/'); val number = port.trim().toIntOrNull() ?: 0; val plain = clean.startsWith("http://", true)
-    val fits = clean.isNotEmpty() && (!renews || renewal.isNotBlank() || one?.refreshUrlUnavailable == true) && (!plain || local || SourceResolverBridge.sourceUrlVerdict(clean).isNullOrEmpty()) && (mode != "CUSTOM" || host.isNotBlank() && number in 1..65535)
+    val clean = url.trim().trim('/'); val number = port.trim().toIntOrNull() ?: 0; val plain = clean.startsWith("http://", true); val open = plain && SourceResolverBridge.isPublicPlainHttp(clean)
+    var unsafe by remember { mutableStateOf(SourceResolverBridge.plainHttpOptIn()) }; var quality by remember { mutableStateOf(one?.pickedQuality.orEmpty()) }
+    val fits = clean.isNotEmpty() && (!renews || renewal.isNotBlank() || one?.refreshUrlUnavailable == true) && (!plain || (if (open) unsafe else local) || SourceResolverBridge.sourceUrlVerdict(clean).isNullOrEmpty()) && (mode != "CUSTOM" || host.isNotBlank() && number in 1..65535)
     fun save() {
         if (SourceResolverBridge.isDuplicate(clean, one?.id)) return Toast.failure(tr("That address is already configured"))
         SourceResolverBridge.saveWithRefresh(one?.id ?: UUID.randomUUID().toString(), one?.kind ?: "ADDON", name.trim(), clean, one?.enabled ?: true, renews, renewal.trim(), one?.refreshUrlUnavailable == true && renewal.isBlank(), mode, kind, host.trim(), number, user.trim(), password) { ok, why ->
             Player.scope.launch { if (ok) { SourceList.proxied(); close(); SourceList.load() } else Toast.failure(why ?: tr("Could not save this source")) }
         }
     }
-    FormSheet(tr(if (one == null) "Add Source" else "Edit Source"), leading = { RoundButton("xmark", tr("Cancel"), close) }, trailing = { RoundButton("checkmark", tr("Save"), ::save, enabled = fits) }) {
+    FormSheet(tr(if (one == null) "Add Addon" else "Edit Addon"), leading = { RoundButton("xmark", tr("Cancel"), close) }, trailing = { RoundButton("checkmark", tr("Save"), ::save, enabled = fits) }) {
         Section(footer = tr("Paste an addon’s address or a share link.")) { FieldRow(tr("Address"), url, "https://", options = address) { url = it; verdict = null }; FieldRow(tr("Name"), name, tr("Optional")) { name = it } }
-        if (plain) Section(footer = tr("Addresses starting with http:// work only on your own network.")) { ToggleRow(tr("Allow Local Network Sources"), local) { local = it; SourceResolverBridge.setLocalNetworkOptIn(it) { _, _ -> } } }
+        if (open) Section(footer = tr("This address is not encrypted: others on the way can see what it is asked for. Allow it only for addons you trust.")) { ToggleRow(tr("Allow Unencrypted Addresses"), unsafe) { unsafe = it; SourceResolverBridge.setPlainHttpOptIn(it) { _, _ -> } } }
+        else if (plain) Section(footer = tr("Addresses starting with http:// work only on your own network.")) { ToggleRow(tr("Allow Local Network Sources"), local) { local = it; SourceResolverBridge.setLocalNetworkOptIn(it) { _, _ -> } } }
         Section {
             RowBase(tr("Test Connection"), tint = colors.accent, enabled = fits && !testing, onTap = { testing = true; verdict = null; SourceResolverBridge.probeCandidateWithRefresh(one?.kind ?: "ADDON", clean, name, renews, renewal.trim(), mode, kind, host.trim(), number, user.trim(), password) { ok, message -> testing = false; verdict = ok to (message?.ifEmpty { null } ?: if (ok) "Reachable" else "This address isn’t a BitChord source") } }) { if (testing) Spinner(18.dp) }
             verdict?.let { (ok, text) -> RowBase(tr(text), symbol = if (ok) "checkmark.circle.fill" else "exclamationmark.triangle.fill", tint = if (ok) colors.green else colors.red) }
+        }
+        if (one != null && one.qualityOptions.isNotEmpty()) Section(footer = tr("What this addon is asked for when nothing limits the quality.")) {
+            ChoiceRow(tr("Quality"), listOf("" to tr("Best Available")) + one.qualityOptions.map { it.value to it.label }, quality) { quality = it; SourceList.change { done -> SourceResolverBridge.pickQuality(one.id, quality, done) } }
         }
         Section(footer = tr("For addons whose address expires. The provider gives you the link.")) { ToggleRow(tr("Renew Address Automatically"), renews) { renews = it }; if (renews) FieldRow(tr("Renewal Link"), renewal, "https://", options = address) { renewal = it } }
         Section(footer = if (mode == "CUSTOM") tr("If the proxy can’t be reached, this source won’t play.") else null) {

@@ -1,0 +1,175 @@
+package com.music.bitchord.data.sources
+
+import com.music.bitchord.data.proxy.ProxyHttpClientCache
+import com.music.bitchord.data.proxy.ProxyHttpClients
+import com.music.bitchord.data.proxy.ProxyRouter
+import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.sources.addon.AddonClient
+import com.music.bitchord.data.sources.addon.AddonOption
+import com.music.bitchord.data.sources.segments.SegmentedAudio
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
+import io.ktor.http.headersOf
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
+
+/** The addon protocol as the original Android app speaks it, over a server that answers what each test says. */
+class AddonProtocolTest {
+    private val routes = mutableMapOf<String, Pair<Int, String>>()
+    private val seen = mutableListOf<Url>()
+    private val headers = mutableMapOf<String, String>()
+
+    private fun server(block: suspend () -> Unit) = runTest {
+        val original = ProxyHttpClients.cache
+        val client = HttpClient(MockEngine { request ->
+            seen += request.url
+            val (code, text) = routes[request.url.encodedPath] ?: (404 to "")
+            respond(text, HttpStatusCode.fromValue(code), headersOf(*headers.map { it.key to listOf(it.value) }.toTypedArray()))
+        }) { followRedirects = false }
+        ProxyHttpClients.cache = ProxyHttpClientCache(directClient = { client }, proxiedFactory = { client })
+        try { block() } finally {
+            ProxyHttpClients.cache = original; ProxyRouter.setSourceRoutes(emptyList())
+            PlaybackCodecCapabilities.setAppleDolbyAvailable(false); PlaybackCodecCapabilities.setLosslessOutput(true)
+        }
+    }
+
+    private fun route(path: String, text: String, code: Int = 200) { routes[path] = code to text }
+    private fun manifest(more: String = "") = route("/manifest.json", """{"id":"com.test","name":"Test Addon","version":"2.1.0","resources":["search","stream"]$more}""")
+    private fun source(picked: String = "") = AddonSource(SourceConfig(id = "a1", kind = SourceKind.ADDON, baseUrl = "https://addon.example", pickedQuality = picked))
+    private fun asked(path: String) = seen.last { it.encodedPath == path }.parameters
+
+    @Test fun healthNamesTheAddon() = server {
+        manifest(); route("/search", """{"tracks":[]}""")
+        assertEquals("Test Addon v2.1.0", assertIs<SourceHealth.Ok>(source().health()).detail)
+    }
+
+    @Test fun anAddonWithoutAManifestIsJudgedByItsSearch() = server {
+        route("/search", """{"tracks":[{"id":"t1","title":"S","artist":"A"}]}""")
+        assertIs<SourceHealth.Ok>(source().health())
+        assertEquals(1, source().search("S", 10).size)
+    }
+
+    @Test fun nothingThereIsRejectedAndABadMinuteIsNot() = server {
+        assertIs<SourceHealth.Rejected>(source().health())
+        route("/manifest.json", "", 503); route("/search", "", 503)
+        assertIs<SourceHealth.Unreachable>(source().health())
+    }
+
+    @Test fun anAddonForTheOfficialAppSaysSoAndIsLeftAlone() = server {
+        manifest(""","bitchordAuth":true"""); route("/search", """{"tracks":[{"id":"t1","title":"S"}]}""")
+        assertEquals(AddonClient.OFFICIAL_ONLY, assertIs<SourceHealth.Rejected>(source().health()).reason)
+        assertTrue(source().search("S", 10).isEmpty())
+        assertTrue(seen.none { it.encodedPath == "/search" })
+    }
+
+    @Test fun theHighestCopyListedIsAskedFor() = server {
+        manifest(""","settings":[{"key":"quality","default":"high","options":[{"value":"low","label":"96 kbps"},{"value":"lossless","label":"CD"},{"value":"hires","label":"24-bit / 192 kHz"},"high"]},{"key":"region","default":7}]""")
+        route("/search", """{"tracks":[]}"""); route("/stream/t1", """{"url":"https://cdn.example/a.flac"}""")
+        source().search("S", 10, request = StreamRequest.Lossless)
+        assertEquals("hires", asked("/search")["quality"]); assertEquals("7", asked("/search")["region"])
+        source().stream("t1", StreamRequest.Lossless)
+        assertEquals("hires", asked("/stream/t1")["quality"])
+        // A limit on what may be spent is not overruled, and neither is a pick.
+        source("lossless").stream("t1", StreamRequest.Capped(128)); assertEquals("low", asked("/stream/t1")["quality"])
+        source("lossless").stream("t1", StreamRequest.Lossless); assertEquals("lossless", asked("/stream/t1")["quality"])
+        source("gone").stream("t1", StreamRequest.Lossless); assertEquals("hires", asked("/stream/t1")["quality"])
+        // The search box asks for the best there is.
+        source().search("S", 10); assertEquals("hires", asked("/search")["quality"])
+    }
+
+    @Test fun anAddonThatListsNothingGetsThePlainWord() = server {
+        manifest(); route("/stream/t1", """{"url":"https://cdn.example/a.flac"}""")
+        source().stream("t1", StreamRequest.Lossless)
+        assertEquals("LOSSLESS", asked("/stream/t1")["quality"])
+        source().stream("t1", StreamRequest.Best); assertEquals("HIGH", asked("/stream/t1")["quality"])
+    }
+
+    @Test fun listsWithNothingToGoByFallToTheirFirst() {
+        fun of(vararg all: String) = AddonClient.highest(all.map { AddonOption(it) })
+        assertEquals("a", of("a", "b")); assertNull(of())
+        assertEquals("27", AddonClient.highest(listOf(AddonOption("5", "MP3 320"), AddonOption("6", "FLAC 16-bit"), AddonOption("7", "24-bit 96 kHz"), AddonOption("27", "24-bit 192 kHz"))))
+        assertEquals("HI_RES_LOSSLESS", of("LOW", "HIGH", "LOSSLESS", "HI_RES_LOSSLESS", "DOLBY_ATMOS"))
+    }
+
+    @Test fun atmosIsAskedForOnlyWhereItCanBeHeard() = server {
+        manifest(); route("/stream/t1", """{"url":"https://cdn.example/a.flac"}""")
+        source().stream("t1", StreamRequest.Lossless); assertNull(asked("/stream/t1")["atmos"])
+        PlaybackCodecCapabilities.setAppleDolbyAvailable(true)
+        val wanted = AppSettings.dolbyAtmos.value
+        source().stream("t1", StreamRequest.Lossless)
+        assertEquals("auto".takeIf { wanted }, asked("/stream/t1")["atmos"])
+        source().stream("t1", StreamRequest.Lossless, stereoOnly = true); assertNull(asked("/stream/t1")["atmos"])
+    }
+
+    @Test fun oneOddFieldDoesNotCostTheWholeAnswer() = server {
+        manifest()
+        route("/search", """{"tracks":[
+            {"id":42,"title":"One","artist":[{"name":"A"},{"name":"B"}],"album":{"title":"Al"},"duration":"245","explicit":1,"audioQuality":"HI_RES_LOSSLESS"},
+            {"id":"","title":"no id"},{"id":"x","title":""},
+            {"id":"t2","title":"Two","artist":"A","durationSec":61.0,"format":"mp3","lossless":null},
+            {"id":"t3","title":"Three","audioQuality":"LOW","audioModes":["DOLBY_ATMOS"]}]}""")
+        val found = source().search("x", 10)
+        assertEquals(listOf("One", "Two", "Three"), found.map { it.title })
+        assertEquals("A, B", found[0].artist); assertEquals("Al", found[0].albumName); assertEquals("4:05", found[0].durationText); assertEquals(true, found[0].isExplicit)
+        assertTrue(found[0].videoId.endsWith("::42"))
+        assertEquals(listOf<String?>("LOSSLESS", "HIGH", "DOLBY"), found.map { it.sourceQuality })
+        assertNull(found[1].isExplicit)
+        assertEquals(2, source().search("x", 2).size)
+    }
+
+    @Test fun theRowsOwnAddressStandsInForAStream() = server {
+        manifest(); route("/search", """{"tracks":[{"id":"t1","title":"S","duration":200,"format":"flac","streamURL":"https://cdn.example/x"}]}""")
+        val one = source()
+        assertNull(one.stream("t1", StreamRequest.Lossless))
+        one.search("S", 5); one.clearCompletedTrackCalls()
+        val stream = assertNotNull(one.stream("t1", StreamRequest.Lossless))
+        assertEquals("https://cdn.example/x", stream.url); assertEquals(200, stream.durationSec); assertEquals(true, stream.format.isLossless)
+        // An answer that only says why it has nothing is no answer either.
+        route("/stream/t1", """{"error":"ARL required"}"""); one.clearCompletedTrackCalls()
+        assertEquals("https://cdn.example/x", one.stream("t1", StreamRequest.Lossless)?.url)
+    }
+
+    @Test fun aSongInPiecesIsRecognisedByWhatTheAddonSays() = server {
+        manifest(); route("/stream/t1", """{"url":"https://cdn.example/1/manifests/abc","format":"dash","quality":"Tidal · Hi-Res FLAC (DASH) 24-bit / 96 kHz","streamQuality":"[Tidal] HI_RES_LOSSLESS"}""")
+        val stream = assertNotNull(source().stream("t1", StreamRequest.Lossless))
+        assertEquals("flac", stream.format.codec); assertEquals(24, stream.format.bitDepth); assertEquals(96000, stream.format.sampleRateHz)
+        assertTrue(SegmentedAudio.known(stream.url)); assertFalse(stream.belowRequest)
+        route("/stream/t2", """{"url":"https://cdn.example/f","format":"flac","manifest":"none"}""")
+        source().stream("t2", StreamRequest.Lossless); assertFalse(SegmentedAudio.known("https://cdn.example/f"))
+    }
+
+    @Test fun whatIsUnsaidIsReadFromTheAddress() = server {
+        manifest(); route("/stream/t1", """{"url":"https://cdn.example/a_320.mp4","format":"mp4","quality":"320kbps"}""")
+        val stream = assertNotNull(source().stream("t1", StreamRequest.Lossless))
+        assertEquals(320, stream.format.kbps); assertEquals(false, stream.format.isLossless); assertTrue(stream.belowRequest)
+        for (bad in listOf("ftp://x/y", "https://a.example/https://a.example/x", "nonsense")) {
+            route("/stream/bad", """{"url":"$bad"}"""); assertNull(source().stream("bad", StreamRequest.Lossless), bad)
+        }
+    }
+
+    @Test fun anAddonAskedTooOftenIsLeftInPeaceAndTheSongGoesOn() = server {
+        manifest(); headers["Retry-After"] = "30"; route("/stream/t1", "", 429)
+        val one = source()
+        assertNull(one.stream("t1", StreamRequest.Lossless))
+        val before = seen.size
+        assertNull(one.stream("t2", StreamRequest.Lossless))
+        assertEquals(before, seen.size)
+    }
+
+    @Test fun plainHttpOnTheInternetNeedsAYes() {
+        val address = "http://data.example/addon"
+        assertTrue(SourceHostPolicy.isPublicPlainHttp(address)); assertFalse(SourceHostPolicy.isPublicPlainHttp("http://192.168.1.4/a")); assertFalse(SourceHostPolicy.isPublicPlainHttp("https://data.example"))
+        assertNotNull(SourceHostPolicy.refusalFor(address))
+        try { SourceHostPolicy.setPlainHttpOptIn(true); assertNull(SourceHostPolicy.refusalFor(address)); assertNotNull(SourceHostPolicy.refusalFor("http://169.254.169.254/x")) }
+        finally { SourceHostPolicy.setPlainHttpOptIn(false) }
+    }
+}

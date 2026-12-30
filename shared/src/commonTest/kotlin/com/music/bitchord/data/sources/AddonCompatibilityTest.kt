@@ -41,10 +41,10 @@ class AddonCompatibilityTest {
         assertFalse(legacy.requiresLosslessOutput)
     }
 
-    @Test fun absentStreamIsRejected() {
-        val manifest = json.decodeFromString<AddonManifest>(
-            """{"id":"dev.test","resources":["search"]}""")
-        assertFalse(manifest.isPlayable)
+    @Test fun onlySearchIsRequiredAndOnlyOfAnAddonThatSaysWhatItDoes() {
+        assertTrue(json.decodeFromString<AddonManifest>("""{"id":"dev.test","resources":["search"]}""").isPlayable)
+        assertTrue(json.decodeFromString<AddonManifest>("""{"id":"dev.test"}""").isPlayable)
+        assertFalse(json.decodeFromString<AddonManifest>("""{"id":"dev.test","resources":["stream"]}""").isPlayable)
     }
 
     @Test fun explicitEndpointObjectsStillWork() {
@@ -90,10 +90,10 @@ class AddonCompatibilityTest {
             "id":"test", "title":"Song", "duration":242.8,
             "albumArtworkURL":"https://example.org/album.jpg", "format":"flac"
         }""")
-        val song = track.asRow().toSong("addon")
+        val song = track.toSong("addon")
         assertEquals("4:02", song.durationText)
         assertEquals("https://example.org/album.jpg", song.thumbnailUrl)
-        assertEquals("FLAC", song.sourceQuality)
+        assertEquals("LOSSLESS", song.sourceQuality)
     }
 
     @Test fun normalizedStreamMetadataReachesTheResolver() {
@@ -127,7 +127,7 @@ class AddonCompatibilityTest {
         assertEquals(60, track.effectiveDurationSec)
         assertEquals("primary", track.effectiveArtworkUrl)
         assertFalse(track.claimsLossless)
-        assertTrue(track.asRow().rank(StreamRequest.Lossless) < 10000)
+        assertEquals("HIGH", track.tier)
     }
 
     @Test fun encryptedAnswersNeverBecomePlayableStreams() {
@@ -166,6 +166,5 @@ class AddonCompatibilityTest {
         val manifest = json.decodeFromString<AddonManifest>(
             """{"resources":["SEARCH"],"stream":{}}""")
         assertTrue(manifest.isPlayable)
-        assertFalse(AddonManifest().isPlayable)
     }
 }

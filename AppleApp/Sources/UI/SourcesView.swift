@@ -61,10 +61,10 @@ struct SourcesView: View {
 
             Section {
                 rowsView
-                Button("Add Source…") { editing = .newAddon() }
+                Button("Add Addon…") { editing = .newAddon() }
                     .disabled(sourceState.changing != nil)
             } footer: {
-                Text("Tried from top to bottom.")
+                Text("Tried from top to bottom. An addon finds better copies of the songs you play and has its own place in Search.")
             }
 
             Section {
@@ -97,7 +97,7 @@ struct SourcesView: View {
         }
         .formStyle(.grouped)
         .tint(Color.accentColor)
-        .navigationTitle("Sources")
+        .navigationTitle("Addons & Sources")
         #if os(iOS)
         // The addons' priority is drag-reorderable, so edit mode is needed — but
         // an explicit Reorder control rather than a mode the user cannot leave.
@@ -292,6 +292,17 @@ struct SourcesView: View {
             guard !Task.isCancelled else { return }
             await check(config)
         }
+        // What an addon calls itself and which copies it has are known once it
+        // has answered.
+        guard configs.contains(where: { $0.kind == "ADDON" }) else { return }
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !Task.isCancelled else { return }
+        let again = sourceState.beginLoad()
+        let noted = await withCheckedContinuation { continuation in
+            SourceResolverBridge.shared.configs(callback: ListingReader { continuation.resume(returning: $0) })
+        }
+        guard !Task.isCancelled else { sourceState.cancelLoad(again); return }
+        _ = sourceState.finishLoad(noted, revision: again)
     }
 
     @MainActor private func check(_ config: ConfigDocument) async {

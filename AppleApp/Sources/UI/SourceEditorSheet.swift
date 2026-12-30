@@ -32,6 +32,8 @@ struct SourceEditorSheet: View {
     @State private var proxyUsername = ""
     @State private var proxyPassword = ""
     @State private var localNetworkOptIn = false
+    @State private var plainHttpOptIn = false
+    @State private var quality = ""
 
     struct TestOutcome {
         var name: String
@@ -52,6 +54,11 @@ struct SourceEditorSheet: View {
         normalised.lowercased().hasPrefix("http://")
     }
 
+    /// Whether it is one out on the internet, which needs a yes of its own.
+    private var isPublicCleartext: Bool {
+        isCleartext && SourceResolverBridge.shared.isPublicPlainHttp(url: normalised)
+    }
+
     /// The kind's name, passed to the registry as a string.
     ///
     /// Deliberately not the shared enum: a name crosses the bridge without the
@@ -69,7 +76,19 @@ struct SourceEditorSheet: View {
                     Text(urlHelp)
                 }
 
-                if isCleartext {
+                if isPublicCleartext {
+                    Section {
+                        Toggle("Allow Unencrypted Addresses", isOn: $plainHttpOptIn)
+                            .onChange(of: plainHttpOptIn) { _, value in
+                                SourceResolverBridge.shared.setPlainHttpOptIn(
+                                    enabled: value,
+                                    callback: NoReply { _, _ in }
+                                )
+                            }
+                    } footer: {
+                        Text("This address is not encrypted: others on the way can see what it is asked for. Allow it only for addons you trust.")
+                    }
+                } else if isCleartext {
                     Section {
                         Toggle("Allow Local Network Sources", isOn: $localNetworkOptIn)
                             .onChange(of: localNetworkOptIn) { _, value in
@@ -102,6 +121,20 @@ struct SourceEditorSheet: View {
                             Image(systemName: icon(for: result.name))
                                 .foregroundStyle(colour(for: result.name))
                         }
+                    }
+                }
+
+                if let options = config.qualityOptions, !options.isEmpty {
+                    Section {
+                        SettingsPicker("Quality", selection: $quality) {
+                            Text("Best Available").tag("")
+                            ForEach(options, id: \.value) { Text(verbatim: $0.label).tag($0.value) }
+                        }
+                        .onChange(of: quality) { _, value in
+                            SourceResolverBridge.shared.pickQuality(configId: config.id, value: value, callback: NoReply { _, _ in })
+                        }
+                    } footer: {
+                        Text("What this addon is asked for when nothing limits the quality.")
                     }
                 }
 
@@ -157,7 +190,7 @@ struct SourceEditorSheet: View {
             }
             .formStyle(.grouped)
             .tint(Color.accentColor)
-            .navigationTitle(isNew ? "Add Source" : "Edit Source")
+            .navigationTitle(isNew ? "Add Addon" : "Edit Addon")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -185,6 +218,8 @@ struct SourceEditorSheet: View {
             proxyPort = config.proxyPort.map(String.init) ?? ""
             proxyUsername = config.proxyUsername ?? ""
             localNetworkOptIn = SourceResolverBridge.shared.localNetworkOptIn()
+            plainHttpOptIn = SourceResolverBridge.shared.plainHttpOptIn()
+            quality = config.pickedQuality ?? ""
         }
     }
 
@@ -206,7 +241,7 @@ struct SourceEditorSheet: View {
         }
         // A cleartext address on the local network needs the opt-in first; the
         // shared policy refuses the save either way, and the toggle says why.
-        if isCleartext && !localNetworkOptIn,
+        if isCleartext && !(isPublicCleartext ? plainHttpOptIn : localNetworkOptIn),
            let verdict = SourceResolverBridge.shared.sourceUrlVerdict(url: normalised),
            !verdict.isEmpty {
             return false
@@ -279,7 +314,7 @@ struct SourceEditorSheet: View {
                             ? (ok
                                 ? String(localized: "Reachable")
                                 : String(localized: "This address isn’t a BitChord source"))
-                            : detail,
+                            : detail
                     )
                 }
             }

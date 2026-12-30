@@ -7,6 +7,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player as Media3Player
@@ -20,6 +21,7 @@ import com.bitchord.app.App
 import com.bitchord.app.ui.kit.tr
 import com.bitchord.nativecore.NerdStatsRec
 import com.bitchord.nativecore.TrackInfoRec
+import com.music.bitchord.data.innertube.StreamDownloadBridge
 import com.music.bitchord.data.sources.PlaybackCodecCapabilities
 import java.io.File
 import kotlin.coroutines.resume
@@ -116,7 +118,10 @@ class Dolby private constructor(private val player: ExoPlayer, val info: TrackIn
                 }
             }
             player.addListener(first)
-            player.setMediaItem(MediaItem.fromUri(if (source.source.startsWith("/")) "file://${source.source}" else source.source), (at * 1000).toLong())
+            val item = MediaItem.Builder().setUri(if (source.source.startsWith("/")) "file://${source.source}" else source.source)
+            // An add-on may serve the song in pieces from an address that does not say so.
+            when (StreamDownloadBridge.documentKind(source.source)) { "DASH" -> item.setMimeType(MimeTypes.APPLICATION_MPD); "HLS" -> item.setMimeType(MimeTypes.APPLICATION_M3U8) }
+            player.setMediaItem(item.build(), (at * 1000).toLong())
             player.prepare()
             wait.invokeOnCancellation { android.os.Handler(player.applicationLooper).post { player.release() } }
         }

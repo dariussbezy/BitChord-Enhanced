@@ -44,6 +44,9 @@ object PlaybackCodecCapabilities {
      */
     val RECOGNIZED_BUT_UNRENDERABLE_CODECS = setOf("ac4", "ac-4")
 
+    /** Whether an Atmos copy would be played if one were offered. */
+    val wantsDolby: Boolean get() = appleDolbyAvailable && AppSettings.dolbyAtmos.value
+
     fun canRenderDolby(codec: String?, headers: Map<String, String>): Boolean =
         appleDolbyAvailable && AppSettings.dolbyAtmos.value && headers.isEmpty() &&
             codec?.lowercase() in APPLE_RENDERABLE_CODECS

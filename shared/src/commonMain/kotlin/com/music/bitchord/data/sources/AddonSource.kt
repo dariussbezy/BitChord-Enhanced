@@ -4,10 +4,13 @@ import com.music.bitchord.data.DebugLog
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.proxy.ProxyRouter
 import com.music.bitchord.data.sources.addon.AddonClient
+import com.music.bitchord.data.sources.addon.AddonException
 import com.music.bitchord.data.sources.addon.AddonNotFound
 import com.music.bitchord.data.sources.addon.AddonStream
 import com.music.bitchord.data.sources.addon.AddonTrack
-import com.music.bitchord.data.sources.addon.AddonUnavailable
+import com.music.bitchord.data.sources.segments.SegmentedAudio
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Port of upstream `data/sources/AddonSource.kt` — an addon server, expressed
@@ -21,21 +24,34 @@ import com.music.bitchord.data.sources.addon.AddonUnavailable
  */
 class AddonSource(override val config: SourceConfig) : MusicSource, ConfigBacked {
 
-    private val client = AddonClient(SourceRegistry.baseUrlOf(config), config.refreshUrl.takeIf { config.refreshEnabled })
+    private val client = AddonClient(SourceRegistry.baseUrlOf(config), config.refreshUrl.takeIf { config.refreshEnabled },
+        config.pickedQuality.ifBlank { null })
+
+    /**
+     * Rows this addon has recently handed over, by their own id: the length the
+     * catalogue gave, and the row's own address, which the spec allows in place
+     * of a `/stream` answer. Bounded; a miss costs a field, not a song.
+     */
+    private val rows = MutableStateFlow<Map<String, AddonTrack>>(emptyMap())
 
     /** The manifest's policy flags, once read; the manifest call is cached anyway. */
-    private suspend fun manifestFlags() = client.manifest().getOrNull()
+    private suspend fun manifestFlags() = client.manifest().getOrNull()?.also {
+        SourceRegistry.noteQualities(config.id, it.qualityOptions, it.name)
+    }
 
     /** `allowDownloads`: false keeps this addon to playback only. */
     suspend fun allowsDownloads(): Boolean = manifestFlags()?.downloadsAllowed ?: true
 
-    /** `checkValidLossless` against the output in use right now. */
-    private suspend fun outputPermitted(): Boolean =
-        PlaybackCodecCapabilities.losslessOutput || manifestFlags()?.requiresLosslessOutput != true
+    /** `checkValidLossless` against the output in use right now, and whether this app may ask at all. */
+    private suspend fun admitted(): Boolean {
+        val flags = manifestFlags() ?: return true
+        if (flags.requiresOfficialApp) return false
+        return PlaybackCodecCapabilities.losslessOutput || !flags.requiresLosslessOutput
+    }
 
     override val configId: String get() = config.id
     override val kind: SourceKind get() = config.kind
-    override val displayName: String get() = config.displayName
+    override val displayName: String get() = (SourceRegistry.configs.value.firstOrNull { it.id == config.id } ?: config).displayName
 
     /**
      * Reachability, credentials, and whether this thing can stream at all.
@@ -44,41 +60,33 @@ class AddonSource(override val config: SourceConfig) : MusicSource, ConfigBacked
      * distinguish "come back later" from "this will never work", and a sources
      * screen that collapses them sends people to re-paste a URL that was always
      * correct.
+     *
+     * A manifest describes an addon; the search endpoint is the addon. One that
+     * never published a manifest is healthy the moment it answers a search.
      */
     override suspend fun health(): SourceHealth {
         val manifest = client.manifest()
-        manifest.exceptionOrNull()?.let { failure ->
-            return when (failure) {
-                // Momentarily down. Worth leaving enabled and asking again.
-                is AddonUnavailable -> SourceHealth.Unreachable(failure.message ?: "Unavailable")
-                else -> SourceHealth.Rejected(failure.message ?: "Not usable")
-            }
+        val said = manifest.getOrNull()
+        if (said?.requiresOfficialApp == true) return SourceHealth.Rejected(AddonClient.OFFICIAL_ONLY)
+        said?.let { SourceRegistry.noteQualities(config.id, it.qualityOptions, it.name) }
+        val searched = client.probeSearch()
+        if (searched.isSuccess) {
+            return SourceHealth.Ok(if (said == null) "No manifest · search works"
+                else listOfNotNull(said.displayName, said.version.takeIf { it.isNotBlank() }?.let { "v$it" }).joinToString(" "))
         }
-        // A manifest is a description, not proof the endpoints answer, and an
-        // addon that never published one under a guessable name is still working.
-        // So the search endpoint gets the second opinion before this is called Ok.
-        return client.probeSearch().fold(
-            onSuccess = { count ->
-                val name = manifest.getOrNull()?.displayName ?: displayName
-                SourceHealth.Ok(if (count > 0) "$name · $count rows" else "$name · reachable")
-            },
-            onFailure = { failure ->
-                when (failure) {
-                    is AddonUnavailable -> SourceHealth.Unreachable(failure.message ?: "Unavailable")
-                    else -> SourceHealth.Rejected(failure.message ?: "Search endpoint did not answer")
-                }
-            },
-        )
+        val failure = manifest.exceptionOrNull() ?: searched.exceptionOrNull()
+        val reason = failure?.message ?: "Search endpoint did not answer"
+        return if (failure is AddonException || failure is AddonNotFound) SourceHealth.Rejected(reason) else SourceHealth.Unreachable(reason)
     }
 
+    /** What the addon calls itself, for a source nobody named. */
+    suspend fun manifestName(): String? = client.manifest().getOrNull()?.name?.ifBlank { null }
+
     /**
-     * Rows for [query], trimmed and ranked for what the caller intends to stream.
-     *
-     * An addon returns whatever it holds, so both the limit and the ranking are
-     * this side's job. The ranking is by the row's own claims, read against the
-     * [request] — a search made to find something to play at 128kbps should not be
-     * answered with rows advertising 24/192 that the caller is never going to ask
-     * for.
+     * Rows for [query], in the addon's own order: it knows its catalogue, and
+     * [TrackMatcher] and [SourceResolver] decide which rows are the recording
+     * and which to open first. Asked at the tier that will be streamed, or for
+     * the best there is when it is the search box asking.
      */
     override suspend fun search(
         query: String,
@@ -87,13 +95,10 @@ class AddonSource(override val config: SourceConfig) : MusicSource, ConfigBacked
         request: StreamRequest?,
         target: TrackMatcher.Target?,
     ): List<Song> {
-        // An addon that asks to be used only on a lossless-capable output sits
-        // out while the listener is on, say, AirPods — its own rule, not ours.
-        if (request != null && !outputPermitted()) return emptyList()
-        val tier = request?.tier ?: AddonClient.TIER_HIGH
+        if (!admitted()) return emptyList()
         val result = client.search(
             query,
-            tier,
+            request?.addonTier ?: AddonClient.TIER_LOSSLESS,
             // The track's own metadata, not the query's folded words.
             title = target?.title.orEmpty(),
             artist = target?.artist.orEmpty(),
@@ -101,35 +106,42 @@ class AddonSource(override val config: SourceConfig) : MusicSource, ConfigBacked
         result.exceptionOrNull()?.let { failure ->
             // A miss is not worth a line; anything else is, because this is the
             // only place that knows why an addon did not answer.
-            if (failure !is AddonNotFound) {
-                DebugLog.w("${config.displayName} search failed: ${failure.message}")
-            }
+            if (failure !is AddonNotFound) DebugLog.w("${config.displayName} search failed: ${failure.message}")
             return emptyList()
         }
-        return result.getOrDefault(emptyList())
-            .asRows()
-            .sortedByDescending { it.rank(request) }
-            .take(limit)
-            .map { it.toSong(config.id) }
+        val found = result.getOrDefault(emptyList()).filter { it.id.isNotBlank() && it.title.isNotBlank() }.take(limit)
+        rows.update { old -> (old + found.associateBy { it.id }).let { if (it.size > MAX_ROWS) found.associateBy { row -> row.id } else it } }
+        return found.map { it.toSong(config.id) }
     }
 
-    override suspend fun stream(trackId: String, request: StreamRequest): SourceStream? {
-        if (!outputPermitted()) return null
-        val result = client.stream(trackId, request.tier)
+    override suspend fun stream(trackId: String, request: StreamRequest): SourceStream? = stream(trackId, request, stereoOnly = false)
+
+    /** Whether [trackId] is a row handed over lately that is not the Atmos mix. */
+    internal fun isStereoRow(trackId: String): Boolean = rows.value[trackId]?.isDolbyAtmos == false
+
+    /** [stereoOnly] for a stereo row the listener picked by hand. */
+    suspend fun stream(trackId: String, request: StreamRequest, stereoOnly: Boolean): SourceStream? {
+        if (!admitted()) return null
+        val row = rows.value[trackId]
+        val result = client.stream(trackId, request.addonTier, stereoOnly)
         result.exceptionOrNull()?.let { failure ->
-            if (failure !is AddonNotFound) {
-                DebugLog.w("${config.displayName} stream failed: ${failure.message}")
-            }
-            // A null return is a *miss*, not an error, and lets the resolver move
-            // to the next source without recording a failure against this one.
-            return null
+            if (failure !is AddonNotFound) DebugLog.w("${config.displayName} stream failed: ${failure.message}")
         }
-        val answer = result.getOrNull() ?: return null
+        val answer = result.getOrNull()?.takeIf { it.url.isNotBlank() } ?: run {
+            // Its own words, when it gave any: some are about a setting the
+            // listener can go and fix on the addon's page.
+            result.getOrNull()?.error?.ifBlank { null }?.let { DebugLog.w("${config.displayName} had no stream: $it") }
+            // The row's own address, when the question had no answer. A null
+            // return is a miss, and lets the resolver ask the next source.
+            row?.streamURL?.ifBlank { null }?.let { AddonStream(url = it, format = row.format, audioQuality = row.audioQuality) } ?: return null
+        }
+        val stream = answer.toSourceStream(config.id, request) ?: return null
+        if (answer.inPieces) SegmentedAudio.remember(stream.url, answer.transport)
         // The stream URL is often on a CDN rather than the addon's own host;
         // the fetch that follows should take the same proxy route as the
         // request that produced it.
-        ProxyRouter.rememberStreamHost(config.id, answer.url)
-        return answer.toSourceStream(config.id, request)
+        ProxyRouter.rememberStreamHost(config.id, stream.url)
+        return stream.copy(durationSec = stream.durationSec ?: row?.effectiveDurationSec)
     }
 
     /**
@@ -138,118 +150,75 @@ class AddonSource(override val config: SourceConfig) : MusicSource, ConfigBacked
      * Reached when the config is edited or removed, at which point the manifest and
      * every answer shaped by it describe a server that is no longer selected.
      */
-    fun release() = client.clear()
+    fun release() { rows.value = emptyMap(); client.clear() }
 
     /** For the listener's explicit "Upgrade quality": ask again now, not from cache. */
     fun clearCompletedTrackCalls() = client.clearCompletedTrackCalls()
+
+    private companion object { const val MAX_ROWS = 512 }
 }
 
-// ── Row mapping ────────────────────────────────────────────────────────
-
-/**
- * One addon row, as this side sees it.
- *
- * A distinct type from [Song] because a row is not yet a track: it has no stable
- * identity until [SourceRegistry.trackKey] packs one, and it carries claims that
- * have not been checked. Mapping happens once, in [toSong], so there is exactly
- * one place where an addon's word becomes the app's data.
- */
-internal data class AddonRow(
-    val id: String,
-    val title: String,
-    val artist: String,
-    val album: String?,
-    val durationSec: Int?,
-    val artworkUrl: String?,
-    val codec: String?,
-    val kbps: Int?,
-    val sampleRateHz: Int?,
-    val bitDepth: Int?,
-    val explicit: Boolean,
-    val lossless: Boolean,
-) {
-    /**
-     * How good this row claims to be, for [StreamRequest]'s sake.
-     *
-     * Lossless first, then bitrate. Read from the row's own fields rather than
-     * trusting its `lossless` flag alone: a row that sets the flag but names an mp3
-     * codec is describing a transcode it has not performed, and ranking it as
-     * bit-exact would put it above a real FLAC.
-     */
-    fun rank(request: StreamRequest?): Int {
-        val losslessRow = lossless || codec?.lowercase() in LOSSLESS_CODECS
-        return when {
-            request is StreamRequest.Lossless -> if (losslessRow) 10_000 else kbps ?: 0
-            losslessRow && request !is StreamRequest.Capped -> 10_000 + (kbps ?: 0)
-            else -> kbps ?: 0
-        }
-    }
-
-    fun toSong(configId: String): Song = Song(
-        // The track's identity *is* its route back to this addon, packed into the
-        // one field the whole app already treats as the media id.
-        videoId = SourceRegistry.trackKey(configId, id),
-        title = title,
-        artist = artist,
-        thumbnailUrl = artworkUrl,
-        durationText = mmss(durationSec),
-        albumName = album,
-        sourceQuality = codec?.uppercase() ?: if (lossless) "LOSSLESS" else null,
-    )
-
-    private companion object {
-        val LOSSLESS_CODECS = setOf("flac", "alac", "wav", "aiff", "ape", "wv", "dsf", "dff")
-    }
+/** What this app asks an addon for, in the words the protocol uses. */
+internal val StreamRequest.addonTier: String get() = when (this) {
+    is StreamRequest.Lossless -> AddonClient.TIER_LOSSLESS
+    is StreamRequest.Best -> AddonClient.TIER_HIGH
+    is StreamRequest.Capped -> if (capKbps <= 128) AddonClient.TIER_LOW else AddonClient.TIER_HIGH
 }
 
-internal fun AddonTrack.asRow(): AddonRow = AddonRow(
-    id = id,
+/** One row as the app sees it. Its id is its route back to this addon. */
+internal fun AddonTrack.toSong(configId: String): Song = Song(
+    videoId = SourceRegistry.trackKey(configId, id),
     title = title,
     artist = artist,
-    album = album,
-    durationSec = effectiveDurationSec,
-    artworkUrl = effectiveArtworkUrl,
-    codec = effectiveCodec,
-    kbps = bitrateKbps,
-    sampleRateHz = sampleRateHz,
-    bitDepth = bitDepth,
-    explicit = explicit,
-    lossless = claimsLossless,
+    thumbnailUrl = effectiveArtworkUrl,
+    durationText = mmss(effectiveDurationSec),
+    albumName = album?.ifBlank { null },
+    // Only a yes is a claim: many addons send "false" for "not said".
+    isExplicit = true.takeIf { isExplicit },
+    sourceQuality = tier,
 )
 
-private fun List<AddonTrack>.asRows(): List<AddonRow> = map { it.asRow() }
+/** An address the player could not open however good the song behind it is. */
+internal fun malformed(url: String): Boolean {
+    if (!url.startsWith("https://", ignoreCase = true) && !url.startsWith("http://", ignoreCase = true)) return true
+    val start = url.indexOf("://") + 3
+    val end = url.indexOf('/', start).let { if (it < 0) url.length else it }
+    if (end == start) return true
+    // An origin written twice: two halves of a template put together wrongly.
+    return end < url.length && url.indexOf(url.substring(0, end), end) == end + 1
+}
 
 /**
  * The stream an addon answered with, as this side's own type.
  *
- * [belowRequest] is the addon's claim about itself, overridden to true when the
- * app can see the answer was worse than what it asked for — an addon that says
- * nothing and quietly returned 128kbps to a lossless request is the case worth
- * catching, and the bitrate is right there.
+ * [SourceStream.belowRequest] is the addon's claim about itself, overridden to
+ * true when the app can see the answer was worse than what it asked for.
  */
 internal fun AddonStream.toSourceStream(
     configId: String,
     request: StreamRequest,
 ): SourceStream? {
     // Decline encrypted answers so the resolver can try the next source.
-    if (url.isBlank() || isEncrypted) return null
-    val claimedCodec = effectiveCodec?.lowercase()
-    val claimedLossless = claimedCodec != null && claimedCodec in LOSSLESS_CODECS
-    val servedKbps = effectiveBitrateKbps ?: 0
+    if (url.isBlank() || isEncrypted || malformed(url)) return null
+    val codec = effectiveCodec
+    val claimedLossless = codec?.lowercase() in LOSSLESS_CODECS
+    val servedKbps = effectiveBitrateKbps
     val cap = request.kbpsCeiling
-    val askedLossless = request is StreamRequest.Lossless
-    val overCap = cap != null && servedKbps > cap
     return SourceStream(
         url = url,
         format = StreamFormat(
-            codec = effectiveCodec,
-            kbps = effectiveBitrateKbps,
+            codec = codec,
+            kbps = servedKbps ?: when (request.addonTier) {
+                AddonClient.TIER_HIGH -> 320.takeIf { codec != null && !claimedLossless }
+                AddonClient.TIER_LOW -> 128
+                else -> null
+            },
             sampleRateHz = effectiveSampleRateHz,
-            bitDepth = bitDepth,
+            bitDepth = effectiveBitDepth,
         ),
         headers = headers,
-        belowRequest = belowRequest || (askedLossless && !claimedLossless) || overCap,
-        durationSec = durationSec,
+        belowRequest = isBelowRequest || (request is StreamRequest.Lossless && !claimedLossless) || (cap != null && (servedKbps ?: 0) > cap),
+        durationSec = durationSec?.takeIf { it.isFinite() && it > 0 }?.toInt(),
         sourceConfigId = configId,
     )
 }

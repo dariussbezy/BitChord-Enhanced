@@ -60,13 +60,22 @@ final class WrittenLyrics {
 
     func lines(for id: String) -> [LyricLineDto]? { song(id).map { Self.lyric($0.lines) } }
 
+    /// Whether the lyric of `id` has breaks that `lines`, kept from an earlier
+    /// time, do not.
+    func hasNewBreaks(_ id: String, than lines: [LyricLineDto]) -> Bool {
+        !lines.contains(where: \.isGap) && (self.lines(for: id) ?? []).contains(where: \.isGap)
+    }
+
+    /// With the breaks nobody sings in, which are three dots like in any other
+    /// lyric.
     static func lyric(_ lines: [Line]) -> [LyricLineDto] {
-        lines.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }.map {
+        let sung = lines.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }.sorted { $0.startMs < $1.startMs }
+        return WrittenLyricBreaks.shared.marked(lines: sung.map {
             LyricLineDto(
                 timeMs: max(1, $0.startMs), text: $0.text, words: [], sungUntilMs: KotlinLong(value: $0.endMs),
                 background: nil, alignment: .start
             )
-        }
+        })
     }
 
     private static let folder: URL = {

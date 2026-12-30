@@ -3,6 +3,7 @@ package com.music.bitchord.data.sources.addon
 import com.music.bitchord.data.DebugLog
 import com.music.bitchord.data.http.CredentialPolicy
 import com.music.bitchord.data.proxy.ProxyHttpClients
+import com.music.bitchord.data.sources.PlaybackCodecCapabilities
 import com.music.bitchord.data.sources.SourceHostPolicy
 import com.music.bitchord.data.sources.percent
 import com.music.bitchord.data.sources.module.SharedCalls
@@ -41,7 +42,12 @@ import kotlin.time.TimeSource
  * shaped by it survive across tracks — see [SourceRegistry]'s instance map and
  * [SharedCalls] for why sharing matters.
  */
-class AddonClient(rawBaseUrl: String, refreshSource: String? = null) {
+class AddonClient(
+    rawBaseUrl: String,
+    refreshSource: String? = null,
+    /** The copy the listener picked for this addon; null for the best it lists. */
+    private val pickedQuality: String? = null,
+) {
 
     /** Where this addon lives, with `/manifest.json` and trailing slashes off. */
     val baseUrl: String = normalizeBase(rawBaseUrl)
@@ -79,8 +85,8 @@ class AddonClient(rawBaseUrl: String, refreshSource: String? = null) {
      * What the addon says it is, or a failure explaining why it cannot be used.
      *
      * Strict about exactly two things: an addon with no `id` is not something that
-     * can be stored or told apart from another, and one that does not declare both
-     * `search` and `stream` cannot take a track from a query to audio. Failing here
+     * can be stored or told apart from another, and one that says what it does and
+     * leaves out `search` cannot be asked for a song. Failing here
      * means the sources screen can say so while the user is still looking at the
      * URL they pasted, rather than the addon being accepted and then silently
      * returning nothing on every track.
@@ -98,8 +104,7 @@ class AddonClient(rawBaseUrl: String, refreshSource: String? = null) {
                     throw AddonException("That URL answered, but not with an addon manifest")
                 }
                 if (!manifest.isPlayable) {
-                    val declared = manifest.resources.joinToString(", ")
-                    throw AddonException("This addon declares $declared — BitChord needs search and stream")
+                    throw AddonException("This addon declares ${manifest.declared.joinToString(", ")} — BitChord needs search")
                 }
                 manifest
             }.recoverCatching { failure ->
@@ -175,9 +180,12 @@ class AddonClient(rawBaseUrl: String, refreshSource: String? = null) {
      * the string: an addon's ids are whatever its backend uses, and one holding a
      * `/` or a `?` would otherwise rewrite the request into a different endpoint
      * entirely.
+     *
+     * [stereoOnly] is a stereo row picked by hand: asked for with the usual
+     * Atmos hint, the addon would answer with the very mix it was picked over.
      */
-    suspend fun stream(trackId: String, tier: String): Result<AddonStream> {
-        val params = settingsFor(tier)
+    suspend fun stream(trackId: String, tier: String, stereoOnly: Boolean = false): Result<AddonStream> {
+        val params = settingsFor(tier, stereoOnly)
         val identity = cacheIdentity().getOrElse { return Result.failure(it) }
         return streams.get(
             key = keyOf(trackId, params.toString(), identity),
@@ -200,53 +208,44 @@ class AddonClient(rawBaseUrl: String, refreshSource: String? = null) {
      * carrying the manifest's `"default": "high"` is a request for lossless that
      * comes back at 320kbps.
      *
-     * The value sent for `quality` is negotiated rather than asserted. This app's
-     * tiers are `LOSSLESS`/`HIGH`/`LOW`, and an addon declaring a `quality` select
-     * of `high|normal|low` understands none of them — sending `LOSSLESS` there is
-     * not a strong ask, it is an invalid value that lands on the addon's fallback.
-     * So when the manifest enumerates options the closest one is chosen from that
-     * list; only when it does not is the tier name sent as-is.
+     * The value sent for `quality` comes from the addon's own list. This app's
+     * tiers mean nothing to an addon declaring `high|normal|low`; sending
+     * `LOSSLESS` there lands on its fallback. Asked for the best, it gets the
+     * listener's pick, or the highest copy on its list: the word `lossless`
+     * alone is not enough to go by, since an addon may use it for its CD copy
+     * and list hi-res beside it. A lower tier is a limit on what a file may
+     * cost, and a pick does not overrule it.
      *
-     * The manifest is read best-effort. It is normally already in hand and cached,
-     * but an addon whose manifest is briefly unreachable while its search endpoint
-     * is fine should still be searchable — one tier hint the poorer, rather than
-     * failing outright on a document nothing here strictly needs.
+     * The manifest is read best-effort: an addon whose manifest is briefly
+     * unreachable while its search endpoint is fine should still be searchable.
      */
-    private suspend fun settingsFor(tier: String): Map<String, String> {
-        val declared = manifest().getOrNull()?.settings.orEmpty()
+    private suspend fun settingsFor(tier: String, stereoOnly: Boolean = false): Map<String, String> {
+        val manifest = manifest().getOrNull()
+        val declared = manifest?.settings.orEmpty()
         val params = LinkedHashMap<String, String>()
         declared.forEach { setting ->
             val key = setting.key.takeIf { it.isNotBlank() } ?: return@forEach
             setting.defaultValue?.let { params[key] = it }
         }
         if (tier.isNotBlank()) {
-            val options = declared.firstOrNull { it.key == QUALITY_KEY }
-                ?.options.orEmpty()
-                .map { it.stringValue }
-            params[QUALITY_KEY] = matchTier(tier, options) ?: tier
+            val options = declared.firstOrNull { it.key == QUALITY_KEY }?.options.orEmpty()
+            val values = options.mapNotNull { it.stringValue }
+            params[QUALITY_KEY] = when {
+                tier != TIER_LOSSLESS -> matchTier(tier, options)
+                manifest == null -> pickedQuality
+                else -> pickedQuality?.takeIf { it in values } ?: highest(options)
+            } ?: tier
+        }
+        if (stereoOnly) {
+            val setting = declared.firstOrNull { it.key == ATMOS_KEY }
+            if (setting == null) params.remove(ATMOS_KEY)
+            else params[ATMOS_KEY] = setting.options.mapNotNull { it.stringValue }.firstOrNull { ATMOS_OFF.matches(it) } ?: "0"
+        } else if (PlaybackCodecCapabilities.wantsDolby && ATMOS_KEY !in params) {
+            // `auto` is Atmos where there is one and stereo otherwise. Without the
+            // word an addon holding the mix has no way to know it may be sent.
+            params[ATMOS_KEY] = "auto"
         }
         return params
-    }
-
-    /**
-     * The option in [options] that best answers a request for [tier], or null when
-     * the addon enumerated nothing to choose from.
-     *
-     * Matched on what an option *says* rather than on its position, so an addon
-     * listing its tiers best-first and one listing them worst-first are both read
-     * correctly. Failing a word match it falls to the first option listed, which an
-     * addon that bothered to order them makes its recommended tier.
-     */
-    private fun matchTier(tier: String, options: List<String>): String? {
-        if (options.isEmpty()) return null
-        options.firstOrNull { it.equals(tier, ignoreCase = true) }?.let { return it }
-        val wanted = when (tier.uppercase()) {
-            TIER_LOSSLESS -> LOSSLESS_WORDS
-            TIER_LOW -> LOW_WORDS
-            else -> HIGH_WORDS
-        }
-        return options.firstOrNull { option -> wanted.any { it in option.lowercase() } }
-            ?: options.first()
     }
 
     // ── Transport ─────────────────────────────────────────────────────────
@@ -308,7 +307,10 @@ class AddonClient(rawBaseUrl: String, refreshSource: String? = null) {
                 // the other way round, a busy addon was asked again at once, and
                 // every request after that waited for no reason.
                 val remaining = -quiet.elapsedNow()
-                if (remaining.isPositive()) delay(minOf(remaining, MAX_QUIET))
+                // Longer than a listener can sit through is "not now": failing lets
+                // another source be asked, and this one keeps its quiet.
+                if (remaining > MAX_QUIET) throw AddonUnavailable("This addon is rate limiting BitChord")
+                if (remaining.isPositive()) delay(remaining)
             }
 
             val wait = try {
@@ -346,6 +348,8 @@ class AddonClient(rawBaseUrl: String, refreshSource: String? = null) {
                         continue
                     }
                     response.status == 404 -> throw AddonNotFound()
+                    response.status == 401 && response.challenge?.trimStart()?.startsWith("BitChord", ignoreCase = true) == true ->
+                        throw AddonException(OFFICIAL_ONLY)
                     // A 5xx is a server having a bad minute and will be tried again
                     // on the next track; a 4xx is this app asking for something it
                     // will never be given — a wrong URL, a token that has expired —
@@ -355,7 +359,10 @@ class AddonClient(rawBaseUrl: String, refreshSource: String? = null) {
                     // always correct.
                     response.status >= 500 -> throw AddonUnavailable("HTTP ${response.status}")
                     response.status != 429 -> throw AddonException("HTTP ${response.status}")
-                    attempt >= MAX_RETRIES -> throw AddonUnavailable("This addon is rate limiting BitChord")
+                    attempt >= MAX_RETRIES -> {
+                        quietUntil = TimeSource.Monotonic.markNow() + retryAfter(response.retryAfter, response.body, attempt)
+                        throw AddonUnavailable("This addon is rate limiting BitChord")
+                    }
                     else -> retryAfter(response.retryAfter, response.body, attempt)
                 }
             } catch (e: CancellationException) {
@@ -403,6 +410,7 @@ class AddonClient(rawBaseUrl: String, refreshSource: String? = null) {
                 status = response.status.value,
                 location = response.headers["Location"],
                 retryAfter = response.headers["Retry-After"],
+                challenge = response.headers["WWW-Authenticate"],
                 body = runCatching { response.bodyAsText() }.getOrNull(),
             )
         }
@@ -418,7 +426,7 @@ class AddonClient(rawBaseUrl: String, refreshSource: String? = null) {
      */
     private fun redirectTarget(currentUrl: String, location: String): String? {
         val next = runCatching {
-            URLBuilder(currentUrl).apply { takeFrom(location) }.build().toString()
+            URLBuilder(currentUrl.substringBefore('#').substringBefore('?')).apply { takeFrom(location) }.build().toString()
         }.getOrNull() ?: return null
         return next.takeIf { CredentialPolicy.mayRedirect(currentUrl, it, carriesCredentials = false) }
     }
@@ -489,9 +497,48 @@ class AddonClient(rawBaseUrl: String, refreshSource: String? = null) {
 
         private const val QUALITY_KEY = "quality"
 
-        private val LOSSLESS_WORDS = listOf("lossless", "flac", "hifi", "hi-res", "hires", "max", "best")
+        /** The spec's word for immersive mixes. */
+        private const val ATMOS_KEY = "atmos"
+        private val ATMOS_OFF = Regex("0|false|off|no|none|never|stereo", RegexOption.IGNORE_CASE)
+
         private val HIGH_WORDS = listOf("high", "320", "normal", "standard")
         private val LOW_WORDS = listOf("low", "96", "128", "min")
+
+        /**
+         * The best copy on an addon's own list, by what its entries say; the
+         * first of them where they say nothing, which an addon that ordered
+         * them makes the one it recommends.
+         */
+        internal fun highest(options: List<AddonOption>): String? {
+            val usable = options.filter { it.stringValue != null }
+            fun worth(option: AddonOption): Double {
+                val text = "${option.stringValue} ${option.labelText.orEmpty()}".lowercase()
+                if (Regex("atmos|360|dolby").containsMatchIn(text)) return -1.0
+                val rate = Regex("(\\d{2,3}(?:\\.\\d)?)\\s*khz").findAll(text).maxOfOrNull { it.groupValues[1].toDoubleOrNull() ?: 0.0 }
+                    ?: Regex("24[-_ ]?(?:bit)?\\s*[/_-]\\s*(\\d{2,3})").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+                return when {
+                    Regex("hi[-_ ]?res|24[-_ ]?bit|master|studio|\\b24[/_-]|\\bmax|\\bbest").containsMatchIn(text) -> 3000 + rate
+                    Regex("lossless|flac|alac|hi-?fi|16[-_ ]?bit|\\bcd\\b|\\bwav").containsMatchIn(text) -> 2000 + rate
+                    HIGH_WORDS.any { it in text } -> 1000.0
+                    LOW_WORDS.any { it in text } -> 0.0
+                    else -> 500.0
+                }
+            }
+            return usable.maxByOrNull(::worth)?.stringValue
+        }
+
+        /**
+         * The option that best answers a request below the top, by what it says
+         * rather than where it stands; failing that the first one listed.
+         */
+        internal fun matchTier(tier: String, options: List<AddonOption>): String? {
+            val usable = options.filter { it.stringValue != null }
+            usable.firstOrNull { it.stringValue.equals(tier, ignoreCase = true) }?.let { return it.stringValue }
+            val wanted = if (tier.equals(TIER_LOW, ignoreCase = true)) LOW_WORDS else HIGH_WORDS
+            return (usable.firstOrNull { option -> wanted.any { it in option.stringValue.orEmpty().lowercase() } }
+                ?: usable.firstOrNull { option -> wanted.any { it in option.labelText.orEmpty().lowercase() } }
+                ?: usable.firstOrNull())?.stringValue
+        }
 
         private const val MANIFEST_SUFFIX = "/manifest.json"
 
@@ -565,10 +612,14 @@ class AddonClient(rawBaseUrl: String, refreshSource: String? = null) {
         private const val MAX_RETRIES = 2
         private const val MAX_REDIRECTS = 3
         private val BACKOFF_BASE: Duration = 500.milliseconds
-        private val BACKOFF_CAP: Duration = 8.seconds
+        private val BACKOFF_CAP: Duration = 60.seconds
         private val MAX_QUIET: Duration = 8.seconds
-        private const val CALL_TIMEOUT_MS = 20_000L
+        /** An addon that fetches a long FLAC for the first time may think for half a minute. */
+        private const val CALL_TIMEOUT_MS = 45_000L
         private const val USER_AGENT = "BitChord"
+
+        /** Said where an addon asks for a proof only the makers' own app can give. */
+        const val OFFICIAL_ONLY = "This addon only answers the official BitChord app"
 
         /**
          * What [probeSearch] asks for. Deliberately an ordinary word rather than a
@@ -603,6 +654,7 @@ private data class AddonResponse(
     val status: Int,
     val location: String?,
     val retryAfter: String?,
+    val challenge: String?,
     val body: String?,
 )
 
