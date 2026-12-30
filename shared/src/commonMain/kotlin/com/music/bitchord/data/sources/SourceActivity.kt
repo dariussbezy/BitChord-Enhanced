@@ -39,8 +39,10 @@ object SourceActivity {
     /** Why a question went unanswered, carried up to whoever asked it: a source answers "nothing" for that too. */
     internal class Trouble : AbstractCoroutineContextElement(Key) {
         var said: String? = null
+        var missed = false
         companion object Key : CoroutineContext.Key<Trouble> {
             suspend fun note(reason: String?) { currentCoroutineContext()[Key]?.said = reason?.ifBlank { null } ?: "No answer" }
+            suspend fun miss() { currentCoroutineContext()[Key]?.missed = true }
         }
     }
 }

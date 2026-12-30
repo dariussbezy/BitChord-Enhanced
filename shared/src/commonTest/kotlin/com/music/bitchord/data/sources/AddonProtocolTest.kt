@@ -25,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 /** The addon protocol as the original Android app speaks it, over a server that answers what each test says. */
 class AddonProtocolTest {
     private val routes = mutableMapOf<String, Pair<Int, String>>()
+    private val answers = mutableMapOf<String, (Url) -> Pair<Int, String>>()
     private val seen = mutableListOf<Url>()
     private val headers = mutableMapOf<String, String>()
 
@@ -32,7 +33,7 @@ class AddonProtocolTest {
         val original = ProxyHttpClients.cache
         val client = HttpClient(MockEngine { request ->
             seen += request.url
-            val (code, text) = routes[request.url.encodedPath] ?: (404 to "")
+            val (code, text) = answers[request.url.encodedPath]?.invoke(request.url) ?: routes[request.url.encodedPath] ?: (404 to "")
             respond(text, HttpStatusCode.fromValue(code), headersOf(*headers.map { it.key to listOf(it.value) }.toTypedArray()))
         }) { followRedirects = false }
         ProxyHttpClients.cache = ProxyHttpClientCache(directClient = { client }, proxiedFactory = { client })
@@ -90,6 +91,44 @@ class AddonProtocolTest {
         StreamVerification.registerOpener { StreamFormat("mp3", 320) }; assertEquals(SourceActivity.Outcome.COMPRESSED, outcome().outcome)
         StreamVerification.registerOpener(null); SourceActivity.listen(null)
         assertTrue(lines.none { "cdn.example" in it }); assertTrue("addon" in lines[0] && "Low Tide" in lines[0])
+    }
+
+    /** An addon that never says how long a song is had every copy refused as another length. */
+    @Test fun aCopyOfUnknownLengthIsStillACopy() = server {
+        manifest(); route("/stream/t1", """{"url":"https://cdn.example/a.flac","format":"flac"}""")
+        val target = TrackMatcher.Target("Low Tide", "Lena Vale", 200)
+        suspend fun told() = SourceResolver.tryOut(source(), target)!!.let { it.outcome to it.detail }
+        route("/search", """{"tracks":[{"id":"t1","title":"Low Tide","artist":"Lena Vale"}]}""")
+        assertEquals(SourceActivity.Outcome.FOUND to "FLAC", told())
+        // Not on the word of a row by somebody else, nor where its file says otherwise.
+        route("/search", """{"tracks":[{"id":"t1","title":"Low Tide","artist":"Orla Finch"}]}"""); assertEquals(SourceActivity.Outcome.NOT_THERE, told().first)
+        route("/search", """{"tracks":[{"id":"t1","title":"Low Tide","artist":"Lena Vale"}]}""")
+        route("/stream/t1", """{"url":"https://cdn.example/a.flac","format":"flac","durationSec":262}""")
+        assertEquals(SourceActivity.Outcome.OTHER_LENGTH to "4:22 ≠ 3:20", told())
+    }
+
+    @Test fun lengthsAreReadHoweverTheyAreWritten() = server {
+        manifest()
+        for (written in listOf(""""duration":200""", """"duration":200123""", """"duration":"3:20"""", """"durationMs":200123""", """"duration_ms":"200123"""", """"durationSeconds":200.4""")) {
+            route("/search", """{"tracks":[{"id":"t1","title":"S","artist":"A",$written}]}""")
+            assertEquals("3:20", source().search("S", 10).single().durationText, written)
+        }
+        route("/search", """{"tracks":[{"id":"t1","title":"S","artist":"A","duration":"n/a"}]}"""); assertNull(source().search("S", 10).single().durationText)
+    }
+
+    /** A song kept only at CD quality is answered 404 where 24 bits are asked for. */
+    @Test fun aSongNotThereInTheBestCopyIsAskedForInTheNext() = server {
+        manifest(""","settings":[{"key":"quality","options":[{"value":"cd","label":"FLAC 16-bit"},{"value":"hires","label":"24-bit"},"high"]}]""")
+        answers["/stream/t1"] = { url -> if (url.parameters["quality"] == "cd") 200 to """{"url":"https://cdn.example/a.flac"}""" else 404 to "" }
+        assertEquals("https://cdn.example/a.flac", source().stream("t1", StreamRequest.Lossless)?.url)
+        assertEquals(listOf("hires", "cd"), seen.filter { it.encodedPath == "/stream/t1" }.map { it.parameters["quality"] })
+        // Then with no word at all; and a limit is never stepped away from.
+        seen.clear(); assertNull(source().stream("t2", StreamRequest.Lossless))
+        assertEquals(listOf("hires", "cd", null), seen.filter { it.encodedPath == "/stream/t2" }.map { it.parameters["quality"] })
+        seen.clear(); assertNull(source().stream("t2", StreamRequest.Best)); assertEquals(1, seen.count { it.encodedPath == "/stream/t2" })
+        // Never above what was picked, and a server in trouble is not asked three times over.
+        seen.clear(); assertNull(source("cd").stream("t3", StreamRequest.Lossless)); assertEquals(listOf("cd", null), seen.filter { it.encodedPath == "/stream/t3" }.map { it.parameters["quality"] })
+        route("/stream/t4", "", 403); seen.clear(); assertNull(source().stream("t4", StreamRequest.Lossless)); assertEquals(1, seen.count { it.encodedPath == "/stream/t4" })
     }
 
     @Test fun theHighestCopyListedIsAskedFor() = server {

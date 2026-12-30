@@ -108,7 +108,8 @@ class AddonSource(override val config: SourceConfig) : MusicSource, ConfigBacked
         result.exceptionOrNull()?.let { failure ->
             // A miss is not worth a line; anything else is, because this is the
             // only place that knows why an addon did not answer.
-            if (failure !is AddonNotFound) { DebugLog.w("${config.displayName} search failed: ${failure.message}"); SourceActivity.Trouble.note(failure.message) }
+            if (failure is AddonNotFound) SourceActivity.Trouble.miss()
+            else { DebugLog.w("${config.displayName} search failed: ${failure.message}"); SourceActivity.Trouble.note(failure.message) }
             return emptyList()
         }
         val found = result.getOrDefault(emptyList()).filter { it.id.isNotBlank() && it.title.isNotBlank() }.take(limit)
@@ -125,7 +126,13 @@ class AddonSource(override val config: SourceConfig) : MusicSource, ConfigBacked
     suspend fun stream(trackId: String, request: StreamRequest, stereoOnly: Boolean): SourceStream? {
         if (!admitted()) { SourceActivity.Trouble.note(refusal()); return null }
         val row = rows.value[trackId]
-        val result = client.stream(trackId, request.addonTier, stereoOnly)
+        var result = client.stream(trackId, request.addonTier, stereoOnly)
+        if (request is StreamRequest.Lossless) for (quality in client.lesser()) {
+            if (!result.lacksThisCopy()) break
+            val next = client.stream(trackId, request.addonTier, stereoOnly, quality)
+            // What the best copy was refused with says more than the last try's.
+            if (next.getOrNull()?.url?.isNotBlank() == true) result = next
+        }
         result.exceptionOrNull()?.let { failure ->
             if (failure !is AddonNotFound) DebugLog.w("${config.displayName} stream failed: ${failure.message}")
             SourceActivity.Trouble.note(if (failure is AddonNotFound) "HTTP 404" else failure.message)
@@ -146,6 +153,10 @@ class AddonSource(override val config: SourceConfig) : MusicSource, ConfigBacked
         ProxyRouter.rememberStreamHost(config.id, stream.url)
         return stream.copy(durationSec = stream.durationSec ?: row?.effectiveDurationSec)
     }
+
+    /** Not there, or not at this quality; anything else would be said to every quality. */
+    private fun Result<AddonStream>.lacksThisCopy(): Boolean =
+        getOrNull()?.url?.isBlank() ?: exceptionOrNull().let { it is AddonNotFound || it?.message in listOf("HTTP 400", "HTTP 422") }
 
     /**
      * Everything held about this addon, dropped.

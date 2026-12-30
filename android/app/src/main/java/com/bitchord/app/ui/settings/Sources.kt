@@ -109,8 +109,8 @@ private data class Tale(val outcome: String, val title: String, val detail: Stri
             "FOUND" -> tr("Works: “%@”", title) + end
             "COMPRESSED" -> tr("Has “%@” only compressed", title) + end
             "NOT_THERE" -> tr("Doesn’t have “%@”", title)
-            "OTHER_LENGTH" -> tr("Has “%@” only in another length", title)
-            "NO_AUDIO" -> tr("Has “%@”, but gave no audio", title) + end
+            "OTHER_LENGTH" -> tr("Has “%@” only in another length", title) + end
+            "NO_AUDIO" -> if (detail == "HTTP 404") tr("Lists “%@”, but its server has no file for it", title) else tr("Has “%@”, but gave no audio", title) + end
             "UNREADABLE" -> tr("Its file for “%@” could not be read", title)
             else -> tr("Gave no answer for “%@”", title) + end
         }

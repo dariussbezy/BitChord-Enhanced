@@ -282,7 +282,8 @@ enum QualityUpgrade {
             guard !Task.isCancelled else { return nil }
             if let late,
                worthSwapping(late.format, playing: playing),
-               sameRecordingAs(late.durationSec, playingDurationSec)
+               // One that states no length is judged by its sound before it is used.
+               late.durationSec == nil || sameRecordingAs(late.durationSec, playingDurationSec)
             {
                 found = late
                 answered = true

@@ -184,8 +184,8 @@ class AddonClient(
      * [stereoOnly] is a stereo row picked by hand: asked for with the usual
      * Atmos hint, the addon would answer with the very mix it was picked over.
      */
-    suspend fun stream(trackId: String, tier: String, stereoOnly: Boolean = false): Result<AddonStream> {
-        val params = settingsFor(tier, stereoOnly)
+    suspend fun stream(trackId: String, tier: String, stereoOnly: Boolean = false, quality: String? = null): Result<AddonStream> {
+        val params = settingsFor(tier, stereoOnly).let { if (quality == null) it else it + (QUALITY_KEY to quality) }
         val identity = cacheIdentity().getOrElse { return Result.failure(it) }
         return streams.get(
             key = keyOf(trackId, params.toString(), identity),
@@ -193,6 +193,18 @@ class AddonClient(
         ) {
             fetch<AddonStream>(endpoint(listOf("stream", trackId), params))
         }
+    }
+
+    /**
+     * What to ask for next where a song is not there in the best copy listed:
+     * the next lossless one down, then no word at all, which leaves it to the
+     * addon. A song kept only at CD quality was taken for one without a file.
+     */
+    suspend fun lesser(): List<String> {
+        val options = manifest().getOrNull()?.settings?.firstOrNull { it.key == QUALITY_KEY }?.options.orEmpty()
+        val asked = settingsFor(TIER_LOSSLESS)[QUALITY_KEY]
+        val ladder = losslessDown(options)
+        return listOfNotNull(ladder.getOrNull(ladder.indexOf(asked) + 1).takeIf { asked in ladder }, "")
     }
 
     // ── Settings passthrough ──────────────────────────────────────────────
@@ -511,20 +523,25 @@ class AddonClient(
          */
         internal fun highest(options: List<AddonOption>): String? {
             val usable = options.filter { it.stringValue != null }
-            fun worth(option: AddonOption): Double {
-                val text = "${option.stringValue} ${option.labelText.orEmpty()}".lowercase()
-                if (Regex("atmos|360|dolby").containsMatchIn(text)) return -1.0
-                val rate = Regex("(\\d{2,3}(?:\\.\\d)?)\\s*khz").findAll(text).maxOfOrNull { it.groupValues[1].toDoubleOrNull() ?: 0.0 }
-                    ?: Regex("24[-_ ]?(?:bit)?\\s*[/_-]\\s*(\\d{2,3})").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
-                return when {
-                    Regex("hi[-_ ]?res|24[-_ ]?bit|master|studio|\\b24[/_-]|\\bmax|\\bbest").containsMatchIn(text) -> 3000 + rate
-                    Regex("lossless|flac|alac|hi-?fi|16[-_ ]?bit|\\bcd\\b|\\bwav").containsMatchIn(text) -> 2000 + rate
-                    HIGH_WORDS.any { it in text } -> 1000.0
-                    LOW_WORDS.any { it in text } -> 0.0
-                    else -> 500.0
-                }
-            }
             return usable.maxByOrNull(::worth)?.stringValue
+        }
+
+        /** The lossless copies on the list, the best first. */
+        internal fun losslessDown(options: List<AddonOption>): List<String> =
+            options.filter { it.stringValue != null && worth(it) >= 2000 }.sortedByDescending(::worth).mapNotNull { it.stringValue }
+
+        private fun worth(option: AddonOption): Double {
+            val text = "${option.stringValue} ${option.labelText.orEmpty()}".lowercase()
+            if (Regex("atmos|360|dolby").containsMatchIn(text)) return -1.0
+            val rate = Regex("(\\d{2,3}(?:\\.\\d)?)\\s*khz").findAll(text).maxOfOrNull { it.groupValues[1].toDoubleOrNull() ?: 0.0 }
+                ?: Regex("24[-_ ]?(?:bit)?\\s*[/_-]\\s*(\\d{2,3})").find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+            return when {
+                Regex("hi[-_ ]?res|24[-_ ]?bit|master|studio|\\b24[/_-]|\\bmax|\\bbest").containsMatchIn(text) -> 3000 + rate
+                Regex("lossless|flac|alac|hi-?fi|16[-_ ]?bit|\\bcd\\b|\\bwav").containsMatchIn(text) -> 2000 + rate
+                HIGH_WORDS.any { it in text } -> 1000.0
+                LOW_WORDS.any { it in text } -> 0.0
+                else -> 500.0
+            }
         }
 
         /**

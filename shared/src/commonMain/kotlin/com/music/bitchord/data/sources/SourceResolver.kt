@@ -323,6 +323,7 @@ object SourceResolver {
             } else requestForNow(),
             waitForAll = true,
             strictLength = true,
+            unknownLength = true,
             requireSharedArtist = true,
             allowLossless = PlaybackCodecCapabilities.allowLosslessSources,
         ) { candidate, stream ->
@@ -445,6 +446,7 @@ object SourceResolver {
                 StreamRequest.Best,
                 waitForAll = true,
                 strictLength = strictLength,
+                unknownLength = true,
             ) { source, stream ->
                 // Bit-exact audio is *over* budget on the High rung, not a bonus on
                 // it. Someone who picked High over Lossless picked the smaller
@@ -473,6 +475,7 @@ object SourceResolver {
                 request = request,
                 waitForAll = true,
                 strictLength = strictLength,
+                unknownLength = true,
             ) ?: continue
             // Dolby Atmos is not bit-exact PCM, but it is the native premium
             // rendition that playback already prefers. Keep it on the same
@@ -598,6 +601,7 @@ object SourceResolver {
         request: StreamRequest,
         waitForAll: Boolean = false,
         strictLength: Boolean = false,
+        unknownLength: Boolean = false,
         requireSharedArtist: Boolean = false,
         allowLossless: Boolean = true,
         selectionWindowMs: Long = if (!waitForAll && request is StreamRequest.Lossless) 2_500 else 0,
@@ -612,6 +616,7 @@ object SourceResolver {
                         request = request,
                         waitForAll = waitForAll,
                         strictLength = strictLength,
+                        unknownLength = unknownLength,
                         requireSharedArtist = requireSharedArtist,
                         allowLossless = allowLossless,
                     )
@@ -682,6 +687,10 @@ object SourceResolver {
      *   within the configured upgrade-length slack. Kept apart from [waitForAll] because it is only
      *   meaningful when the target *has* a runtime: asking for it against a target
      *   that never carried a duration is not a strict search but an empty one.
+     * @param unknownLength lets a row that states no runtime through [strictLength],
+     *   behind those that agree, when it names the artist. For a caller that compares
+     *   the sound itself before using it. Some addons never say how long a song is,
+     *   and every copy they had was refused as one of another length.
      */
     private suspend fun matchAndStream(
         source: MusicSource,
@@ -689,12 +698,13 @@ object SourceResolver {
         request: StreamRequest,
         waitForAll: Boolean = false,
         strictLength: Boolean = false,
+        unknownLength: Boolean = false,
         requireSharedArtist: Boolean = false,
         allowLossless: Boolean = true,
     ): SourceStream? {
         val trouble = SourceActivity.Trouble()
         var others = 0
-        var cut = false
+        var cut: String? = null
         fun note(outcome: SourceActivity.Outcome, detail: String = "") = SourceActivity.note(source, SourceActivity.Note(outcome, target.title, detail))
         return withContext(trouble) {
         for (query in TrackMatcher.queries(target)) {
@@ -748,25 +758,32 @@ object SourceResolver {
             // listener's audio for — or filing on their device under the name of the
             // track they asked for.
             if (strictLength) {
-                cut = cut || matches.isNotEmpty()
-                matches = matches.filter { TrackMatcher.withinSeconds(it, target, upgradeLengthSlackSeconds()) }
+                val close = matches.filter { TrackMatcher.withinSeconds(it, target, upgradeLengthSlackSeconds()) }
+                val silent = if (!unknownLength) emptyList() else matches.filter {
+                    TrackMatcher.secondsOf(it.durationText) == null && TrackMatcher.sharesArtist(target.artist, it.artist)
+                }
+                if (close.isEmpty() && silent.isEmpty()) matches.firstOrNull()?.let { cut = cut ?: it.durationText.orEmpty() }
+                matches = close + silent
             }
             if (matches.isEmpty()) continue
             trouble.said = null
-            return@withContext streamBest(source, matches, target, request, allowLossless, patient = waitForAll, trouble)
+            return@withContext streamBest(source, matches, target, request, allowLossless, patient = waitForAll, strictLength, trouble)
         }
         when {
             trouble.said != null -> note(SourceActivity.Outcome.FAILED, trouble.said.orEmpty())
-            cut -> note(SourceActivity.Outcome.OTHER_LENGTH)
-            else -> note(SourceActivity.Outcome.NOT_THERE, if (others > 0) "$others other results" else "")
+            cut != null -> note(SourceActivity.Outcome.OTHER_LENGTH, apart(cut, target))
+            else -> note(SourceActivity.Outcome.NOT_THERE, if (others > 0) "$others other results" else if (trouble.missed) "HTTP 404" else "no results")
         }
         null
         }
     }
 
+    private fun apart(has: String?, target: TrackMatcher.Target): String =
+        if (has.isNullOrEmpty()) "" else listOfNotNull(has, mmss(target.durationSec)).joinToString(" ≠ ")
+
     /** One source asked for one song with all the time it needs, for a listener who wants to know whether it works. */
     internal suspend fun tryOut(source: MusicSource, target: TrackMatcher.Target): SourceActivity.Note? {
-        val stream = matchAndStream(source, target, StreamRequest.Lossless, waitForAll = true, strictLength = target.durationSec != null)
+        val stream = matchAndStream(source, target, StreamRequest.Lossless, waitForAll = true, strictLength = target.durationSec != null, unknownLength = true)
         if (stream != null) {
             val opened = StreamVerification.open(stream)
             val outcome = when (opened?.format?.isLossless) {
@@ -822,9 +839,11 @@ object SourceResolver {
         request: StreamRequest,
         allowLossless: Boolean,
         patient: Boolean,
+        strictLength: Boolean,
         trouble: SourceActivity.Trouble,
     ): SourceStream? {
         var unreadable = false
+        var cut: String? = null
         fun note(outcome: SourceActivity.Outcome, detail: String = "") = SourceActivity.note(source, SourceActivity.Note(outcome, target.title, detail))
         val wantsLossless = request is StreamRequest.Lossless
         val ordered = preferred(matches, target, wantsLossless)
@@ -832,11 +851,14 @@ object SourceResolver {
         for (match in ordered.take(STREAM_ATTEMPTS)) {
             val trackId = SourceRegistry.parseTrackKey(match.videoId)?.second ?: match.videoId
             val opened = attempt(source) { source.stream(trackId, request) } ?: continue
+            val length = TrackMatcher.secondsOf(match.durationText) ?: opened.durationSec
+            // A row that said nothing may be answered by its file.
+            if (strictLength && length != null && !sameRecordingAs(length, target.durationSec)) { cut = mmss(length); continue }
             // The row this URL came from knows how long the recording is; the URL
             // itself doesn't. Carried along so a caller swapping this into a track
             // already playing can check it.
             val stream = StreamVerification.verify(opened.copy(
-                durationSec = TrackMatcher.secondsOf(match.durationText),
+                durationSec = length,
                 sourceConfigId = source.configId,
             ), patient)
             if (stream == null) { unreadable = true; continue }
@@ -873,6 +895,7 @@ object SourceResolver {
         when {
             settleFor != null -> note(SourceActivity.Outcome.COMPRESSED, settleFor.format.summary)
             unreadable -> note(SourceActivity.Outcome.UNREADABLE)
+            cut != null -> note(SourceActivity.Outcome.OTHER_LENGTH, apart(cut, target))
             else -> note(SourceActivity.Outcome.NO_AUDIO, trouble.said.orEmpty())
         }
         return settleFor

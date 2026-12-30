@@ -135,8 +135,11 @@ data class AddonTrack(
     @Serializable(with = LooseText::class) val title: String = "",
     @Serializable(with = LooseText::class) val artist: String = "",
     @Serializable(with = LooseText::class) val album: String? = null,
-    @Serializable(with = LooseNumber::class) val durationSec: Double? = null,
-    @Serializable(with = LooseNumber::class) val duration: Double? = null,
+    @Serializable(with = LooseSeconds::class) val durationSec: Double? = null,
+    @Serializable(with = LooseSeconds::class) val duration: Double? = null,
+    @Serializable(with = LooseSeconds::class) val durationSeconds: Double? = null,
+    @Serializable(with = LooseNumber::class) val durationMs: Double? = null,
+    @SerialName("duration_ms") @Serializable(with = LooseNumber::class) val durationMillis: Double? = null,
     @Serializable(with = LooseText::class) val artworkUrl: String? = null,
     @Serializable(with = LooseText::class) val artworkURL: String? = null,
     @Serializable(with = LooseText::class) val albumArtworkURL: String? = null,
@@ -155,7 +158,8 @@ data class AddonTrack(
     /** The row's own address, for an addon that needs no second question. */
     @Serializable(with = LooseText::class) val streamURL: String? = null,
 ) {
-    val effectiveDurationSec: Int? get() = durationSec?.positiveInt() ?: duration?.positiveInt()
+    val effectiveDurationSec: Int? get() = durationSec?.positiveInt() ?: duration?.positiveInt() ?: durationSeconds?.positiveInt()
+        ?: (durationMs ?: durationMillis)?.let { (it / 1000).positiveInt() }
     val effectiveArtworkUrl: String? get() = artworkUrl?.ifBlank { null }
         ?: artworkURL?.ifBlank { null } ?: albumArtworkURL?.ifBlank { null }
     val effectiveCodec: String? get() = codec?.ifBlank { null } ?: format?.ifBlank { null }
@@ -226,7 +230,7 @@ data class AddonStream(
      * for 320kbps" are the same bytes and different news.
      */
     val belowRequest: JsonElement? = null,
-    @Serializable(with = LooseNumber::class) val durationSec: Double? = null,
+    @Serializable(with = LooseSeconds::class) val durationSec: Double? = null,
     /** Why there is no address, from the addons that answer 200 and say so here. */
     @Serializable(with = LooseText::class) val error: String? = null,
 ) {
@@ -353,6 +357,22 @@ object LooseText : KSerializer<String> {
         is JsonArray -> element.map(::read).filter { it.isNotBlank() }.joinToString(", ")
         is JsonObject -> listOf("name", "title", "url").firstNotNullOfOrNull { key -> element[key]?.let(::read)?.ifBlank { null } }.orEmpty()
     }
+}
+
+/** A length, as seconds, as milliseconds or as `3:20`. NaN for nothing that can be read. */
+object LooseSeconds : KSerializer<Double> {
+    override val descriptor = PrimitiveSerialDescriptor("LooseSeconds", PrimitiveKind.DOUBLE)
+    override fun serialize(encoder: Encoder, value: Double) = encoder.encodeDouble(value)
+    override fun deserialize(decoder: Decoder): Double {
+        val text = ((decoder as JsonDecoder).decodeJsonElement() as? JsonPrimitive)?.content?.trim() ?: return Double.NaN
+        val clock = text.split(':').takeIf { it.size in 2..3 }?.map { it.trim().toIntOrNull() }
+        if (clock != null) return if (null in clock) Double.NaN else clock.fold(0) { all, part -> all * 60 + part!! }.toDouble()
+        val number = Regex("^\\d+(?:\\.\\d+)?").find(text)?.value?.toDoubleOrNull() ?: return Double.NaN
+        return if (number >= MILLISECONDS_FROM) number / 1000 else number
+    }
+
+    /** No song lasts this many seconds; every song does this many milliseconds. */
+    private const val MILLISECONDS_FROM = 36_000
 }
 
 /** A number, in quotes or not; not-a-number for anything else. */

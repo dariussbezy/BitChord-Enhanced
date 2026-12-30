@@ -70,7 +70,8 @@ struct SourceTale: Equatable {
         case "FOUND": return String(localized: "Works: “\(title)”") + end
         case "COMPRESSED": return String(localized: "Has “\(title)” only compressed") + end
         case "NOT_THERE": return String(localized: "Doesn’t have “\(title)”")
-        case "OTHER_LENGTH": return String(localized: "Has “\(title)” only in another length")
+        case "OTHER_LENGTH": return String(localized: "Has “\(title)” only in another length") + end
+        case "NO_AUDIO" where detail == "HTTP 404": return String(localized: "Lists “\(title)”, but its server has no file for it")
         case "NO_AUDIO": return String(localized: "Has “\(title)”, but gave no audio") + end
         case "UNREADABLE": return String(localized: "Its file for “\(title)” could not be read")
         default: return String(localized: "Gave no answer for “\(title)”") + end
