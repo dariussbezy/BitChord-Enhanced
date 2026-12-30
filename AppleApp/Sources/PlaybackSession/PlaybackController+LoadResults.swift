@@ -458,6 +458,12 @@ extension PlaybackController {
         // the transition is planned, and its place shown, right away.
         let studied = automix && studiedAheadID == nextId
         let prefs = ResolvePrefs.current()
+        // A better copy of it is going to be asked of the sources. It has to be
+        // fetched and checked too, and be there whenever this song is skipped:
+        // asked for at once, and not a quarter of a minute in.
+        let asksSources = !selfMix && !next.isLocal && next.source.hasPrefix("yt:") && prefs.canSubstitute
+            && !OriginalVersion.shared.isPinned(videoId: nextId)
+            && (QualityUpgrade.couldStillUpgrade(mediaId: nextId, canSubstitute: prefs.canSubstitute) || QualityUpgrade.isPending(nextId))
         // `.utility` is deferrable. The scheduler was holding this until the
         // song was nearly over, so the next download — and the plan that waits
         // on it — started after the blend should already have been playing.
@@ -477,7 +483,7 @@ extension PlaybackController {
                 // artwork all compete too. Let the opening settle first; a
                 // short track or a late queue change skips the wait.
                 try await Self.waitForOpeningToSettle(
-                    engine: engine, settledAt: studied ? 3 : 15, outgoingDuration: outgoingDuration,
+                    engine: engine, settledAt: studied ? 3 : asksSources ? 4 : 15, outgoingDuration: outgoingDuration,
                     transitionSeconds: fadeSeconds
                 )
                 let selection: ResolveOutcome
@@ -591,7 +597,8 @@ extension PlaybackController {
                 // ResolveSource returns when the progressive intro is on disk.
                 // Analyze it now against the queued safety overlap, then refresh
                 // the plan as more of either file arrives while the mixer is arming.
-                let quietUntil = Date().addingTimeInterval(studied ? 0 : 4)
+                // The study itself, which is the heavy part, keeps to when it was.
+                let quietUntil = Date().addingTimeInterval(studied ? 0 : min(15, max(4, 19 - engine.positionSeconds())))
                 var attempt = 0
                 var muOutgoingDone = false
                 var muIncomingDone = false

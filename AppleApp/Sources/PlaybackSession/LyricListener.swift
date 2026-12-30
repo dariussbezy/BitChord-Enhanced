@@ -74,6 +74,12 @@ actor LyricListener {
     private var trusted = false
     private var releaseTask: Task<Void, Never>?
     private var opening: Opening?
+    /// Where the model is asked. Left for a new one when it hangs there.
+    private var lane = LyricListener.newLane()
+    private var asking = false
+    private var waiting: [(ahead: Bool, turn: CheckedContinuation<Void, Never>)] = []
+    /// No piece of a song takes this long, on any phone.
+    private static let longest = 60.0
 
     /// The window a song starts in, heard for every letter the model knows
     /// before there is a lyric to say which ones matter.
@@ -122,7 +128,7 @@ actor LyricListener {
                 guard let audio = await self.audio(
                     from: ear.opening(of: window * ear.step), durationSeconds: durationSeconds, ear: ear, decode: decode
                 ), !Task.isCancelled, await AppInFront.shared.now else { return nil }
-                return self.logits(audio)
+                return await self.logits(audio)
             }
         )
         opening = made
@@ -233,7 +239,7 @@ actor LyricListener {
                 let from = Int(now) - 3
                 let frames = min(step, seconds - from) * ear.framesPerSecond
                 guard let audio = await self.audio(from: ear.opening(of: from), durationSeconds: durationSeconds, ear: ear, decode: decode),
-                      let part = await listened(audio, columns: columns, frames: frames, ear: ear, soon: true, gently: false)
+                      let part = await listened(audio, columns: columns, frames: frames, ear: ear, soon: true, gently: false, ahead: false)
                 else {
                     if Task.isCancelled { return nil }
                     // Been away meanwhile: from where the song is by now.
@@ -282,7 +288,8 @@ actor LyricListener {
                     // a part said too little, or on a warm phone, the words that
                     // go by the song's pace do for as long as this takes.
                     gently: playhead == nil || served(now) && left > 12 || refusals > 0 || Self.hot
-                        || Self.warm && window != here, decode: decode, reading: current
+                        || Self.warm && window != here,
+                    ahead: playhead == nil, decode: decode, reading: current
                 )
             }
             guard let part = made else {
@@ -364,7 +371,7 @@ actor LyricListener {
         let ear = Ear.quick
         if let song { recall(song, seconds: Int(durationSeconds.rounded(.up)), ear: ear) }
         return await part(
-            window, columns: columns, song: song, durationSeconds: durationSeconds, ear: ear, soon: soon, gently: gently, decode: decode
+            window, columns: columns, song: song, durationSeconds: durationSeconds, ear: ear, soon: soon, gently: gently, ahead: gently, decode: decode
         ).map { Hearing(values: $0, columns: columns.count, frameMs: ear.frameMs) }
     }
 
@@ -462,7 +469,7 @@ actor LyricListener {
     /// lyric came, or heard now.
     private func part(
         _ window: Int, columns: [[Int]], song: String?, durationSeconds: Double, ear: Ear, soon: Bool, gently: Bool,
-        decode: @escaping LyricsAudioAligner.Decode, reading: Task<[Float]?, Never>? = nil
+        ahead: Bool, decode: @escaping LyricsAudioAligner.Decode, reading: Task<[Float]?, Never>? = nil
     ) async -> Data? {
         let seconds = Int(durationSeconds.rounded(.up))
         let frames = ear.frames(in: window, of: seconds)
@@ -484,12 +491,12 @@ actor LyricListener {
         guard let audio = await withTaskCancellationHandler(
             operation: { await reading.value }, onCancel: { reading.cancel() }
         ), !Task.isCancelled else { return nil }
-        guard let part = await listened(audio, columns: wide, frames: frames, ear: ear, soon: soon, gently: gently) else { return nil }
+        guard let part = await listened(audio, columns: wide, frames: frames, ear: ear, soon: soon, gently: gently, ahead: ahead) else { return nil }
         remember(part, window: window, columns: wide, song: song, seconds: seconds, ear: ear)
         return Task.isCancelled ? nil : Self.choose(columns, from: part, of: wide)
     }
 
-    private func listened(_ audio: [Float], columns: [[Int]], frames: Int, ear: Ear, soon: Bool, gently: Bool) async -> Data? {
+    private func listened(_ audio: [Float], columns: [[Int]], frames: Int, ear: Ear, soon: Bool, gently: Bool, ahead: Bool) async -> Data? {
         let opened = await AppInFront.shared.openings
         // Back from away it is another part of the song that is wanted.
         guard await Self.inFront(), await AppInFront.shared.openings == opened else { return nil }
@@ -498,7 +505,7 @@ actor LyricListener {
         let turn = UUID()
         if soon { await AnalysisTurns.shared.hurry(turn) }
         return await AnalysisTurns.take(id: turn) {
-            await Task.isCancelled ? nil : self.predict(audio, columns: columns, frames: frames, ear: ear, gently: gently)
+            await Task.isCancelled ? nil : self.predict(audio, columns: columns, frames: frames, ear: ear, gently: gently, ahead: ahead)
         }
     }
 
@@ -541,40 +548,87 @@ actor LyricListener {
     /// efficiency cores while they can carry it, for a fraction of the heat. At
     /// background priority a warm phone put it off for up to half a minute, and
     /// the words ran out in the meantime.
-    private func predict(_ audio: [Float], columns: [[Int]], frames: Int, ear: Ear, gently: Bool) async -> Data? {
+    private func predict(_ audio: [Float], columns: [[Int]], frames: Int, ear: Ear, gently: Bool, ahead: Bool) async -> Data? {
+        await takeTurn(ahead: ahead)
+        defer { passTurn() }
         await doubtEngine()
+        guard !Task.isCancelled else { return nil }
         if let engine, engine.checked {
             defer { scheduleRelease() }
-            if let part = autoreleasepool(invoking: {
-                Self.logits(audio, engine.model, gently: gently).flatMap { Self.pick(columns, from: $0, frames: frames, ear: ear) }
-            }) { return part }
+            if let made = await answer(audio, from: engine.model, gently: gently),
+               let part = Self.pick(columns, from: made, frames: frames, ear: ear) { return part }
             // It may answer to nobody once the app is away: no fault of its own.
             guard await AppInFront.shared.now else { return nil }
             giveUpEngine(String(localized: "It stopped answering."))
         }
         guard let model = load() else { return nil }
         defer { scheduleRelease() }
-        if let engine {
-            // Its first answer beside the processor's, for the same piece.
-            guard let known = autoreleasepool(invoking: { Self.logits(audio, model) }) else { return nil }
-            if await AppInFront.shared.now { check(engine.model, on: audio, against: known) }
-            // The words do not wait for that.
-            return Self.pick(columns, from: known, frames: frames, ear: ear)
-        }
-        guard gently else {
-            return autoreleasepool { Self.logits(audio, model).flatMap { Self.pick(columns, from: $0, frames: frames, ear: ear) } }
-        }
-        // A queue and not a task: a task takes on the priority of whoever
-        // waits for it.
-        let loaded = Loaded(model: model)
-        return await withCheckedContinuation { done in
-            DispatchQueue.global(qos: .utility).async {
-                done.resume(returning: autoreleasepool {
-                    Self.logits(audio, loaded.model, gently: true).flatMap { Self.pick(columns, from: $0, frames: frames, ear: ear) }
-                })
+        // The first answer beside the Neural Engine's is wanted at once.
+        guard let known = await answer(audio, from: model, gently: gently && engine == nil) else { return nil }
+        // Its first answer beside the processor's, for the same piece. The words
+        // do not wait for that.
+        if let engine, !engine.checked, await AppInFront.shared.now { check(engine.model, on: audio, against: known) }
+        return Self.pick(columns, from: known, frames: frames, ear: ear)
+    }
+
+    // MARK: - One piece at a time
+
+    /// The song playing and the one after it are listened to in the same
+    /// minutes, and a model is to be asked by one of them at a time. Asked by
+    /// both at once, it could keep one waiting for good, and with it every word
+    /// from then on until the app was started again. The song playing goes first.
+    private func takeTurn(ahead: Bool) async {
+        guard asking else { asking = true; return }
+        await withCheckedContinuation { waiting.append((ahead, $0)) }
+    }
+
+    private func passTurn() {
+        guard !waiting.isEmpty else { asking = false; return }
+        waiting.remove(at: waiting.firstIndex { !$0.ahead } ?? 0).turn.resume()
+    }
+
+    private static func newLane() -> DispatchQueue { DispatchQueue(label: "app.bitchord.lyric-model", qos: .utility) }
+
+    /// What the model says of a piece. Asked away from the listener itself, which
+    /// stays free, and not waited for without end: a model that hangs is left
+    /// where it is and opened anew.
+    private func answer(_ audio: [Float], from model: MLModel, gently: Bool) async -> MLMultiArray? {
+        let loaded = Loaded(model: model), longest = Self.longest
+        let lane = lane
+        let said: Reply.Said = await withCheckedContinuation { done in
+            let reply = Reply(done)
+            lane.async(qos: gently ? .utility : .userInitiated, flags: .enforceQoS) {
+                reply.say(.answer(autoreleasepool { Self.logits(audio, loaded.model, gently: gently) }.map(Answer.init)))
             }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + longest) { reply.say(.late) }
+        }
+        switch said {
+        case .answer(let made): return made?.values
+        case .late:
+            PlaybackDebugLog.shared.record("lyrics: the word timing model did not answer in \(Int(longest)) s, opening it anew")
+            self.lane = Self.newLane()
+            self.model = nil
+            return nil
         }
     }
+
+    /// The first of the two to speak is heard.
+    private final class Reply: @unchecked Sendable {
+        enum Said: @unchecked Sendable { case answer(Answer?), late }
+        private let lock = NSLock()
+        private var waiting: CheckedContinuation<Said, Never>?
+        init(_ waiting: CheckedContinuation<Said, Never>) { self.waiting = waiting }
+        func say(_ said: Said) {
+            let one = lock.withLock { () -> CheckedContinuation<Said, Never>? in
+                defer { waiting = nil }
+                return waiting
+            }
+            one?.resume(returning: said)
+        }
+    }
+
+    /// For a report: who is asking the model now, and how many wait.
+    var stateNow: String { (asking ? "listening" : "at rest") + (waiting.isEmpty ? "" : ", \(waiting.count) waiting") }
 
     /// With the app away iOS may take back what it made for the Neural Engine,
     /// and the first answer after that takes as long as making it did. The
@@ -586,19 +640,22 @@ actor LyricListener {
         engine?.checked = false
     }
 
-    /// A model answers from any thread.
+    /// A model answers from any thread, to one at a time.
     private struct Loaded: @unchecked Sendable { let model: MLModel }
     private struct Answer: @unchecked Sendable { let values: MLMultiArray }
 
     /// How likely every letter is in every frame.
-    private func logits(_ audio: [Float]) -> MLMultiArray? {
-        if let engine, engine.checked, let made = Self.logits(audio, engine.model) {
+    private func logits(_ audio: [Float]) async -> MLMultiArray? {
+        await takeTurn(ahead: false)
+        defer { passTurn() }
+        guard !Task.isCancelled else { return nil }
+        if let engine, engine.checked, let made = await answer(audio, from: engine.model, gently: false) {
             scheduleRelease()
             return made
         }
         guard let model = load() else { return nil }
         defer { scheduleRelease() }
-        return Self.logits(audio, model)
+        return await answer(audio, from: model, gently: false)
     }
 
     private static func logits(_ audio: [Float], _ model: MLModel, gently: Bool = false) -> MLMultiArray? {

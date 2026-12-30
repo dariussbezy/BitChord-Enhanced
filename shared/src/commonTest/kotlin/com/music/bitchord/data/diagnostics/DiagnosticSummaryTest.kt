@@ -28,6 +28,7 @@ class DiagnosticSummaryTest {
         ${day}13:15:00Z media=ddddddddddd quality-start source=youtube measured_codec=Opus measured_rate=48000
         ${day}13:15:02Z addon Muzo: found "Alta Varianta" FLAC
         ${day}13:15:09Z media=ddddddddddd recording identity accepted=false distance=0.214 worst=0.288 offset=0.10s
+        ${day}13:15:30Z lyrics: the word timing model did not answer in 60 s, opening it anew
         ${day}13:15:40Z WARN decoder dropped 3 packet(s) at 12.00s
         RUN CLEAN EXIT
     """.trimIndent()
@@ -37,6 +38,7 @@ class DiagnosticSummaryTest {
         fun has(text: String) = assertTrue(text in said, "$text\n$said")
         has("a fault of the app: Hai Saruta-Ma O Data")
         has("Hai Saruta-Ma O Data: stayed on YouTube · 132 kbps. Why: a checked copy was ready")
+        has("Word timing hung, and was started again by itself")
         has("Te vreau: plays FLAC · lossless after 10 s")
         has("La Roma Sau Paris: stayed on YouTube · 143 kbps. Why: Muzo lists it, but its server has no file for it")
         has("Alta Varianta: stayed on YouTube · 150 kbps. Why: the addon's copy is another recording (21% different")

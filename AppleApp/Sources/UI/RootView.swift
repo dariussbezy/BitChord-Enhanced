@@ -1174,8 +1174,6 @@ struct PlaybackPillMount: ViewModifier {
     @State private var searchProbeAreaSize: CGSize = .zero
     /// The focused native search field's frame in that area's coordinate space.
     @State private var focusedSearchFieldFrame: CGRect?
-    /// The page is being pulled back down: the bar and the pill open again.
-    @State private var opensBars = false
     @Environment(AppModel.self) private var appModel
     /// The pill's measured height, seeded with its resting height so the first
     /// frame after the keyboard appears is already placed correctly.
@@ -1199,8 +1197,8 @@ struct PlaybackPillMount: ViewModifier {
             // the selected tab and Search.
             // Going back up opens it again at once. By itself it waited for the
             // top of the page.
-            accessory(content.tabBarMinimizeBehavior(opensBars ? .never : .onScrollDown))
-                .background { PullWatch { if opensBars != $0, !appModel.nowPlayingPresented { opensBars = $0 } } }
+            accessory(content.tabBarMinimizeBehavior(.onScrollDown))
+                .background { PullWatch { pulled, window in if !appModel.nowPlayingPresented { BarOpener.shared.pulled(pulled, in: window) } } }
                 .overlay(alignment: .bottom) { keyboardPill }
                 .overlay {
                     // Fills the same area as the pill overlay, so the field
@@ -1480,7 +1478,7 @@ private struct NativeSearchFieldProbe: UIViewRepresentable {
 /// Which way the finger on the page takes it: `true` once it has pulled the page
 /// down a little, `false` once it pushes it up again. Sees touches, takes none.
 private struct PullWatch: UIViewRepresentable {
-    let turned: (Bool) -> Void
+    let turned: (Bool, UIWindow?) -> Void
 
     func makeUIView(context: Context) -> Probe {
         let view = Probe()
@@ -1514,7 +1512,7 @@ private struct PullWatch: UIViewRepresentable {
     fileprivate final class Watcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
         /// How far a finger goes before it means something.
         private static let back: CGFloat = 28, on: CGFloat = 12
-        var turned: ((Bool) -> Void)?
+        var turned: ((Bool, UIWindow?) -> Void)?
         private var from: CGPoint?
         private var last: Bool?
 
@@ -1546,7 +1544,7 @@ private struct PullWatch: UIViewRepresentable {
         private func say(_ pulled: Bool, at point: CGPoint) {
             last = pulled
             from = point
-            turned?(pulled)
+            turned?(pulled, view as? UIWindow)
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finish(event) }
@@ -1561,6 +1559,65 @@ private struct PullWatch: UIViewRepresentable {
         override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
         override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+}
+
+/// Opens the minimized tab bar and the pill in it while the page is pulled back
+/// down, and lets the page minimize them again when it is pushed on.
+///
+/// Told through SwiftUI, the bar was full from one frame to the next, with the
+/// pill still lying across its buttons, and the pill came up in jumps whenever
+/// something else had the bar laid out. Told here, all of it is laid out within
+/// one animation.
+@available(iOS 26.0, *)
+@MainActor
+private final class BarOpener {
+    static let shared = BarOpener()
+    private weak var known: UITabBarController?
+
+    func pulled(_ down: Bool, in window: UIWindow?) {
+        guard let bars = controller(in: window) else { return }
+        guard down else {
+            if bars.tabBarMinimizeBehavior != .onScrollDown { bars.tabBarMinimizeBehavior = .onScrollDown }
+            return
+        }
+        guard bars.tabBarMinimizeBehavior != .never else { return }
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            bars.tabBarMinimizeBehavior = .never
+            settle(bars)
+            return
+        }
+        UIView.animate(springDuration: 0.42, bounce: 0.08, options: [.allowUserInteraction, .beginFromCurrentState]) {
+            bars.tabBarMinimizeBehavior = .never
+            self.settle(bars)
+        }
+    }
+
+    /// The bar's new size tells the pill where it stands, and that gives the pill
+    /// another shape: both are done with before the animation is.
+    private func settle(_ bars: UITabBarController) {
+        for _ in 0..<2 {
+            bars.view.setNeedsLayout()
+            bars.view.layoutIfNeeded()
+            guard let pill = bars.bottomAccessory?.contentView else { continue }
+            pill.updateTraitsIfNeeded()
+            pill.superview?.setNeedsLayout()
+            pill.superview?.layoutIfNeeded()
+            pill.setNeedsLayout()
+            pill.layoutIfNeeded()
+        }
+    }
+
+    private func controller(in window: UIWindow?) -> UITabBarController? {
+        if let known, known.viewIfLoaded?.window != nil { return known }
+        func find(_ controller: UIViewController?) -> UITabBarController? {
+            guard let controller else { return nil }
+            if let bars = controller as? UITabBarController { return bars }
+            for child in controller.children { if let bars = find(child) { return bars } }
+            return nil
+        }
+        known = find(window?.rootViewController)
+        return known
     }
 }
 

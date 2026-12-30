@@ -51,6 +51,7 @@ object DiagnosticSummary {
         "not downloaded" to "A download failed",
         "upgrade lookup timed out" to "A source took too long to answer",
         "word timing model did not load" to "The word timing model did not load",
+        "word timing model did not answer" to "Word timing hung, and was started again by itself",
         "word timing model failed" to "The word timing model failed",
         "a source's file could not be read" to "A source's file could not be read from afar",
         "analysis: a job did not end" to "An analysis hung and was given up",

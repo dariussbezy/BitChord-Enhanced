@@ -38,9 +38,12 @@ object QualitySearch {
     }
     private fun good(origin: ResolvedSource.Origin?) = origin == ResolvedSource.Origin.Substitute || origin == ResolvedSource.Origin.Local
 
+    /** Whether a better file of this song is going to be looked for, which takes a while to arrive. */
+    fun wants(entry: QueueEntry) = may(entry) && entry.id !in ready && entry.id !in tried
+
     /** The next song is looked for while this one plays, so that it is at its best from its first seconds. */
     fun lookAhead(entry: QueueEntry, source: ResolvedSource) {
-        if (!may(entry) || good(source.origin) || NetworkState.metered || entry.id in ready || entry.id in tried) return
+        if (!may(entry) || good(source.origin) || entry.id in ready || entry.id in tried) return
         if (ahead?.isActive == true) ahead?.cancel()
         ahead = Player.scope.launch {
             try {

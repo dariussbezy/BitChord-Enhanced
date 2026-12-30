@@ -86,7 +86,8 @@ internal object NextSong {
         player.nextJob = player.scope.launch(Dispatchers.Default) {
             try {
                 // The song that has just begun comes first: it is still arriving.
-                val settle = if (studiedAhead == next.id) 3.0 else 15.0
+                // One with a better file to fetch and check needs the time, whenever this one is skipped.
+                val settle = if (studiedAhead == next.id) 3.0 else if (!itself && withContext(Dispatchers.Main) { QualitySearch.wants(next) }) 4.0 else 15.0
                 val until = System.currentTimeMillis() + 20_000
                 while (System.currentTimeMillis() < until) {
                     val at = engine.positionSeconds()
@@ -106,7 +107,8 @@ internal object NextSong {
                 Regions.prepare(engine, source.source, player.youtubeId(next))
                 if (!automix) return@launch
 
-                delay(if (studiedAhead == next.id) 0 else 4_000)
+                // The study itself, which is the heavy part, keeps to when it was.
+                delay(if (studiedAhead == next.id) 0 else ((19 - engine.positionSeconds()) * 1000).toLong().coerceIn(4_000, 15_000))
                 var attempt = 0
                 while (isActive) {
                     // Best when both are here whole; not later than there is time for.

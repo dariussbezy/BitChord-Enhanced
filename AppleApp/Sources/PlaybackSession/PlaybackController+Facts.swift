@@ -32,6 +32,16 @@ extension PlaybackController {
                 + " of \(limit == Int64.max ? "unlimited" : size(limit))",
             "  Free space: \(size(free)). Phone: \(heat)\(ProcessInfo.processInfo.isLowPowerModeEnabled ? ", low power mode" : "")",
         ]
+        if LyricModelFile.wanted {
+            let model = await LyricListener.shared.stateNow
+            let timed = lyrics.filter { !$0.words.isEmpty }.count
+            lines.append(
+                "  Word timing: \(LyricModelFile.compiled == nil ? "the model is not on the phone" : model)"
+                    + ". This song: \(lyricsAlignmentState), \(timed) of \(lyrics.filter { !$0.isGap }.count) lines have words timed"
+                    + (lyricsAlignmentTask == nil ? "" : ", still listening")
+                    + String(format: ". Clock of the words %.1f s, of the song %.1f s", livePosition(at: Date()), playbackPosition)
+            )
+        }
         let sources = SourceListState.shared
         let addons = sources.configs.filter { $0.kind == "ADDON" }
         if addons.isEmpty {

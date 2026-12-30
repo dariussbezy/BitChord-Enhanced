@@ -17,6 +17,7 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -29,6 +30,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
@@ -128,7 +130,7 @@ object LyricListener {
             val columns = listOf(listOf(LyricAlphabet.SILENCE), alphabet!!.gap) + latin
             val made = Opening(song, window, columns, scope.async {
                 val sound = sound(QUICK.opening(window * QUICK.step), seconds, QUICK, decode) ?: return@async null
-                if (inFront) predict(sound, columns, QUICK.frames(window, whole), QUICK, false) else null
+                if (inFront) predict(sound, columns, QUICK.frames(window, whole), QUICK, gently = false, ahead = false) else null
             })
             opening = made
             launch { delay(30_000); if (opening === made) opening = null }
@@ -180,7 +182,7 @@ object LyricListener {
                     !silent(max(0, now.toInt() - 3) until min(seconds, now.toInt() - 3 + step)) && needsSound(here, columns, song, seconds, ear)) {
                     // Come in late in a part: listened to from here, not from where the part begins.
                     val start = now.toInt() - 3
-                    val part = sound(ear.opening(start), length, ear, decode)?.let { listened(it, columns, min(step, seconds - start) * ear.framesPerSecond, ear, soon = true, gently = false) }
+                    val part = sound(ear.opening(start), length, ear, decode)?.let { listened(it, columns, min(step, seconds - start) * ear.framesPerSecond, ear, soon = true, gently = false, ahead = false) }
                     if (part == null) { failures++; continue }
                     give(Hearing(part, columns.size, ear.frameMs), start until min(seconds, start + step))
                     continue
@@ -197,7 +199,7 @@ object LyricListener {
                     if (!silent(range(next)) && needsSound(next, columns, song, seconds, ear)) reading = next to scope.async { current?.join(); sound(ear.opening(next * step), length, ear, decode) }
                 }
                 val made = if (silent(range)) { current?.cancel(); silence(range.count() * ear.framesPerSecond, columns.size) }
-                    else part(window, columns, song, length, ear, soon, gently = playhead == null || served(now) && left > 12 || refusals > 0 || hotPhone || warmPhone && window != here, decode, current)
+                    else part(window, columns, song, length, ear, soon, gently = playhead == null || served(now) && left > 12 || refusals > 0 || hotPhone || warmPhone && window != here, playhead == null, decode, current)
                 if (made == null) {
                     if (++failures > 6) return@withContext null
                     Log.note("lyrics: a part of the song was not heard, trying again")
@@ -219,7 +221,7 @@ object LyricListener {
     /** One part of a song by itself. */
     suspend fun hear(columns: List<List<Int>>, song: String?, window: Int, length: Double, soon: Boolean, gently: Boolean, decode: Decode): Hearing? = withContext(Dispatchers.Main.immediate) {
         if (song != null) recall(song, ceil(length).toInt(), QUICK)
-        part(window, columns, song, length, QUICK, soon, gently, decode)?.let { Hearing(it, columns.size, QUICK.frameMs) }
+        part(window, columns, song, length, QUICK, soon, gently, gently, decode)?.let { Hearing(it, columns.size, QUICK.frameMs) }
     }
 
     private fun silence(frames: Int, columns: Int): ByteArray {
@@ -279,7 +281,7 @@ object LyricListener {
     private fun needsSound(window: Int, columns: List<List<Int>>, song: String?, seconds: Int, ear: Ear) =
         opens(window, columns, song, ear) == null && known(window, columns, song, seconds, ear) == null
 
-    private suspend fun part(window: Int, columns: List<List<Int>>, song: String?, length: Double, ear: Ear, soon: Boolean, gently: Boolean, decode: Decode, reading: Deferred<ByteArray?>? = null): ByteArray? {
+    private suspend fun part(window: Int, columns: List<List<Int>>, song: String?, length: Double, ear: Ear, soon: Boolean, gently: Boolean, ahead: Boolean, decode: Decode, reading: Deferred<ByteArray?>? = null): ByteArray? {
         val seconds = ceil(length).toInt()
         val frames = ear.frames(window, seconds)
         if (frames <= 0) return null
@@ -291,23 +293,35 @@ object LyricListener {
         }
         val wide = if (song == null) columns else widened(columns)
         val sound = (if (reading != null) reading.await() else sound(ear.opening(window * ear.step), length, ear, decode)) ?: return null
-        val part = listened(sound, wide, frames, ear, soon, gently) ?: return null
+        val part = listened(sound, wide, frames, ear, soon, gently, ahead) ?: return null
         remember(part, window, wide, song, seconds, ear)
         return choose(columns, part, wide)
     }
 
     // ---- The listening itself -----------------------------------------------
 
-    private suspend fun listened(sound: ByteArray, columns: List<List<Int>>, frames: Int, ear: Ear, soon: Boolean, gently: Boolean): ByteArray? {
+    private suspend fun listened(sound: ByteArray, columns: List<List<Int>>, frames: Int, ear: Ear, soon: Boolean, gently: Boolean, ahead: Boolean): ByteArray? {
         waitToBeSeen()
-        return if (soon) predict(sound, columns, frames, ear, gently) else NextSong.turns.withLock { predict(sound, columns, frames, ear, gently) }
+        return if (soon) predict(sound, columns, frames, ear, gently, ahead) else NextSong.turns.withLock { predict(sound, columns, frames, ear, gently, ahead) }
     }
 
-    private suspend fun predict(sound: ByteArray, columns: List<List<Int>>, frames: Int, ear: Ear, gently: Boolean): ByteArray? {
-        val model = load() ?: return null
-        val asked = columns.map { same -> same.map { it.toUInt() } }
-        val work = scope.async(Dispatchers.Default) { runCatching { model.hear(sound, asked, ear.skipped.toUInt(), frames.toUInt(), gently) }.getOrNull() }
-        try { return work.await().also { keep() } } catch (e: CancellationException) { model.stop(); throw e }
+    /** One piece is heard at a time: the song playing and the one after it are listened to in the same minutes. */
+    private val turn = Mutex()
+    /** Pieces of the song playing that wait for theirs. It goes first. */
+    private var now = 0
+
+    private suspend fun predict(sound: ByteArray, columns: List<List<Int>>, frames: Int, ear: Ear, gently: Boolean, ahead: Boolean): ByteArray? {
+        if (!ahead) now++
+        try {
+            while (ahead && now > 0) delay(100)
+            return turn.withLock {
+                val model = load() ?: return null
+                val asked = columns.map { same -> same.map { it.toUInt() } }
+                val work = scope.async(Dispatchers.Default) { runCatching { model.hear(sound, asked, ear.skipped.toUInt(), frames.toUInt(), gently) }.getOrNull() }
+                // Stopped with the turn still held: given back first, it was the other song's piece that broke off.
+                try { work.await().also { keep() } } catch (e: CancellationException) { model.stop(); withContext(NonCancellable) { work.join() }; throw e }
+            }
+        } finally { if (!ahead) now-- }
     }
 
     /** A window of the song at the rate it is heard at, waiting for a file that is still arriving. */
